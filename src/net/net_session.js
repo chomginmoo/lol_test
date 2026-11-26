@@ -724,7 +724,7 @@ function _netSnapPrivate(st, c, nowMs) {
   const chasing = c.currentTarget && (c.isChasing || c.attackOrderActive || c.state === STATE.ATTACK);
   const me = { g: p.gold, it: p.items, bo: p.boots, tr: p.trinket, sl: p.skillLevels, sp: p.skillPoints, ex: p.exp, sm: p.summoners, cd,
     res: { rage: c._renekton ? _netRound(c._renekton.rage || 0, 10) : null, flow: c._yasuo ? _netRound(c._yasuo.flow || 0, 10) : null, grit: c._sett ? _netRound(c._sett.grit || 0, 10) : null },
-    ms: _netRound(getFinalMoveSpeed(c.stats), 1000), fr: _netCanMoveNow(c) ? 1 : 0, ack: st.ack,
+    ms: _netRound(getFinalMoveSpeed(c.stats), 1000), fr: _netCanMoveNow(c) ? 1 : 0, dm: (c._dashState || c._pullState) ? 1 : 0, ack: st.ack, // 105차 dm: 돌진·끌려감·밀려남(강제 이동) 중
     tp: c.state === STATE.MOVE && c.targetPos ? [_netRound(c.targetPos.x), _netRound(c.targetPos.z)] : null,
     tg: chasing ? entityId(c.currentTarget) : null };
   if ((st.seq % 3) === 0) { const cs = _netChampState(st, c); if (cs) { me.cs = cs; me.now = _netRound(nowMs, 1); } }
@@ -1470,7 +1470,7 @@ function _netGuestApplyPrivate(st, me) {
   if (me.st) { for (const [k, v] of Object.entries(me.st)) if (c.stats && k in c.stats) c.stats[k] = v; c.hpRegen = me.hr; c.mpRegen = me.mr; }
   const P = st.pred;
   if (P) {
-    P.srv = { ms: me.ms, fr: !!me.fr, ack: me.ack || 0, tp: me.tp, tg: me.tg };
+    P.srv = { ms: me.ms, fr: !!me.fr, dm: !!me.dm, ack: me.ack || 0, tp: me.tp, tg: me.tg };
     _netReconcile(st);
   }
   updateBars(c);
@@ -1521,12 +1521,17 @@ function _netPredictTick(st, dt) {
     if (own) {
       const k = 1 - Math.exp(-dt * 22);
       const dx = own.x - P.pos.x, dz = own.z - P.pos.z, dist = Math.hypot(dx, dz);
+      const ms = (P.srv && P.srv.ms) || getFinalMoveSpeed(c.stats);
       if (dist > lolRangeToWorld(600)) { P.pos.set(own.x, own.y || 0, own.z); P.snaps++; if (typeof snapCameraTo === 'function') snapCameraTo(P.pos); }
-      else if (_netOwnHostStill(st)) {
-        // 103차: 방장 쪽에서 멈춰 있다(기절·속박·시전 고정) - 예측으로 앞서간 만큼을 걷는 속도의 1.5배로 되돌아간다(한 프레임에 확 끌려가지 않게)
-        const ms = (P.srv && P.srv.ms) || getFinalMoveSpeed(c.stats), step = Math.min(dist * k, ms * 1.5 * dt);
+      else if (srv && srv.dm) { P.pos.x += dx * k; P.pos.z += dz * k; } // 돌진·넉백·끌려감 - 방장 움직임을 바짝 따라간다
+      else {
+        // 103차: 방장 쪽에서 멈춰 있다(기절·속박·시전 고정) - 예측으로 앞서간 만큼을 걷는 속도의 1.5배로 되돌아간다(한 프레임에 확 끌려가지 않게).
+        // 105차: 예전엔 "강제 이동인가"를 위치 변화로만 짐작했다(_netOwnHostStill). 흔들리는 와이파이에서 스냅샷이 몰려 오면
+        //   기절 직전(걷던 자리)과 기절한 자리가 한꺼번에 와 "움직이는 중"으로 보였고, 돌진처럼 바짝 따라가 한 프레임에 109 거리를 뒤로 순간 이동했다.
+        //   이제 방장이 강제 이동 여부(dm)를 보낸다. 강제 이동이 아닌데 방장 쪽이 움직이는 경우(매혹·공포·도발로 걸어감)는 2배까지 따라간다.
+        const rate = _netOwnHostStill(st) ? 1.5 : 2, step = Math.min(dist * k, ms * rate * dt);
         if (dist > 1e-6) { P.pos.x += (dx / dist) * step; P.pos.z += (dz / dist) * step; }
-      } else { P.pos.x += dx * k; P.pos.z += dz * k; } // 돌진·넉백 - 방장 움직임을 바짝 따라간다
+      }
       P.pos.y = own.y || 0;
       c.root.quaternion.setFromAxisAngle(_NET_Y_AXIS, own.r || 0);
     }

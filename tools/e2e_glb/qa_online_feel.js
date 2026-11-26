@@ -3,15 +3,16 @@
 //  B) 상대 챔피언 걷기(방장이 왕복): 참가자 화면에서 멈칫(속도 30% 미만)·튐(250% 초과) 프레임 비율, 걷기/대기 동작 어긋남
 //  C) 걷는 중 둔화·기절(풀리면 기억한 이동을 이어 감)
 //  D) 미니언 공격(추격 → 평타)
-// 사용법: THREE_DIR=<three package> E2E_HIDE_MAP=1 [LAG=60] node tools/e2e_glb/qa_online_feel.js
+// 사용법: THREE_DIR=<three package> E2E_HIDE_MAP=1 [LAG=60] [JITTER=0] node tools/e2e_glb/qa_online_feel.js
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const path = require('path');
 const startServer = require('./server.js');
 const { createRelayServer } = require(path.resolve(__dirname, '../../server/relay.js'));
 const LAG = Number(process.env.LAG || 60);
+const JITTER = Number(process.env.JITTER || 0); // 105차: 흔들리는 와이파이(relay.js jitterMs)
 (async () => {
   const srv = await startServer(); const port = srv.address().port;
-  const relay = createRelayServer({ lagMs: LAG }); await new Promise((r) => relay.listen(0, '127.0.0.1', r));
+  const relay = createRelayServer({ lagMs: LAG, jitterMs: JITTER }); await new Promise((r) => relay.listen(0, '127.0.0.1', r));
   const wsUrl = `ws://127.0.0.1:${relay.address().port}/ws`;
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const errors = [];
@@ -26,7 +27,7 @@ const LAG = Number(process.env.LAG || 60);
     return page;
   };
   const host = await open('garen', 'host'), guest = await open('ashe', 'guest');
-  const r = { lag: LAG }, fails = [];
+  const r = { lag: LAG, jitter: JITTER }, fails = [];
   const check = (name, ok) => { r[name] = !!ok; if (!ok) fails.push(name); };
   const realWait = (p, ms) => p.evaluate((ms) => window.__e2e.realWait(ms), ms);
   await host.evaluate((u) => window.netHostCreateRoom(u, '방장'), wsUrl);
@@ -161,7 +162,7 @@ const LAG = Number(process.env.LAG || 60);
       const dt = (F[i].t - F[i - 1].t) / 1000; if (dt <= 0) continue;
       const sp = Math.hypot(F[i][px] - F[i - 1][px], F[i][pz] - F[i - 1][pz]) / dt / L1;
       const k = F[i][ck], wrong = (sp > 120 && isIdle(k)) || (sp < 5 && isMove(k));
-      if (wrong) { run += dt; if (run > Math.max(0.25, 3 * dt)) bad++; worst = Math.max(worst, run); } else run = 0; // 0.25초 또는 세 프레임 넘게
+      if (wrong) { run += dt; if (run > Math.max(0.25, 3 * dt)) { bad++; if (!r.animInfo) r.animInfo = F.slice(Math.max(0, i - 8), i + 4).map((f) => [Math.round(f.t % 100000), Math.round(f[px] / L1), Math.round(f[pz] / L1), f[ck], f.dl, f.ro, f.ns, f.lt, f.rn]); } worst = Math.max(worst, run); } else run = 0; // 0.25초 또는 세 프레임 넘게. 105차: 첫 어긋남 장면을 animInfo로 남긴다
     }
     return { badFrames: bad, worstSec: Math.round(worst * 100) / 100 };
   };

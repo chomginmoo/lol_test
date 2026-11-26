@@ -100,7 +100,9 @@ class WsConn {
 // ---------------- 방 ----------------
 // lagMs: 시험용 인공 지연 - 중계하는 메시지마다 이만큼 늦게 넘긴다(한쪽 방향). 순서는 그대로다. 환경 변수 RELAY_LAG_MS로도 켤 수 있다.
 // bwBytesPerSec(102차): 시험용 좁은 길 - 받는 쪽마다 초당 이 바이트만큼만 흘려보낸다(넘치면 줄을 서서 늦어진다 = 약한 와이파이·붐비는 중계소). RELAY_BW로도 켠다.
-function createRelayServer({ root = ROOT, log = () => {}, lagMs = 0, bwBytesPerSec = 0 } = {}) {
+// jitterMs(105차): 시험용 흔들리는 와이파이 - 메시지마다 0~jitterMs의 20%를 더하고, 10%는 0~jitterMs 전체만큼 멈칫한다.
+//   TCP처럼 순서는 지키므로(받는 쪽마다 앞 메시지보다 먼저 나가지 않음) 멈칫한 뒤엔 메시지가 몰려 온다. RELAY_JITTER_MS로도 켠다.
+function createRelayServer({ root = ROOT, log = () => {}, lagMs = 0, bwBytesPerSec = 0, jitterMs = 0 } = {}) {
   const rooms = new Map(); // code → { host, guest, createdAt }
   const conns = new Set();
   const newCode = () => {
@@ -157,6 +159,12 @@ function createRelayServer({ root = ROOT, log = () => {}, lagMs = 0, bwBytesPerS
           to._busyUntil = Math.max(now, to._busyUntil || 0) + (text.length / bwBytesPerSec) * 1000;
           setTimeout(() => { if (!to.closed) to.send(text); }, to._busyUntil - now + lagMs); return;
         }
+        if (jitterMs > 0 && to) {
+          const text = JSON.stringify({ t: 'msg', d: m.d }), now = Date.now();
+          const extra = Math.random() < 0.1 ? Math.random() * jitterMs : Math.random() * jitterMs * 0.2;
+          to._jitterAt = Math.max(to._jitterAt || 0, now + lagMs + extra);
+          setTimeout(() => { if (!to.closed) to.send(text); }, to._jitterAt - now); return;
+        }
         if (lagMs > 0) { const text = JSON.stringify({ t: 'msg', d: m.d }); setTimeout(() => { if (to && !to.closed) to.send(text); }, lagMs); return; }
         return send(to, { t: 'msg', d: m.d });
       }
@@ -207,7 +215,7 @@ function createRelayServer({ root = ROOT, log = () => {}, lagMs = 0, bwBytesPerS
 if (require.main === module) {
   const i = process.argv.indexOf('--port');
   const port = Number(i > 0 ? process.argv[i + 1] : process.env.PORT) || 8787;
-  const server = createRelayServer({ log: (s) => console.log(`[relay] ${s}`), lagMs: Number(process.env.RELAY_LAG_MS) || 0, bwBytesPerSec: Number(process.env.RELAY_BW) || 0 });
+  const server = createRelayServer({ log: (s) => console.log(`[relay] ${s}`), lagMs: Number(process.env.RELAY_LAG_MS) || 0, bwBytesPerSec: Number(process.env.RELAY_BW) || 0, jitterMs: Number(process.env.RELAY_JITTER_MS) || 0 });
   server.listen(port, () => console.log(`[relay] http://localhost:${port}/  (웹소켓: ws://localhost:${port}/ws)`));
 }
 module.exports = { createRelayServer, WsConn, WS_GUID, CONTENT_TYPES, ROOT };
