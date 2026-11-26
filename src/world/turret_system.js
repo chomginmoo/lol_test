@@ -411,8 +411,11 @@ function destroyTurret(turret) {
   turret._destroyedAt = turretNowMs(); // 84차: 억제기 포탑 피해 감소(60초) 기준 시각
   const data = TURRET_DATA[turret.type];
   // 62차: 보상은 reward_system.js(칼바람 값 - 팀 전체 + 파괴자 몫)로 옮겼다. 예전엔 어디서 부서지든 고정값 전액을 줬다.
+  // 105차: 보상은 누가 부쉈든 항상 지급한다(받는 쪽은 rewardStructureDestroyed가 "상대 팀 챔피언 전부"로 고른다).
+  // 예전엔 전역 controller(연습 플레이어 = 온라인 방장 / 전용 서버 파랑 1번)의 적 포탑일 때만 불러서,
+  // 상대(온라인 참가자·빨강 팀·적 봇)가 방장 쪽 포탑을 부수면 골드를 하나도 못 받았다. 억제기는 원래 항상 불렀다.
+  const got = typeof rewardStructureDestroyed === 'function' ? rewardStructureDestroyed(turret) : 0;
   if (typeof controller !== 'undefined' && controller && isEnemyUnit(turret, controller)) {
-    const got = typeof rewardStructureDestroyed === 'function' ? rewardStructureDestroyed(turret) : 0;
     console.log(`[TURRET] ${data.name} 파괴! +${Math.round(got)} Gold (누적 ${Math.round(controller.gold)})`);
   } else {
     console.log(`[TURRET] ${turret.team} ${data.name} 파괴!`);
@@ -434,6 +437,8 @@ function destroyTurret(turret) {
     turret.body.material.color = new THREE.Color(0x222222);
   }
   if (controller && controller.currentTarget === turret) { controller.currentTarget = null; targetRing.clear(); }
+  // 105차: 다른 챔피언(온라인 상대·봇)의 대상도 풀어 준다 - 예전엔 플레이어 것만 풀었다.
+  for (const c of (typeof listChampionUnits === 'function' ? listChampionUnits() : [])) if (c && c !== controller && c.currentTarget === turret) c.currentTarget = null;
   checkWinCondition();
 }
 

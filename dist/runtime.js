@@ -28814,8 +28814,11 @@ function destroyTurret(turret) {
   turret._destroyedAt = turretNowMs(); // 84차: 억제기 포탑 피해 감소(60초) 기준 시각
   const data = TURRET_DATA[turret.type];
   // 62차: 보상은 reward_system.js(칼바람 값 - 팀 전체 + 파괴자 몫)로 옮겼다. 예전엔 어디서 부서지든 고정값 전액을 줬다.
+  // 105차: 보상은 누가 부쉈든 항상 지급한다(받는 쪽은 rewardStructureDestroyed가 "상대 팀 챔피언 전부"로 고른다).
+  // 예전엔 전역 controller(연습 플레이어 = 온라인 방장 / 전용 서버 파랑 1번)의 적 포탑일 때만 불러서,
+  // 상대(온라인 참가자·빨강 팀·적 봇)가 방장 쪽 포탑을 부수면 골드를 하나도 못 받았다. 억제기는 원래 항상 불렀다.
+  const got = typeof rewardStructureDestroyed === 'function' ? rewardStructureDestroyed(turret) : 0;
   if (typeof controller !== 'undefined' && controller && isEnemyUnit(turret, controller)) {
-    const got = typeof rewardStructureDestroyed === 'function' ? rewardStructureDestroyed(turret) : 0;
     console.log(`[TURRET] ${data.name} 파괴! +${Math.round(got)} Gold (누적 ${Math.round(controller.gold)})`);
   } else {
     console.log(`[TURRET] ${turret.team} ${data.name} 파괴!`);
@@ -28837,6 +28840,8 @@ function destroyTurret(turret) {
     turret.body.material.color = new THREE.Color(0x222222);
   }
   if (controller && controller.currentTarget === turret) { controller.currentTarget = null; targetRing.clear(); }
+  // 105차: 다른 챔피언(온라인 상대·봇)의 대상도 풀어 준다 - 예전엔 플레이어 것만 풀었다.
+  for (const c of (typeof listChampionUnits === 'function' ? listChampionUnits() : [])) if (c && c !== controller && c.currentTarget === turret) c.currentTarget = null;
   checkWinCondition();
 }
 
@@ -33911,71 +33916,79 @@ function itemOnChampionDeath(ctrl) {
   // 버전): 반항 쪽에서 쓰던 `return`들이 함수 전체를 끝내버려서, 나중에
   // 추가한 비전 조준 로직이 전혀 실행되지 않는 문제가 있었다. 이제는
   // 가드를 통과하면 두 블록 모두 독립적으로(return 없이) 이어서 확인한다.
+  // 105차: 예전엔 전역 controller(연습 모드의 플레이어 = 온라인 방장 / 전용 서버의 파랑 1번) 한 명만 확인해서,
+  // 상대 쪽 챔피언은 오만·끝없는 갈망·마법광학 C44·죽음의무도의 "상대가 죽으면" 효과를 받지 못했다.
+  // 이제 죽은 챔피언을 뺀 모든 챔피언을 본다(각자 자기가 때린 기록이 있을 때만 발동하므로 결과는 사람마다 독립).
   const deadKey = ctrl ? _itemTargetKey(ctrl) : null;
-  const hasAttackerContext = deadKey != null && typeof controller !== 'undefined' && controller && controller !== ctrl;
+  if (deadKey == null) return;
+  const killers = typeof listChampionUnits === 'function' ? listChampionUnits()
+    : (typeof controller !== 'undefined' && controller ? [controller] : []);
+  for (const killer of killers) {
+    if (!killer || killer === ctrl) continue;
 
-  // 죽음의무도(반항) - "피해를 입힌 챔피언이 3초 안에 죽으면" 그 지연
-  // 피해가 사라지고 대신 추가 공격력 75%만큼 2초에 걸쳐 회복한다. 이
-  // 프로젝트는 플레이어를 공격하는 적 AI가 없는 구조라(itemOnChampionTakedown
-  // 위 주석 참고 - 어시스트와 동일한 성격의 한계) 실제 플레이로는 이
-  // 조건이 발생하지 않지만, 향후 적 AI가 추가되면 자동으로 맞물리도록
-  // 범용 훅으로 둔다. 지연 피해 자체가 정확히 3초(원문의 반항 판정
-  // 시간과 동일)만 유지되므로, "아직 배열에 남아있다"는 것 자체가 곧
-  // "3초 이내"라는 뜻이라 별도 타임스탬프 비교가 필요 없다.
-  if (hasAttackerContext && controller._itemDeathsDanceDot && controller._itemDeathsDanceDot.length) {
-    const before = controller._itemDeathsDanceDot.length;
-    controller._itemDeathsDanceDot = controller._itemDeathsDanceDot.filter((d) => d.sourceKey !== deadKey);
-    if (controller._itemDeathsDanceDot.length !== before) {
-      const p = ITEM_DATA.deathsDance.defiancePassive;
-      const healTotal = _itemBonusAD(controller) * p.healBonusAdPercent;
-      if (healTotal > 0) {
-        controller._itemActiveHeals = controller._itemActiveHeals || [];
-        controller._itemActiveHeals.push({ perSec: healTotal / p.healDurationSec, remainingSec: p.healDurationSec });
+    // 죽음의무도(반항) - "피해를 입힌 챔피언이 3초 안에 죽으면" 그 지연
+    // 피해가 사라지고 대신 추가 공격력 75%만큼 2초에 걸쳐 회복한다. 이
+    // 프로젝트는 플레이어를 공격하는 적 AI가 없는 구조라(itemOnChampionTakedown
+    // 위 주석 참고 - 어시스트와 동일한 성격의 한계) 실제 플레이로는 이
+    // 조건이 발생하지 않지만, 향후 적 AI가 추가되면 자동으로 맞물리도록
+    // 범용 훅으로 둔다. 지연 피해 자체가 정확히 3초(원문의 반항 판정
+    // 시간과 동일)만 유지되므로, "아직 배열에 남아있다"는 것 자체가 곧
+    // "3초 이내"라는 뜻이라 별도 타임스탬프 비교가 필요 없다.
+    if (killer._itemDeathsDanceDot && killer._itemDeathsDanceDot.length) {
+      const before = killer._itemDeathsDanceDot.length;
+      killer._itemDeathsDanceDot = killer._itemDeathsDanceDot.filter((d) => d.sourceKey !== deadKey);
+      if (killer._itemDeathsDanceDot.length !== before) {
+        const p = ITEM_DATA.deathsDance.defiancePassive;
+        const healTotal = _itemBonusAD(killer) * p.healBonusAdPercent;
+        if (healTotal > 0) {
+          killer._itemActiveHeals = killer._itemActiveHeals || [];
+          killer._itemActiveHeals.push({ perSec: healTotal / p.healDurationSec, remainingSec: p.healDurationSec });
+        }
+        console.log('[ITEM] 죽음의무도 - 반항 발동(지연 피해 제거 + 회복)');
       }
-      console.log('[ITEM] 죽음의무도 - 반항 발동(지연 피해 제거 + 회복)');
     }
-  }
 
-  // 마법광학 장치 C44(비전 조준) - "피해를 입힌 챔피언이 3초 안에
-  // 사망하면 8초 동안 사거리 +100". 위와 동일한 한계(적 AI 없음)를
-  // 공유한다 - itemOnDamageDealt()가 기록해둔 _itemArcaneFocusTargets
-  // 맵에서 이 ctrl(방금 죽은 대상)에 대한 기록이 아직 유효한지 확인한다.
-  if (hasAttackerContext && controller._itemArcaneFocusTargets) {
-    const expiresAt = controller._itemArcaneFocusTargets.get(deadKey);
-    if (typeof expiresAt === 'number' && performance.now() <= expiresAt) {
-      controller._itemArcaneFocusTargets.delete(deadKey);
-      const p = ITEM_DATA.magicOpticsC44.arcaneFocusPassive;
-      controller._itemTempAttackRangeBonusLol = Math.max(controller._itemTempAttackRangeBonusLol || 0, p.bonusRangeLol);
-      controller._itemTempAttackRangeExpiresAt = Math.max(controller._itemTempAttackRangeExpiresAt || 0, performance.now() + p.bonusDurationSec * 1000);
-      console.log('[ITEM] 마법광학 장치 C44 - 비전 조준 발동(사거리 증가)');
+    // 마법광학 장치 C44(비전 조준) - "피해를 입힌 챔피언이 3초 안에
+    // 사망하면 8초 동안 사거리 +100". 위와 동일한 한계(적 AI 없음)를
+    // 공유한다 - itemOnDamageDealt()가 기록해둔 _itemArcaneFocusTargets
+    // 맵에서 이 ctrl(방금 죽은 대상)에 대한 기록이 아직 유효한지 확인한다.
+    if (killer._itemArcaneFocusTargets) {
+      const expiresAt = killer._itemArcaneFocusTargets.get(deadKey);
+      if (typeof expiresAt === 'number' && performance.now() <= expiresAt) {
+        killer._itemArcaneFocusTargets.delete(deadKey);
+        const p = ITEM_DATA.magicOpticsC44.arcaneFocusPassive;
+        killer._itemTempAttackRangeBonusLol = Math.max(killer._itemTempAttackRangeBonusLol || 0, p.bonusRangeLol);
+        killer._itemTempAttackRangeExpiresAt = Math.max(killer._itemTempAttackRangeExpiresAt || 0, performance.now() + p.bonusDurationSec * 1000);
+        console.log('[ITEM] 마법광학 장치 C44 - 비전 조준 발동(사거리 증가)');
+      }
     }
-  }
 
-  // 오만(명성) - 피해를 입힌 챔피언이 3초 안에 죽으면 90초간 공격력
-  // 증가, 처치할 때마다 "처치한 챔피언 하나당 3"만큼 더 쌓인다(기존
-  // 90초 창을 다시 90초로 늘려서 연속 처치 시 계속 이어지게 한다).
-  if (hasAttackerContext && controller._itemHubrisTargets) {
-    const expiresAt = controller._itemHubrisTargets.get(deadKey);
-    if (typeof expiresAt === 'number' && performance.now() <= expiresAt) {
-      controller._itemHubrisTargets.delete(deadKey);
-      const p = ITEM_DATA.hubris.renownPassive;
-      controller._itemHubrisKillCount = (controller._itemHubrisKillCount || 0) + 1;
-      controller.itemTempADBonus = p.baseAD + p.adPerKill * controller._itemHubrisKillCount;
-      controller._itemHubrisExpiresAt = performance.now() + p.durationSec * 1000;
-      controller.recomputeStats();
-      console.log('[ITEM] 오만 - 명성 발동(공격력 증가, 처치 ' + controller._itemHubrisKillCount + '회)');
+    // 오만(명성) - 피해를 입힌 챔피언이 3초 안에 죽으면 90초간 공격력
+    // 증가, 처치할 때마다 "처치한 챔피언 하나당 3"만큼 더 쌓인다(기존
+    // 90초 창을 다시 90초로 늘려서 연속 처치 시 계속 이어지게 한다).
+    if (killer._itemHubrisTargets) {
+      const expiresAt = killer._itemHubrisTargets.get(deadKey);
+      if (typeof expiresAt === 'number' && performance.now() <= expiresAt) {
+        killer._itemHubrisTargets.delete(deadKey);
+        const p = ITEM_DATA.hubris.renownPassive;
+        killer._itemHubrisKillCount = (killer._itemHubrisKillCount || 0) + 1;
+        killer.itemTempADBonus = p.baseAD + p.adPerKill * killer._itemHubrisKillCount;
+        killer._itemHubrisExpiresAt = performance.now() + p.durationSec * 1000;
+        killer.recomputeStats();
+        console.log('[ITEM] 오만 - 명성 발동(공격력 증가, 처치 ' + killer._itemHubrisKillCount + '회)');
+      }
     }
-  }
 
-  // 끝없는 갈망(포식) - 위 오만(명성)과 완전히 동일한 구조(피해를 입힌
-  // 챔피언이 3초 안에 죽으면 8초간 전능 흡혈 15%).
-  if (hasAttackerContext && controller._itemEternalThirstTargets) {
-    const expiresAt = controller._itemEternalThirstTargets.get(deadKey);
-    if (typeof expiresAt === 'number' && performance.now() <= expiresAt) {
-      controller._itemEternalThirstTargets.delete(deadKey);
-      const p = ITEM_DATA.eternalThirst.feastPassive;
-      controller._itemFeastOmnivampUntil = performance.now() + p.durationSec * 1000;
-      console.log('[ITEM] 끝없는 갈망 - 포식 발동(전능 흡혈 증가)');
+    // 끝없는 갈망(포식) - 위 오만(명성)과 완전히 동일한 구조(피해를 입힌
+    // 챔피언이 3초 안에 죽으면 8초간 전능 흡혈 15%).
+    if (killer._itemEternalThirstTargets) {
+      const expiresAt = killer._itemEternalThirstTargets.get(deadKey);
+      if (typeof expiresAt === 'number' && performance.now() <= expiresAt) {
+        killer._itemEternalThirstTargets.delete(deadKey);
+        const p = ITEM_DATA.eternalThirst.feastPassive;
+        killer._itemFeastOmnivampUntil = performance.now() + p.durationSec * 1000;
+        console.log('[ITEM] 끝없는 갈망 - 포식 발동(전능 흡혈 증가)');
+      }
     }
   }
 }
