@@ -7424,6 +7424,18 @@ function lolBinCollectVfxSystems(parsed) {
     if (last && !(last in map)) map[last] = obj;
     if (obj.particleName && !(obj.particleName in map)) map[obj.particleName] = obj;
   }
+  // 107차: ResourceResolver(짧은 이름·해시 → 정의 경로). 자식 이펙트(childrenIdentifiers)가 이 이름으로 가리킨다.
+  //   해시 키는 '{a34c4605}'와 '0xa34c4605' 두 표기로 모두 찾게 한다.
+  for (const obj of Object.values(parsed.entries)) {
+    if (!obj || obj.__type !== 'ResourceResolver' || !obj.resourceMap) continue;
+    for (const [k, v] of Object.entries(obj.resourceMap)) {
+      const target = map[v] || map[String(v).split('/').pop()];
+      if (!target) continue;
+      const keys = [k], m = /^\{([0-9a-f]+)\}$/i.exec(k);
+      if (m) keys.push('0x' + m[1].toLowerCase());
+      for (const key of keys) if (!(key in map)) map[key] = target;
+    }
+  }
   return map;
 }
 
@@ -7601,6 +7613,12 @@ function lolVfxSampleShape(shape, phase, rand) {
     for (let i = 0; i < angles.length && i < axes.length; i++) rot = lolVfxMat3Mul(lolVfxAxisAngle(axes[i], lolVfxSample(angles[i], phase, () => rand(), 0) || 0), rot);
     return { offset: lolVfxMat3Apply(rot, off), raw: off, rot };
   }
+  // 107차: 이름이 해시로만 남은 모양(예: {ee39916f} - 닐라 Q·R에서 emitOffset만 가진 모양)은 생성 위치 이동만 적용한다.
+  //   예전엔 모르는 모양이라 0으로 봐서, 닐라 Q 빛줄기(emitOffset 앞 360)가 닐라 뒤까지 뻗었다.
+  if (t && /^(\{[0-9a-f]+\}|0x[0-9a-f]+)$/i.test(t) && shape.emitOffset != null) { // 해시 표기 둘 다({..}·읽은 뒤 0x..)
+    const off = Array.isArray(shape.emitOffset) ? shape.emitOffset.slice(0, 3) : (lolVfxSample(shape.emitOffset, phase, () => rand(), [0, 0, 0]) || [0, 0, 0]);
+    return { offset: off, raw: off, rot: I };
+  }
   if (t === 'VfxShapeBox') {
     const s = shape.Size || [0, 0, 0];
     const off = [(rand() * 2 - 1) * s[0], (rand() * 2 - 1) * s[1], fill ? (rand() * 2 - 1) * s[2] : s[2]];
@@ -7639,6 +7657,103 @@ function lolVfxFrame(em, ageSec, birthFrameRateMul, sharedRand) {
   let f = rate > 0 ? ageSec * rate : 0;
   if (em.isRandomStartFrame) f += n * sharedRand;
   return start + (Math.floor(f) % n + n) % n;
+}
+
+/* ===== src/vfx/lol_vfx_meshes.js ===== */
+/* lol_vfx_meshes.js — 107차: 메시 입자(VfxPrimitiveMesh)의 근사 모양
+ * 원작 메시(.scb)는 CommunityDragon 등 공개 자료에 없다(텍스처·정의만 공개). 그래서 메시 이름마다 모양을 만들어 둔다.
+ * 크기는 원작 정의의 birthScale0·scale0와 공식 스킬 영상에서 보이는 크기를 맞춰 정했다(LoL 단위, Y 위, +Z 앞).
+ * 모양 = 격자(rows × cols 칸): pos·uv는 (rows+1)×(cols+1)개, 칸마다 쿼드 하나로 그린다.
+ * 원작과 같은 것: 텍스처·색·UV 흐름·침식·크기 변화(정의 그대로). 다른 것: 메시의 실제 굴곡.
+ */
+// o.a(선택): 꼭짓점 알파 - 원작 .scb에 있는 꼭짓점 색의 알파를 흉내 낸다(가장자리를 부드럽게 사라지게)
+function _lolMeshGrid(rows, cols, fn) {
+  const pos = [], uv = [], alpha = [];
+  let hasA = false;
+  for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++) { const o = fn(c / cols, r / rows); pos.push(o.p); uv.push(o.uv); alpha.push(o.a ?? 1); if (o.a != null) hasA = true; }
+  return { rows, cols, pos, uv, alpha: hasA ? alpha : null };
+}
+const _lolDeg = Math.PI / 180;
+// 바닥 판(XZ), u = x, v = z(앞이 v 0)
+const lolMeshPlane = (hx, hz, z0 = -hz) => _lolMeshGrid(1, 1, (a, b) => ({ p: [-hx + 2 * hx * a, 0, z0 + (hz - z0) * (1 - b)], uv: [a, b] }));
+// 부채꼴 띠(XZ): 각도 a0→a1(0 = +Z 앞, 도), 반지름 rIn→rOut, u = 각도 방향, v = 바깥 0 → 안 1
+const lolMeshBand = (rIn, rOut, a0, a1, segs = 24, y = 0) => _lolMeshGrid(1, segs, (a, b) => {
+  const ang = (a0 + (a1 - a0) * a) * _lolDeg, r = rOut + (rIn - rOut) * b;
+  return { p: [Math.sin(ang) * r, y, Math.cos(ang) * r], uv: [a, b] };
+});
+// 원판(XZ): planar면 u·v = 평면 좌표, polar면 u = 각도, v = 중심 0 → 가장자리 1, twist는 나선(바깥으로 갈수록 각도 이동, 바퀴 수)
+const lolMeshDisc = (R, segs = 32, rings = 6, mode = 'planar', bump = 0, twist = 0) => _lolMeshGrid(rings, segs, (a, b) => {
+  const ang = a * Math.PI * 2, r = R * b, y = bump ? bump * Math.sin(ang * 6) * Math.sin(b * Math.PI) : 0;
+  const x = Math.sin(ang) * r, z = Math.cos(ang) * r;
+  return { p: [x, y, z], uv: mode === 'polar' ? [a + twist * b, b] : [0.5 + x / (2 * R), 0.5 - z / (2 * R)] };
+});
+// 가장자리가 사라지는 원판(XZ): u = 둘레, v = 중심 0 → 가장자리 1(세로로 긴 물결 텍스처를 중심에서 바깥으로), 알파 1 → 가장자리 0
+const lolMeshSoftDisc = (R, segs = 40, rings = 8) => _lolMeshGrid(rings, segs, (a, b) => {
+  const ang = a * Math.PI * 2, r = R * b;
+  return { p: [Math.sin(ang) * r, 0, Math.cos(ang) * r], uv: [a, b], a: Math.max(0, 1 - b * b) };
+});
+// 원뿔대 벽: 아래 반지름 r0(y = 0) → 위 r1(y = h), u = 둘레, v = 위 0 → 아래 1
+const lolMeshFrustum = (r0, r1, h, segs = 32) => _lolMeshGrid(1, segs, (a, b) => {
+  const ang = a * Math.PI * 2, r = r1 + (r0 - r1) * b, y = h * (1 - b);
+  return { p: [Math.sin(ang) * r, y, Math.cos(ang) * r], uv: [a, b] };
+});
+// 반구 껍질(+Z를 향함): u = 가로, v = 세로
+const lolMeshShell = (R, segs = 16) => _lolMeshGrid(segs, segs, (a, b) => {
+  const th = (a - 0.5) * Math.PI, ph = (b - 0.5) * Math.PI;
+  return { p: [Math.sin(th) * Math.cos(ph) * R, Math.sin(-ph) * R * 0.6 + R * 0.5, Math.cos(th) * Math.cos(ph) * R], uv: [a, b] };
+});
+// 구(UV 구): 반지름 R, 중심 높이 y0 - u = 둘레, v = 위 0 → 아래 1
+const lolMeshSphere = (R, segs = 24, rings = 12, y0 = 0) => _lolMeshGrid(rings, segs, (a, b) => {
+  const th = a * Math.PI * 2, ph = b * Math.PI;
+  return { p: [Math.sin(th) * Math.sin(ph) * R, y0 + Math.cos(ph) * R, Math.cos(th) * Math.sin(ph) * R], uv: [a, b] };
+});
+// 고리 판(XZ): 안 반지름 rIn → 바깥 rOut, 물결 bump, u = 둘레, v = 바깥 0 → 안 1
+const lolMeshRing = (rIn, rOut, segs = 48, bump = 0) => _lolMeshGrid(4, segs, (a, b) => {
+  const ang = a * Math.PI * 2, r = rOut + (rIn - rOut) * b, y = bump ? bump * Math.sin(ang * 8) * Math.sin(b * Math.PI) : 0;
+  return { p: [Math.sin(ang) * r, y, Math.cos(ang) * r], uv: [a, b], a: Math.sin(b * Math.PI) }; // 안·바깥 가장자리는 투명
+});
+// 도넛(토러스): 큰 반지름 R, 관 반지름 r
+const lolMeshTorus = (R, r, segs = 32, tube = 8) => _lolMeshGrid(tube, segs, (a, b) => {
+  const u = a * Math.PI * 2, v = b * Math.PI * 2, k = R + r * Math.cos(v);
+  return { p: [Math.sin(u) * k, r * Math.sin(v), Math.cos(u) * k], uv: [a, b] };
+});
+
+// 원작 메시 이름(파일 이름, 소문자) → 근사 모양
+const LOL_VFX_MESH_SHAPES = {
+  nilah_skin01_flatplane: () => lolMeshPlane(100, 100),
+  nilah_base_flatplane: () => lolMeshPlane(100, 100),
+  nilah_base_swipe2: () => lolMeshBand(15, 80, -180, 180, 48), // 한 바퀴 고리 - 원작 UV가 u 방향으로 흐르고(birthUvScrollRate)·uvScale 0.2로 한 바퀴에 늘이므로 360°여야 한다. R에서 ×5.5 = 반지름 440(R 범위 450)
+  nilah_base_q_swipe_mesh_glow: () => lolMeshBand(15, 85, -95, 95, 24),
+  nilah_base_r_cascircle_swirl: () => lolMeshFrustum(1.45, 1.9, 1, 48),
+  taliya_aoe_waves: () => lolMeshRing(180, 300, 48, 30), // 퍼지는 물결 고리: 닐라 E에서 ×0.5 = 반지름 90~150(공식 영상 E 시작 물결 크기). 원판으로 두면 E에 큰 원판이 덮였다
+  nilah_base_inhalewaves: () => lolMeshDisc(150, 48, 8, 'polar', 0, 0.35),
+  nilah_base_r_puddle_mesh: () => lolMeshSoftDisc(100, 40, 8), // R 마무리 물웅덩이(×2~3 = 반지름 200~300). 텍스처가 거의 불투명이라 가장자리를 꼭짓점 알파로 지운다
+  nilah_base_r_bubble: () => lolMeshFrustum(4, 1, 15, 24),
+  upspike: () => lolMeshFrustum(1.5, 0, 10, 12),
+  nilah_base_r_cone_blast: () => lolMeshFrustum(10, 100, 70, 40),
+  nilah_base_e_cas_donut: () => lolMeshFrustum(55, 70, 40, 32),
+  nilah_base_w_donutmesh: () => lolMeshFrustum(55, 70, 50, 32),
+  common_vlad_bloodking_torus: () => lolMeshTorus(60, 15, 32, 8),
+  jax_base_e_dodgemesh: () => lolMeshSphere(5, 24, 12, 5), // 닐라 W의 감싸는 구(크기 5×15×15 → 닐라를 감싸는 공 - 공식 영상 W)
+  akali_base_e_watersplash_2: () => lolMeshFrustum(20, 50, 40, 24),
+  nilah_base_e_dash_front_big_02: () => lolMeshShell(80),
+  nilah_base_e_dash_front_small_02: () => lolMeshShell(50),
+  nilah_base_e_dash_ground_02: () => lolMeshPlane(60, 250, 0),
+  nilah_base_e_wake_left: () => lolMeshBand(60, 110, -150, -30, 12),
+  nilah_base_e_wake_right: () => lolMeshBand(60, 110, 30, 150, 12),
+  e_musicsheetlayout: () => lolMeshPlane(40, 40),
+  nilah_base_ba_trail_01: () => lolMeshBand(70, 150, -130, 130, 28, 60),
+  nilah_base_ba_trail_02: () => lolMeshBand(70, 150, 130, -130, 28, 60),
+  nilah_base_ba_crit_tar_whip_02: () => lolMeshBand(60, 140, -120, 120, 24, 40),
+};
+const _lolMeshCache = new Map();
+function lolVfxMeshShape(path) {
+  if (!path) return null;
+  const key = String(path).replace(/\\/g, '/').split('/').pop().toLowerCase().replace(/\.(scb|sco)$/, '');
+  if (_lolMeshCache.has(key)) return _lolMeshCache.get(key);
+  const f = LOL_VFX_MESH_SHAPES[key], shape = f ? f() : null;
+  _lolMeshCache.set(key, shape);
+  return shape;
 }
 
 /* ===== src/vfx/lol_vfx_engine.js ===== */
@@ -7681,16 +7796,14 @@ function lolVfxCoverage(sys, registry) {
       if (!raw) continue;
       const e = raw;
       const p = e.primitive && e.primitive.__type;
-      if (p === 'VfxPrimitiveMesh' || p === 'VfxPrimitiveAttachedMesh') missing.add(`${p}(메시 입자)`);
+      if (p === 'VfxPrimitiveAttachedMesh') missing.add(`${p}(메시 입자)`);
+      if (p === 'VfxPrimitiveMesh') { const md = e.primitive.mMesh || {}, nm = md.mSimpleMeshName || md.mMeshName || ''; if (typeof lolVfxMeshShape !== 'function' || !lolVfxMeshShape(nm)) missing.add(`${p}(메시 입자)`); else missing.add('메시 입자 모양 근사(원작 .scb 미공개)'); }
       if (p === 'VfxPrimitiveCameraSegmentBeam') missing.add('VfxPrimitiveCameraSegmentBeam');
       if (p === 'VfxPrimitivePlanarProjection') missing.add('VfxPrimitivePlanarProjection(원작 기하가 문서에 없어 바닥 판으로 근사)');
       if (p === 'VfxPrimitiveBeam' && e.primitive.mMesh && e.primitive.mMesh.mMeshName) missing.add('VfxPrimitiveBeam의 mMesh');
-      if (e.distortionDefinition && (e.distortionDefinition.distortionMode ?? 1) !== 0) missing.add('distortionDefinition(화면 왜곡)');
-      if (e.alphaErosionDefinition) missing.add('alphaErosionDefinition(알파 침식)');
-      if (e.paletteDefinition) missing.add('paletteDefinition(팔레트)');
+      if (e.distortionDefinition && (e.distortionDefinition.distortionMode ?? 1) !== 0) missing.add('distortionDefinition(화면 왜곡 - 그리지 않음)');
       if (e.reflectionDefinition) missing.add('reflectionDefinition(반사)');
       if (e.softParticleParams) missing.add('softParticleParams(소프트 파티클)');
-      if (e.textureMult) missing.add('textureMult(둘째 텍스처 층)');
       if (e.CustomMaterial) missing.add('CustomMaterial');
       if (e.Linger) missing.add('Linger 대체값');
       if (e.emissionMeshName) missing.add('emissionMeshName(메시 표면 생성)');
@@ -7717,23 +7830,37 @@ function lolVfxFindChild(registry, id) {
 
 // ---------- 셰이더: 텍스처(플립북 칸·주소 방식) × 입자 색 × 색 조회 텍스처 ----------
 const LOL_VFX_VERT = `
-attribute vec4 aColor; attribute vec2 aUv; attribute vec4 aCell; attribute vec2 aLookup;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup;
-void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+attribute vec4 aColor; attribute vec2 aUv; attribute vec4 aCell; attribute vec2 aLookup; attribute vec2 aUv2; attribute vec4 aExtra;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec4 vExtra;
+void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; vUv2 = aUv2; vExtra = aExtra; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const LOL_VFX_FRAG = `
 uniform sampler2D map; uniform sampler2D colorMap; uniform float useColorMap; uniform float addressMode; uniform float alphaRef;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup;
-float lolAddr(float x){
-  if (addressMode < 0.5) return fract(x);
-  if (addressMode < 1.5) { float m = mod(x, 2.0); return m > 1.0 ? 2.0 - m : m; }
+uniform sampler2D multMap; uniform float useMult; uniform float multAddr;
+uniform sampler2D erosionMap; uniform float useErosion; uniform vec4 erosionMixer; uniform float featherIn; uniform float featherOut; uniform float erosionAddr;
+uniform sampler2D paletteMap; uniform float usePalette; uniform vec4 paletteMix;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec4 vExtra;
+float lolAddrM(float x, float m){
+  if (m < 0.5) return fract(x);
+  if (m < 1.5) { float k = mod(x, 2.0); return k > 1.0 ? 2.0 - k : k; }
   return clamp(x, 0.0, 1.0);
 }
+float lolAddr(float x){ return lolAddrM(x, addressMode); }
 void main(){
   if (addressMode > 2.5 && (vUv.x < 0.0 || vUv.x > 1.0 || vUv.y < 0.0 || vUv.y > 1.0)) discard; // Border: 투명
   vec2 c = vCell.xy + vec2(lolAddr(vUv.x), lolAddr(vUv.y)) * vCell.zw; // 원작 UV는 v가 아래로 - 텍스처는 위가 v=1이라 뒤집어 읽는다
   vec2 g = vec2(vUv.x, -vUv.y) * vCell.zw; // 감기 전 좌표의 미분으로 밉맵을 고른다(fract 경계에서 가장 작은 밉이 찍혀 생기는 선 방지)
   vec4 tex = textureGrad(map, vec2(c.x, 1.0 - c.y), dFdx(g), dFdy(g));
+  // 107차 팔레트: 원본 텍스처의 밝기(palleteSrcMixColor 가중)로 팔레트 줄(vExtra.y = 줄의 v)에서 색을 고른다. 알파는 원본 알파.
+  if (usePalette > 0.5) { float l = clamp(dot(tex, paletteMix) + vExtra.z, 0.0, 1.0); vec4 pc = texture2D(paletteMap, vec2(l, 1.0 - vExtra.y)); tex = vec4(pc.rgb, tex.a * pc.a); }
   vec4 col = vColor * tex;
+  // 107차 둘째 텍스처 층(textureMult): 자기 UV(vUv2)로 읽어 곱한다.
+  if (useMult > 0.5) col *= texture2D(multMap, vec2(lolAddrM(vUv2.x, multAddr), 1.0 - lolAddrM(vUv2.y, multAddr)));
+  // 107차 알파 침식: 침식 지도 값(채널 섞기)이 구동값(vExtra.x, 0 = 다 보임 · 1 = 다 사라짐)보다 클 때만 보인다. 가장자리는 feather만큼 부드럽게.
+  if (useErosion > 0.5) {
+    float e = dot(texture2D(erosionMap, vec2(lolAddrM(vUv.x, erosionAddr), 1.0 - lolAddrM(vUv.y, erosionAddr))), erosionMixer);
+    float d = vExtra.x * (1.0 + featherIn + featherOut) - featherOut;
+    col.a *= smoothstep(d - featherOut, d + featherIn, e);
+  }
   if (useColorMap > 0.5) col *= texture2D(colorMap, vec2(clamp(vLookup.x, 0.0, 1.0), 1.0 - clamp(vLookup.y, 0.0, 1.0)));
   if (alphaRef > 0.0 && col.a < alphaRef) discard;
   gl_FragColor = col;
@@ -7749,7 +7876,9 @@ class LolVfxTextureCache {
     let tex = null;
     if (url) {
       tex = this.loader.load(url, undefined, undefined, () => { this.failed.add(path); console.warn('[LOL VFX] 텍스처를 못 읽음:', path, '→', url); });
-      tex.colorSpace = THREE.SRGBColorSpace;
+      // 107차: 원작은 감마(sRGB) 값 그대로 섞는다 - 이 엔진의 셰이더도 결과를 변환 없이 그대로 쓰므로, 텍스처도 변환 없이 읽어야 한다.
+      //   예전엔 SRGBColorSpace로 읽어(읽을 때 선형으로 어둡게 바뀜) 원작보다 어둡고 색이 진했다(닐라 R의 연보라·흰빛이 진한 파랑으로).
+      tex.colorSpace = THREE.NoColorSpace;
       tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; // 주소 방식은 셰이더가 칸 안에서 처리한다
     }
     this.cache.set(key, tex);
@@ -7760,10 +7889,18 @@ class LolVfxTextureCache {
 const LOL_VFX_BLACK = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })();
 const LOL_VFX_WHITE = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })();
 
-function lolVfxMakeMaterial(em, map, colorMap) {
+// 107차: extra = { mult, multAddr, erosion, erosionDef, palette, paletteDef } - 둘째 텍스처 층·알파 침식·팔레트(없으면 꺼짐)
+function lolVfxMakeMaterial(em, map, colorMap, extra = {}) {
+  const ero = extra.erosionDef || {}, pal = extra.paletteDef || {};
+  const mixer = lolVfxSample(ero.erosionMapChannelMixer, 0, null, [0, 0, 0, 1]);
+  const pmix = lolVfxSample(pal.palleteSrcMixColor, 0, null, [0.299, 0.587, 0.114, 0]);
   const mat = new THREE.ShaderMaterial({
     uniforms: { map: { value: map || LOL_VFX_BLACK }, colorMap: { value: colorMap || LOL_VFX_WHITE }, useColorMap: { value: colorMap ? 1 : 0 },
-      addressMode: { value: [0, 1, 2, 3].includes(em.texAddressModeBase) ? em.texAddressModeBase : 0 }, alphaRef: { value: (em.alphaRef || 0) / 255 } },
+      addressMode: { value: [0, 1, 2, 3].includes(em.texAddressModeBase) ? em.texAddressModeBase : 0 }, alphaRef: { value: (em.alphaRef || 0) / 255 },
+      multMap: { value: extra.mult || LOL_VFX_WHITE }, useMult: { value: extra.mult ? 1 : 0 }, multAddr: { value: extra.multAddr || 0 },
+      erosionMap: { value: extra.erosion || LOL_VFX_WHITE }, useErosion: { value: extra.erosion ? 1 : 0 }, erosionMixer: { value: mixer },
+      featherIn: { value: ero.erosionFeatherIn ?? 0.1 }, featherOut: { value: ero.erosionFeatherOut ?? 0.1 }, erosionAddr: { value: ero.erosionMapAddressMode ?? 2 },
+      paletteMap: { value: extra.palette || LOL_VFX_WHITE }, usePalette: { value: extra.palette ? 1 : 0 }, paletteMix: { value: pmix } },
     vertexShader: LOL_VFX_VERT, fragmentShader: LOL_VFX_FRAG, transparent: em.blendMode !== 3, side: THREE.DoubleSide,
     depthWrite: em.blendMode === 3, depthTest: !((em.miscRenderFlags || 0) & 1), toneMapped: false,
   });
@@ -7793,6 +7930,7 @@ class LolVfxBatch {
     const cap = Math.max(quads, this.cap * 2), v = cap * 4;
     const grow = (old, n) => { const a = new Float32Array(n); if (old) a.set(old.subarray(0, Math.min(old.length, n))); return a; }; // 이번 프레임에 이미 쓴 쿼드는 지키며 늘린다
     this.pos = grow(this.pos, v * 3); this.col = grow(this.col, v * 4); this.uv = grow(this.uv, v * 2); this.cell = grow(this.cell, v * 4); this.lk = grow(this.lk, v * 2);
+    this.uv2 = grow(this.uv2, v * 2); this.ex = grow(this.ex, v * 4); // 107차: 둘째 층 UV, (침식 구동값, 팔레트 줄, 팔레트 u 이동, 0)
     const idx = new Uint32Array(cap * 6);
     for (let q = 0; q < cap; q++) { const b = q * 4, o = q * 6; idx[o] = b; idx[o + 1] = b + 1; idx[o + 2] = b + 2; idx[o + 3] = b; idx[o + 4] = b + 2; idx[o + 5] = b + 3; }
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
@@ -7800,22 +7938,26 @@ class LolVfxBatch {
     this.geo.setAttribute('aUv', new THREE.BufferAttribute(this.uv, 2));
     this.geo.setAttribute('aCell', new THREE.BufferAttribute(this.cell, 4));
     this.geo.setAttribute('aLookup', new THREE.BufferAttribute(this.lk, 2));
+    this.geo.setAttribute('aUv2', new THREE.BufferAttribute(this.uv2, 2));
+    this.geo.setAttribute('aExtra', new THREE.BufferAttribute(this.ex, 4));
     this.geo.setIndex(new THREE.BufferAttribute(idx, 1));
     this.cap = cap;
   }
   begin() { this.count = 0; }
   // 꼭짓점 4개(p: [x,y,z]×4), 꼭짓점별 uv와 색, 칸(cell), 조회 좌표
-  quad(p, uvs, colors, cell, lookup) {
+  // 107차: uv2s(꼭짓점별 둘째 층 UV, 없으면 [0,0])·extra(쿼드 하나에 하나 또는 꼭짓점별)
+  quad(p, uvs, colors, cell, lookup, uv2s, extra) {
     this.ensure(this.count + 1);
     const q = this.count++;
-    const perCell = Array.isArray(cell[0]), perLk = Array.isArray(lookup[0]);
+    const perCell = Array.isArray(cell[0]), perLk = Array.isArray(lookup[0]), perEx = extra && Array.isArray(extra[0]);
     for (let k = 0; k < 4; k++) {
       const v = q * 4 + k, c = colors[k] || colors[0];
       this.pos.set(p[k], v * 3); this.col.set(c, v * 4); this.uv.set(uvs[k], v * 2); this.cell.set(perCell ? cell[k] : cell, v * 4); this.lk.set(perLk ? lookup[k] : lookup, v * 2);
+      this.uv2.set(uv2s ? uv2s[k] : LOL_VFX_ZERO2, v * 2); this.ex.set(extra ? (perEx ? extra[k] : extra) : LOL_VFX_ZERO4, v * 4);
     }
   }
   end() {
-    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup']) this.geo.attributes[n].needsUpdate = true;
+    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup', 'aUv2', 'aExtra']) this.geo.attributes[n].needsUpdate = true;
     this.geo.setDrawRange(0, this.count * 6);
     this.mesh.visible = this.count > 0;
   }
@@ -7823,6 +7965,7 @@ class LolVfxBatch {
 }
 
 const LOL_VFX_I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const LOL_VFX_ZERO2 = [0, 0], LOL_VFX_ZERO4 = [0, 0, 0, 0];
 const lolV = {
   add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
   sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
@@ -7853,7 +7996,25 @@ class LolVfxEmitter {
     const map = tc.get(e.texture);
     const cpath = e.particleColorTexture || '';
     const colorMap = cpath && !/defaultcoloroverlifetime/i.test(cpath) ? tc.get(cpath) : null; // 기본 색 텍스처는 흰색
-    this.material = lolVfxMakeMaterial(e, map, colorMap);
+    // 107차: 둘째 텍스처 층·알파 침식·팔레트(원작 필드 그대로, 빠진 값은 meta.db 기본값)
+    const tm = e.textureMult ? lolVfxWithDefaults(e.textureMult, 'VfxTextureMultDefinitionData') : null;
+    this.tm = tm && tm.textureMult ? tm : null;
+    const ero = e.alphaErosionDefinition ? lolVfxWithDefaults(e.alphaErosionDefinition, 'VfxAlphaErosionDefinitionData') : null;
+    this.ero = ero && ero.erosionMapName ? ero : null;
+    const pal = e.paletteDefinition ? lolVfxWithDefaults(e.paletteDefinition, 'VfxPaletteDefinitionData') : null;
+    this.pal = pal && pal.paletteTexture ? pal : null;
+    this.material = lolVfxMakeMaterial(e, map, colorMap, {
+      mult: this.tm ? tc.get(this.tm.textureMult) : null, multAddr: this.tm ? this.tm.texAddressModeMult || 0 : 0,
+      erosion: this.ero ? tc.get(this.ero.erosionMapName) : null, erosionDef: this.ero,
+      palette: this.pal ? tc.get(this.pal.paletteTexture) : null, paletteDef: this.pal });
+    // 107차: 메시 입자 - 원작 .scb는 공개 자료에 없어 이름별 근사 모양(lol_vfx_meshes.js)으로 그린다. 모양이 없으면 그리지 않는다.
+    this.isDistortion = !!(e.distortionDefinition && (e.distortionDefinition.distortionMode ?? 1) !== 0);
+    this.meshShape = null;
+    if (this.primType === 'VfxPrimitiveMesh') {
+      const md = (this.prim.mMesh) || {};
+      this.meshName = md.mSimpleMeshName || md.mMeshName || '';
+      this.meshShape = typeof lolVfxMeshShape === 'function' ? lolVfxMeshShape(this.meshName) : null;
+    }
     this.batch = new LolVfxBatch(this.material);
     const pass = e.pass || 0, phase = e.isGroundLayer ? 0 : (pass < 0 ? 1 : 2);
     this.batch.mesh.renderOrder = 1000 + phase * 100000 + pass * 10 + (LOL_VFX_BLEND_RANK[e.blendMode] ?? 1);
@@ -7908,7 +8069,7 @@ class LolVfxEmitter {
       if (this.lingerStart != null) {
         const L = this.lingerCap();
         const type = this.isSimple ? 0 : (e.particleLingerType || 0);
-        if (type === 0 && sys.stopping) p.life = Math.min(p.life, L);
+        if (type === 0 && sys.stopping) p.life = p.life < 0 ? p.age + L : Math.min(p.life, p.age + L); // 107차: 끝없는 입자(-1)도 멈추면 L 뒤에 사라진다(예전엔 min(-1, L) = -1로 영원히 남았다)
         else if ((type === 1 && sys.stopping) || type === 2) { if (!p.lingered) { p.life = p.age + L; p.lingered = true; } }
       }
       if (p.life >= 0 && p.age + dt >= p.life) { this.kill(p); this.particles.splice(i, 1); continue; }
@@ -7960,6 +8121,9 @@ class LolVfxEmitter {
       buvScroll: lolVfxSample(e.birthUvScrollRate, phase, () => shared, [0, 0]),
       buvRot: lolVfxSample(e.birthUvRotateRate, phase, () => shared, 0),
       bframe: lolVfxSample(e.birthFrameRate, phase, () => shared, 1),
+      buvOff2: this.tm ? lolVfxSample(this.tm.birthUVOffsetMult, phase, () => shared, [0, 0]) : null,
+      buvScroll2: this.tm ? lolVfxSample(this.tm.birthUvScrollRateMult, phase, () => shared, [0, 0]) : null,
+      buvRot2: this.tm ? lolVfxSample(this.tm.birthUvRotateRateMult, phase, () => shared, 0) : 0,
       tiling: this.isTrail ? lolVfxSample(this.trail.mBirthTilingSize, phase, null, [0, 0, 0]) : (this.primType === 'VfxPrimitiveBeam' ? lolVfxSample(((this.prim.mBeam) || {}).mBirthTilingSize, phase, null, [0, 0, 0]) : null),
       world: null, prevWorld: null, speed: 0, rot: LOL_VFX_I3, scale: [1, 1, 1], color: [1, 1, 1, 1],
     };
@@ -8086,6 +8250,54 @@ class LolVfxEmitter {
     const es = e.emitterUvScrollRate || [0, 0];
     return [u + es[0] * sysT, v + es[1] * sysT];
   }
+  // 107차: 둘째 층 UV - 기본 층과 같은 순서(회전 → 크기 → 이동 → 뒤집기 → 에미터 스크롤), *Mult 필드로
+  uv2Transform(p, uv, sysT) {
+    const m = this.tm; if (!m) return LOL_VFX_ZERO2;
+    const ctr = m.uvTransformCenterMult || [0.5, 0.5], t = p.t || 0;
+    const a = (lolVfxSample(m.UvRotationMult, t, null, 0) + p.age * (p.buvRot2 || 0) + (p.life > 0 ? lolVfxIntegrate(m.ParticleIntegratedUvRotateMult, t, p.life) : 0)) * Math.PI / 180;
+    let u = uv[0] - ctr[0], v = uv[1] - ctr[1];
+    const ca = Math.cos(a), sa = Math.sin(a);
+    [u, v] = [u * ca - v * sa, u * sa + v * ca];
+    const sc = lolVfxSample(m.uvScaleMult, t, null, [1, 1]);
+    u = u * sc[0] + ctr[0]; v = v * sc[1] + ctr[1];
+    const bo = p.buvOff2 || [0, 0], bs = p.buvScroll2 || [0, 0];
+    let off = [bo[0] + p.age * bs[0], bo[1] + p.age * bs[1]];
+    off = m.uvScrollClampMult ? off.map((x) => Math.max(-1, Math.min(1, x))) : off.map((x) => x - Math.floor(x));
+    const integ = p.life > 0 ? lolVfxIntegrate(m.ParticleIntegratedUvScrollMult, t, p.life) : [0, 0];
+    u += off[0] + integ[0]; v += off[1] + integ[1];
+    if (m.TextureMultFilpU) u = 1 - u;
+    if (m.TextureMultFilpV) v = 1 - v;
+    const es = m.emitterUvScrollRateMult || [0, 0];
+    return [u + es[0] * sysT, v + es[1] * sysT];
+  }
+  // 107차: (침식 구동값, 팔레트 줄 v, 팔레트 u 이동, 0) - 입자 하나에 하나
+  extraOf(p) {
+    const t = p.t || 0;
+    let drive = 0;
+    if (this.ero) {
+      const curve = this.ero.UseLingerErosionDriveCurve && p.lingered ? this.ero.LingerErosionDriveCurve : this.ero.erosionDriveCurve;
+      drive = lolVfxSample(curve, t, null, 1);
+    }
+    let pv = 0.5, pu = 0;
+    if (this.pal) {
+      const n = Math.max(1, this.pal.paletteCount || 1), sel = lolVfxSample(this.pal.paletteSelector, t, null, [0, 0, 0]);
+      pv = (Math.max(0, Math.min(n - 1, Math.floor(sel[0] || 0))) + 0.5) / n + lolVfxSample(this.pal.PaletteVAnimationCurve, t, null, 0);
+      pu = lolVfxSample(this.pal.PaletteUAnimationCurve, t, null, 0);
+    }
+    return [drive, pv, pu, 0];
+  }
+  // 107차: 메시 입자 - 근사 모양의 격자 칸마다 쿼드 하나(위치 = 입자 위치 + 회전 × (크기 ⊙ 꼭짓점))
+  drawMesh(p, sysT, cell, lk) {
+    const sh = this.meshShape, R = p.rot, S = p.scale, P = p.world;
+    const xf = (v) => { const x = v[0] * S[0], y = v[1] * S[1], z = v[2] * S[2]; return [P[0] + R[0] * x + R[1] * y + R[2] * z, P[1] + R[3] * x + R[4] * y + R[5] * z, P[2] + R[6] * x + R[7] * y + R[8] * z]; };
+    const W = sh.cols + 1, pts = sh.pos.map(xf), uvs = sh.uv.map((q) => this.uvTransform(p, q, sysT)), uv2 = this.tm ? sh.uv.map((q) => this.uv2Transform(p, q, sysT)) : null;
+    const ex = this.extraOf(p);
+    for (let r = 0; r < sh.rows; r++) for (let c = 0; c < sh.cols; c++) {
+      const i = [r * W + c, r * W + c + 1, (r + 1) * W + c + 1, (r + 1) * W + c];
+      const cols = sh.alpha ? i.map((k) => [p.color[0], p.color[1], p.color[2], p.color[3] * sh.alpha[k]]) : [p.color];
+      this.batch.quad(i.map((k) => pts[k]), i.map((k) => uvs[k]), cols, cell, lk, uv2 ? i.map((k) => uv2[k]) : null, ex);
+    }
+  }
   cellOf(p) {
     const e = this.def, div = e.texDiv || [1, 1], cols = Math.max(1, Math.round(div[0])), rows = Math.max(1, Math.round(div[1]));
     const f = lolVfxFrame(e, p.age, p.bframe, p.shared);
@@ -8098,7 +8310,11 @@ class LolVfxEmitter {
   draw(cam, sysT) {
     const b = this.batch; b.begin();
     const e = this.def, type = this.primType;
-    if (type === 'VfxPrimitiveNonRenderable' || type === 'VfxPrimitiveMesh' || type === 'VfxPrimitiveAttachedMesh' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
+    // 107차: 화면 왜곡 에미터(distortionDefinition)는 원작에서 뒤 화면을 비틀기만 하고 색을 그리지 않는다 - 왜곡을 아직 못 하므로 그리지 않는다
+    //   (예전엔 왜곡용 텍스처를 그대로 그려 닐라 R에 회색 네모가 덮였다)
+    if (this.isDistortion) { b.end(); return; }
+    if (type === 'VfxPrimitiveNonRenderable' || (type === 'VfxPrimitiveMesh' && !this.meshShape) || type === 'VfxPrimitiveAttachedMesh' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
+    if (type === 'VfxPrimitiveMesh') { for (const p of this.particles) if (p.world) this.drawMesh(p, sysT, this.cellOf(p), this.lookupOf(p)); b.end(); return; }
     if (this.isTrail) { this.drawTrail(cam, sysT); b.end(); return; }
     for (const p of this.particles) {
       if (!p.world) continue;
@@ -8141,7 +8357,8 @@ class LolVfxEmitter {
       let color = p.color;
       if (type === 'VfxPrimitivePlanarProjection') { const pd = this.prim.mProjection; if (pd && pd.colorModulate) color = lolVfxSample(pd.colorModulate, p.t || 0, null, [1, 1, 1, 1]); }
       if (type === 'VfxPrimitiveBeam') { const bd = this.prim.mBeam || {}; if (bd.mIsColorBindedWithDistance) { const k = lolVfxSample(bd.mAnimatedColorWithDistance, this.beamLen || 0, null, [1, 1, 1, 1]); color = color.map((x, i) => x * k[i]); } }
-      b.quad(corners, type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq, [color], cell, lk);
+      const uvF = type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq;
+      b.quad(corners, uvF, [color], cell, lk, this.tm ? [[0, 0], [1, 0], [1, 1], [0, 1]].map((q) => this.uv2Transform(p, q, sysT)) : null, this.extraOf(p));
     }
     b.end();
   }
@@ -8191,7 +8408,9 @@ class LolVfxEmitter {
       const va = this.trailV(A, wa), vb = this.trailV(B, wb);
       const corners = [lolV.add(A.world, lolV.mul(side[i], wa)), lolV.sub(A.world, lolV.mul(side[i], wa)), lolV.sub(B.world, lolV.mul(side[i + 1], wb)), lolV.add(B.world, lolV.mul(side[i + 1], wb))];
       const uvs = [this.uvTransform(A, [ua, va[0]], sysT), this.uvTransform(A, [ua, va[1]], sysT), this.uvTransform(B, [ub, vb[1]], sysT), this.uvTransform(B, [ub, vb[0]], sysT)];
-      b.quad(corners, uvs, [A.color, A.color, B.color, B.color], [this.cellOf(A), this.cellOf(A), this.cellOf(B), this.cellOf(B)], [this.lookupOf(A), this.lookupOf(A), this.lookupOf(B), this.lookupOf(B)]);
+      const uv2 = this.tm ? [this.uv2Transform(A, [ua, va[0]], sysT), this.uv2Transform(A, [ua, va[1]], sysT), this.uv2Transform(B, [ub, vb[1]], sysT), this.uv2Transform(B, [ub, vb[0]], sysT)] : null;
+      const xa = this.extraOf(A), xb = this.extraOf(B);
+      b.quad(corners, uvs, [A.color, A.color, B.color, B.color], [this.cellOf(A), this.cellOf(A), this.cellOf(B), this.cellOf(B)], [this.lookupOf(A), this.lookupOf(A), this.lookupOf(B), this.lookupOf(B)], uv2, [xa, xa, xb, xb]);
     }
   }
   trailU(p, distAlong) { const tx = (p.tiling || [0])[0]; if (!(tx > 0)) return 0; return ((this.trail.mMode || 0) !== 0 ? (this.trailTravel - p.trailU) : distAlong) / tx; }
@@ -21369,6 +21588,7 @@ CharacterController.prototype._nilahOnBasicAttackHit = function(target, dealtDam
       this._nilahHealSelf(heal, p.qOverhealShieldDuration, 'nilahP');
     }
     const empowered = this._nilahQActive();
+    if (typeof nilahLolVfxBA === 'function') nilahLolVfxBA(this, target, empowered); // 107차: 원작 평타 이펙트
     // 버그 수정(정지 방지 원칙 통일): 평타 명중 VFX(히트 링/원뿔 스윕/
     // 파티클) 전체를 try/catch로 감싼다 - Q/E/R과 동일하게, 여기서 예외가
     // 나도 평타 스케줄링이나 다른 로직에 영향을 주지 않게 한다.
@@ -21468,6 +21688,8 @@ CharacterController.prototype._nilahQHit = function(impactPoint, free=false, ePa
     // 이제 각각의 실제 값으로 분리해서 넘긴다(예전엔 둘 다 같은 값을 썼다).
     const qHalfWidthWorld = lolRangeToWorld(q.impactRadius / 2);
     const waveHalfWidthWorld = lolRangeToWorld((q.waveImpactRadius ?? q.impactRadius) / 2);
+    // 107차: 원작 Q 이펙트(앞으로 뻗는 물줄기·빛줄기)는 채찍이 뻗는 이 순간(적중 판정)에 낸다 - 공식 영상에서도 시전 동작 뒤에 나온다
+    if (!ePath && impactPoint && typeof nilahLolVfxQCast === 'function') nilahLolVfxQCast(this, new THREE.Vector3().subVectors(impactPoint, this.root.position));
     let hits = [];
     if (ePath) hits = this._nilahEnemiesAlongSegment(ePath.from, ePath.to, waveHalfWidthWorld);
     else if (impactPoint) hits = this._nilahEnemiesAlongSegment(this.root.position, impactPoint, qHalfWidthWorld);
@@ -21476,6 +21698,7 @@ CharacterController.prototype._nilahQHit = function(impactPoint, free=false, ePa
       if (!u || u.hp <= 0) continue;
       applyDamage(u, { rawDamage: raw, damageType:DAMAGE_TYPE.PHYSICAL, isCritical:false, critMultiplier:1, armorPenPercent:this.armorPenPercent||0 });
       hitSomething = true;
+      if (typeof nilahLolVfxHit === 'function') nilahLolVfxHit(this, 'Nilah_Q_hit_tar', u); // 107차
     }
     if (hitSomething) {
       this._nilah.qEmpoweredUntil = performance.now() + q.empoweredDuration * 1000;
@@ -21590,7 +21813,7 @@ CharacterController.prototype._nilahCastQ = function(mouseWorldPoint, free=false
 
     // 28차(요청 "닐라 Q에 이상한 이펙트 다 빼야 함"): 예전엔 스프라이트 버스트(nilahQ)·물결 리본·잔상 2개·칼끝 고리
     // 트레일·적중 고리 3겹+파티클이 겹쳐 그려졌다. 전부 빼고 실제 판정 직선(사거리 600, 폭 80)만 바닥에 잠깐 그린다.
-    if (!preserveDash && typeof vfx.groundShapeFlash === 'function') vfx.groundShapeFlash(this.root.position, dir, { kind: 'line', length: lolRangeToWorld(q.range), width: lolRangeToWorld(q.impactRadius || 150) }, 0x9be8ff, 0.3);
+    if (!preserveDash && typeof vfx.groundShapeFlash === 'function' && !(typeof nilahLolVfxActive === 'function' && nilahLolVfxActive())) vfx.groundShapeFlash(this.root.position, dir, { kind: 'line', length: lolRangeToWorld(q.range), width: lolRangeToWorld(q.impactRadius || 150) }, 0x9be8ff, 0.3);
 
     // E 돌진 중 Q는 기존 돌진 모션을 끊지 않는다. Q 파동은 돌진 종료 시점에
     // 기존 _nilahResolveEDashEnd() 경로에서 처리한다.
@@ -21622,6 +21845,7 @@ CharacterController.prototype._nilahCastW = function(mouseWorldPoint, free=false
     const wClip=this.findAnimation('Spell2');
     this.playFirstAvailable(['Spell2','Spell2_Run'],{loop:THREE.LoopOnce,fade:0.1,clampWhenFinished:true});
     vfx.spawn('nilahW', this.root.position.clone(), new THREE.Vector3(0,0,1), { duration: dur });
+    if (typeof nilahLolVfxW === 'function') nilahLolVfxW(this, dur); // 107차: 원작 W 이펙트
     // 사용자가 제공한 VFX v2 - W의 실제 지속시간(dur)에 그대로 맞춘다.
     // 버그 수정("W 주변 안개가 이동을 안 따라간다"): W는 지속시간 내내
     // 자유 이동이 허용되는데, 이펙트는 시전 시점 위치에 고정되어 있어서
@@ -21743,6 +21967,7 @@ CharacterController.prototype._nilahCastE = function(mouseWorldPoint, free=false
     // 진행되는 시간(duration)만큼만 짧게 걸었다가 자동으로 사라진다.
     applyStatus(this,{id:'nilahE_ghost',type:'NILAH_GHOST',duration,value:1});
     vfx.spawn('nilahE', start.clone(), d.clone(), { to: end.clone() });
+    if (typeof nilahLolVfxE === 'function') nilahLolVfxE(this, start, d, duration); // 107차: 원작 E 이펙트
     // 사용자가 제공한 VFX v2 - 실제 돌진 시작/끝 지점과 소요 시간을 그대로 사용
     nilahVfx2.playELoL({ start: start.clone(), end: end.clone(), duration });
     this._clearActionTimers(); this.currentActionKey='nilahE'; this.currentPhase='ACTIVE'; this.setState(STATE.E_CAST); this.phaseCancelable=true;
@@ -21779,6 +22004,7 @@ CharacterController.prototype._nilahCastR = function(free=false) {
       follow: () => this.root.position,
     });
     this.playFirstAvailable(['Spell4_Idle','Spell4_Run'],{loop:THREE.LoopRepeat,fade:0.1});
+    if (typeof nilahLolVfxR === 'function') nilahLolVfxR(this, startup + r.channelDuration); // 107차: 원작 R 이펙트
     updateBars(this);
   
 };
@@ -21797,6 +22023,7 @@ CharacterController.prototype._nilahRApplyTick = function(seq) {
       // 맞으면 갱신) - id를 고정해서 applyStatus가 새로 걸지 않고 지속시간만
       // 갱신하도록 한다(연속 타격 = 슬로우 유지).
       applyStatus(u,{id:'nilahR_slow',type:'SLOW',duration:r.slowDuration,value:r.slowPercent/100});
+      if (typeof nilahLolVfxHit === 'function') nilahLolVfxHit(this, 'Nilah_R_hits', u); // 107차
     }
     vfx.spawn('nilahRtick',this.root.position.clone(),new THREE.Vector3(0,0,1),{tick:seq.ticksDone});
     // 추가(R Hit 단계 분리): 전투 판정(위 for문)이 끝난 뒤에만, 실제 4번의
@@ -21857,6 +22084,7 @@ CharacterController.prototype._nilahRFinish = function(seq) {
       }}
     }
     vfx.spawn('nilahRfinal',this.root.position.clone());
+    if (typeof nilahLolVfxRFinal === 'function') nilahLolVfxRFinal(this, hits); // 107차: 원작 R 마무리
     const critPct=Math.max(0,Math.min(1,this.stats.critChance||0))*100;
     const healPct=(r.healBasePercent + r.healCritPercentPerCrit*critPct)/100;
     const totalHeal=(seq.championDamage + seq.nonChampionDamage*r.nonChampionHealMultiplier)*healPct;
@@ -21885,6 +22113,7 @@ CharacterController.prototype._nilahRFinish = function(seq) {
 CharacterController.prototype._nilahUpdate = function(dt) { 
     if(this.championId!=='nilah') return;
     const now=performance.now(); const n=this._nilah; const d=this._nilahData();
+    if (typeof nilahLolVfxTick === 'function') nilahLolVfxTick(this); // 107차: 원작 이펙트 읽기·애니메이션 이벤트
     this._nilahUpdateBladeGlow(dt);
     // 추가("Q 스킬 이펙트"): 시전 시점에 한 번 그리는 고정 직선 리본
     // (playQLoL)과 별개로, Q 윈드업이 실제로 재생되는 동안(currentActionKey
@@ -21984,6 +22213,128 @@ CharacterController.prototype._nilahFinalQACheck = function() {
   
 };
 
+
+/* ===== src/champions/nilah_lol_vfx.js ===== */
+/* nilah_lol_vfx.js — 107차: 닐라 스킬 이펙트를 원작 정의로 재생한다
+ * 데이터: assets/lolvfx/data/nilah_skin0.json (tools/extract_lol_vfx.py로 CommunityDragon skin0.bin·animations bin에서 뽑음)
+ *   - vfx: 원작 VfxSystemDefinitionData 43개 + ResourceResolver(짧은 이름 → 정의)
+ *   - animEvents: 클립마다 [이펙트 이름, 시작 프레임(30fps), 뼈] - 원작 애니메이션이 이펙트를 내는 시점
+ * 텍스처: assets/lolvfx/<원작 경로>.png (같은 곳에서 받음). 메시 모양만 근사(lol_vfx_meshes.js).
+ * 스킬 이펙트(원작은 스크립트가 낸다 - 공개 자료에 없어 이름과 공식 영상 순서로 맞춤):
+ *   Q 시전: Q_Impact(앞으로 뻗는 물줄기·빛줄기) · Q 적중: Q_hit_tar
+ *   W: W_Spirit(지속시간 동안 닐라에 붙음) → 끝에 W_Spirit_End · 걷는 동안 발 물보라는 애니메이션 이벤트(W_Spirit_child)
+ *   E: E_Cas2(돌진 방향) + E_Dash_Water(돌진 동안 붙음) · 도착 대상: E_Tar
+ *   R: R_CasCircle + R_buf(채널 동안 닐라에 붙음) · 틱 적중: R_hits · 마무리: R_full_explo + 대상마다 R_explo_tar
+ *   평타: 스윙 R_BA_trail_1/2 번갈아, 적중 BA_hit_tar_01/02
+ * 원작 데이터를 못 읽으면(파일로 열기·네트워크 오류) 예전 이펙트(nilah_vfx_v2 등)가 그대로 나온다.
+ */
+const NILAH_LOL_VFX_URL = 'assets/lolvfx/data/nilah_skin0.json';
+const nilahLolVfx = { state: 'idle', events: {}, disabled: false };
+function nilahLolVfxActive() { return nilahLolVfx.state === 'ready' && !nilahLolVfx.disabled && typeof lolVfx !== 'undefined' && !!lolVfx; }
+function nilahLolVfxLoad() {
+  if (nilahLolVfx.state !== 'idle' || typeof fetch !== 'function' || typeof lolVfx === 'undefined') return;
+  nilahLolVfx.state = 'loading';
+  fetch(NILAH_LOL_VFX_URL).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((d) => {
+    lolVfx.register(JSON.stringify(d.vfx));
+    const ev = {};
+    for (const [clip, list] of Object.entries(d.animEvents || {})) ev[clip.toLowerCase().replace(/\.anm$/, '')] = list;
+    nilahLolVfx.events = ev;
+    nilahLolVfx.state = 'ready';
+    console.log('[Nilah VFX] 원작 이펙트 정의를 읽었다:', Object.keys(d.vfx).length);
+  }).catch((err) => { nilahLolVfx.state = 'failed'; console.warn('[Nilah VFX] 원작 이펙트를 못 읽어 예전 이펙트를 쓴다:', err && err.message); });
+}
+// 뼈 찾기(원작 이름과 모델 이름의 대소문자가 다르다 - 예: C_Buffbone_GLB_Layout_Loc / C_Buffbone_Glb_Layout_Loc)
+function nilahLolBone(c, name) {
+  if (!c || !c.model || !name) return null;
+  const cache = c._nilahLolBones || (c._nilahLolBones = new Map()), k = name.toLowerCase();
+  if (cache.has(k)) return cache.get(k);
+  let hit = null; c.model.traverse((o) => { if (!hit && o.name && o.name.toLowerCase() === k) hit = o; });
+  cache.set(k, hit);
+  return hit;
+}
+const _nilahLolUp = new THREE.Vector3(0, 0, 1);
+// 이펙트 하나 내기. at: 'root'(닐라를 따라감) | 'fixed'(지금 자리·dir 방향에 고정) | 'bone' | 'unit'(대상을 따라감)
+function nilahLolFx(c, name, at = 'root', opts = {}) {
+  if (!nilahLolVfxActive() || !c) return null;
+  try {
+    let attach = null, position, quaternion;
+    if (at === 'root') attach = () => ({ position: c.root.position, quaternion: c.root.quaternion });
+    else if (at === 'bone') { const b = nilahLolBone(c, opts.bone); attach = b || (() => ({ position: c.root.position, quaternion: c.root.quaternion })); }
+    else if (at === 'unit') { const u = opts.unit; attach = () => { const p = getWorldPosition(u); return { position: p || c.root.position, quaternion: c.root.quaternion }; }; }
+    else {
+      position = (opts.position || c.root.position).clone();
+      const d = opts.dir ? opts.dir.clone().setY(0) : null;
+      quaternion = d && d.lengthSq() > 1e-8 ? new THREE.Quaternion().setFromUnitVectors(_nilahLolUp, d.normalize()) : c.root.quaternion.clone();
+    }
+    const s = lolVfx.spawn(name, { attach, position, quaternion, target: opts.target, groundY: c.root.position.y });
+    if (s && opts.stopAfter > 0) c._champTimeout(() => s.stop(false), opts.stopAfter * 1000);
+    return s;
+  } catch (err) { console.error('[Nilah VFX] 이펙트 오류(무시):', name, err); return null; }
+}
+// 애니메이션 이벤트: 새 클립이 시작되면 그 클립의 원작 이펙트를 시작 프레임에 맞춰 낸다
+function nilahLolVfxTick(c) {
+  nilahLolVfxLoad();
+  if (!nilahLolVfxActive()) return;
+  const clip = c.currentClipKey || '';
+  if (clip === c._nilahLolClip) return;
+  c._nilahLolClip = clip;
+  const list = nilahLolVfx.events[String(clip).toLowerCase().replace(/\.anm$/, '')];
+  if (!list) return;
+  const token = (c._nilahLolClipToken = (c._nilahLolClipToken || 0) + 1);
+  for (const [name, frame, bone] of list) {
+    if (/emote_|recall|joke|death/i.test(name)) continue; // 스킬·평타만(귀환·감정 표현은 메시가 대부분이라 뺀다)
+    c._champTimeout(() => { if (c._nilahLolClipToken === token) nilahLolFx(c, name, 'bone', { bone }); }, Math.max(0, (frame || 0) - 1) / 30 * 1000);
+  }
+}
+// Q_Impact: 원점은 닐라, 방향은 Q 방향. 빛줄기·조준선은 원작 정의의 생성 위치 이동(앞 350~360)으로 닐라 앞에 놓인다.
+function nilahLolVfxQCast(c, dir) {
+  const d = dir.clone().setY(0); if (d.lengthSq() < 1e-8) return;
+  nilahLolFx(c, 'Nilah_Q_Impact', 'fixed', { dir: d.normalize() });
+}
+function nilahLolVfxHit(c, name, u) { if (u) nilahLolFx(c, name, 'unit', { unit: u }); }
+function nilahLolVfxW(c, dur) {
+  const s = nilahLolFx(c, 'Nilah_W_Spirit', 'root', { stopAfter: dur });
+  if (s) c._champTimeout(() => nilahLolFx(c, 'Nilah_W_Spirit_End', 'root'), dur * 1000);
+}
+function nilahLolVfxE(c, start, dir, duration) {
+  nilahLolFx(c, 'Nilah_E_Cas2', 'fixed', { position: start, dir });
+  nilahLolFx(c, 'Nilah_E_Dash_Water', 'root', { stopAfter: duration });
+}
+function nilahLolVfxR(c, channel) {
+  nilahLolFx(c, 'Nilah_R_CasCircle', 'root');
+  nilahLolFx(c, 'Nilah_R_buf', 'root', { stopAfter: channel });
+}
+function nilahLolVfxRFinal(c, hits) {
+  nilahLolFx(c, 'Nilah_R_full_explo', 'root');
+  for (const u of hits || []) nilahLolVfxHit(c, 'Nilah_R_explo_tar', u);
+}
+function nilahLolVfxBA(c, target, empowered) {
+  const n = c._nilahLolBA = ((c._nilahLolBA || 0) + 1) % 2;
+  nilahLolFx(c, n ? 'Nilah_BA_trail_1' : 'Nilah_BA_trail_2', 'root');
+  // Q 강화 중(공격 범위가 원뿔로 넓어진 평타)은 원작의 강화 적중 이펙트
+  nilahLolVfxHit(c, empowered ? (n ? 'Nilah_Q_Empowered_Tar_01' : 'Nilah_Q_Empowered_Tar_02') : (n ? 'Nilah_BA_hit_tar_01' : 'Nilah_BA_hit_tar_02'), target);
+}
+
+// 원작 이펙트가 켜지면 예전 닐라 이펙트(nilah_vfx_v2·VFXSystem의 nilah*·칼날 궤적)는 내지 않는다 - 겹쳐 보이지 않게
+(function nilahLolVfxSuppressOld() {
+  if (typeof NilahVFXManagerV2 !== 'undefined') {
+    const add = NilahVFXManagerV2.prototype._add;
+    NilahVFXManagerV2.prototype._add = function (root, duration, updateFn) {
+      if (nilahLolVfxActive() && root) root.visible = false; // 인스턴스는 그대로 돌려준다(부르는 쪽이 root를 만진다)
+      return add.call(this, root, duration, updateFn);
+    };
+  }
+  if (typeof VFXSystem !== 'undefined') {
+    const spawn = VFXSystem.prototype.spawn;
+    VFXSystem.prototype.spawn = function (name, ...rest) {
+      if (nilahLolVfxActive() && typeof name === 'string' && /^nilah/.test(name)) return null;
+      return spawn.call(this, name, ...rest);
+    };
+    const rig = VFXSystem.prototype._sampleNilahWeaponRig;
+    if (typeof nilahVfx2Ring === 'function') { const ring = nilahVfx2Ring; nilahVfx2Ring = function (...a) { if (nilahLolVfxActive()) return null; return ring(...a); }; }
+    if (rig) VFXSystem.prototype._sampleNilahWeaponRig = function (dt) { if (nilahLolVfxActive()) return; return rig.call(this, dt); };
+  }
+})();
 
 /* ===== src/champions/masteryi.js ===== */
 // Extracted from CharacterController: _masteryiOnBasicAttackHit

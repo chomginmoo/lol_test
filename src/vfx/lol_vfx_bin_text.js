@@ -187,5 +187,17 @@ function lolBinCollectVfxSystems(parsed) {
     if (last && !(last in map)) map[last] = obj;
     if (obj.particleName && !(obj.particleName in map)) map[obj.particleName] = obj;
   }
+  // 107차: ResourceResolver(짧은 이름·해시 → 정의 경로). 자식 이펙트(childrenIdentifiers)가 이 이름으로 가리킨다.
+  //   해시 키는 '{a34c4605}'와 '0xa34c4605' 두 표기로 모두 찾게 한다.
+  for (const obj of Object.values(parsed.entries)) {
+    if (!obj || obj.__type !== 'ResourceResolver' || !obj.resourceMap) continue;
+    for (const [k, v] of Object.entries(obj.resourceMap)) {
+      const target = map[v] || map[String(v).split('/').pop()];
+      if (!target) continue;
+      const keys = [k], m = /^\{([0-9a-f]+)\}$/i.exec(k);
+      if (m) keys.push('0x' + m[1].toLowerCase());
+      for (const key of keys) if (!(key in map)) map[key] = target;
+    }
+  }
   return map;
 }
