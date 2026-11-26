@@ -27,6 +27,7 @@
     "src/vfx/lol_vfx_values.js",
     "src/vfx/lol_vfx_meshes.js",
     "src/vfx/lol_vfx_engine.js",
+    "src/vfx/lol_vfx_attached.js",
     "src/champions/nilah_vfx_assets_and_runtime.js",
     "src/champions/nilah_vfx_v2.js",
     "src/core/projectile_system.js",

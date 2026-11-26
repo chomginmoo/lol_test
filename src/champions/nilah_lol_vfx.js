@@ -49,7 +49,7 @@ function nilahLolFx(c, name, at = 'root', opts = {}) {
       const d = opts.dir ? opts.dir.clone().setY(0) : null;
       quaternion = d && d.lengthSq() > 1e-8 ? new THREE.Quaternion().setFromUnitVectors(_nilahLolUp, d.normalize()) : c.root.quaternion.clone();
     }
-    const s = lolVfx.spawn(name, { attach, position, quaternion, target: opts.target, groundY: c.root.position.y });
+    const s = lolVfx.spawn(name, { attach, position, quaternion, target: opts.target, groundY: c.root.position.y, attachModel: at === 'root' ? c.model : null }); // 108차: 몸에 그리는 이펙트용 모델
     if (s && opts.stopAfter > 0) c._champTimeout(() => s.stop(false), opts.stopAfter * 1000);
     return s;
   } catch (err) { console.error('[Nilah VFX] 이펙트 오류(무시):', name, err); return null; }

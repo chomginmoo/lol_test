@@ -27,14 +27,14 @@ const THREE = { Vector3, Group, BufferAttribute, BufferGeometry, Mesh, ShaderMat
   ZeroFactor: 0, OneFactor: 1, OneMinusSrcColorFactor: 'omsc', OneMinusSrcAlphaFactor: 'omsa', OneMinusDstAlphaFactor: 'omda', DstAlphaFactor: 'da' };
 
 const ctx = vm.createContext({ console, Math, THREE, lolRangeToWorld: (x) => x * 0.01 });
-const src = ['src/vfx/lol_vfx_defaults.js', 'src/vfx/lol_vfx_bin_text.js', 'src/vfx/lol_vfx_values.js', 'src/vfx/lol_vfx_meshes.js', 'src/vfx/lol_vfx_engine.js']
+const src = ['src/vfx/lol_vfx_defaults.js', 'src/vfx/lol_vfx_bin_text.js', 'src/vfx/lol_vfx_values.js', 'src/vfx/lol_vfx_meshes.js', 'src/vfx/lol_vfx_engine.js', 'src/vfx/lol_vfx_attached.js']
   .map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
 vm.runInContext(src + `
 this.lolBinParse = lolBinParse; this.lolBinCollectVfxSystems = lolBinCollectVfxSystems; this.lolVfxSample = lolVfxSample; this.lolVfxIntegrate = lolVfxIntegrate;
 this.lolVfxIntegrate2 = lolVfxIntegrate2; this.lolVfxEmitterPhase = lolVfxEmitterPhase; this.lolVfxCanEmit = lolVfxCanEmit; this.lolVfxEmitCount = lolVfxEmitCount;
 this.lolVfxImportanceExists = lolVfxImportanceExists; this.lolVfxImportanceRate = lolVfxImportanceRate; this.lolVfxEulerZXY = lolVfxEulerZXY; this.lolVfxMat3Apply = lolVfxMat3Apply;
 this.lolVfxSampleShape = lolVfxSampleShape; this.lolVfxFrame = lolVfxFrame; this.lolVfxColorLookup = lolVfxColorLookup; this.LolVfxManager = LolVfxManager;
-this.lolVfxCoverage = lolVfxCoverage; this.lolVfxMeshShape = lolVfxMeshShape; this.lolVfxWithDefaults = lolVfxWithDefaults; this.lolVfxDefaultTexturePath = lolVfxDefaultTexturePath; this.LOL_VFX_SCHEMA = LOL_VFX_SCHEMA;`, ctx);
+this.lolVfxCoverage = lolVfxCoverage; this.lolVfxMeshShape = lolVfxMeshShape; this.LolVfxMaterialOverride = LolVfxMaterialOverride; this.lolVfxWithDefaults = lolVfxWithDefaults; this.lolVfxDefaultTexturePath = lolVfxDefaultTexturePath; this.LOL_VFX_SCHEMA = LOL_VFX_SCHEMA;`, ctx);
 const C = ctx;
 
 // ---------- 1. ritobin 텍스트 파서 ----------
@@ -279,6 +279,18 @@ const cam = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0
   const sh = C.lolVfxSampleShape({ __type: '{ee39916f}', emitOffset: [0, 10, 360] }, 0, Math.random);
   assert(nearArr(sh.offset, [0, 10, 360]), '해시 이름 모양: emitOffset만큼 옮겨 낳는다(닐라 Q 빛줄기 앞 360)');
   assert(nearArr(C.lolVfxSampleShape({ __type: '0xee39916f', emitOffset: [0, 10, 360] }, 0, Math.random).offset, [0, 10, 360]), '해시 이름 모양: 읽은 뒤 표기(0x..)도 같다');
+}
+// 108차: 재질 덮어쓰기(닐라 W 투명 몸) - 겹쳐도 마지막 하나가 끝날 때 원래 몸을 되살린다
+{
+  const body = [{ isSkinnedMesh: true, visible: true, userData: {} }, { isSkinnedMesh: true, visible: true, userData: {} }, { isSkinnedMesh: true, visible: true, userData: { lolVfxOverlay: true } }];
+  const model = { userData: {}, traverse(fn) { body.forEach(fn); } };
+  const a = new C.LolVfxMaterialOverride(model), b = new C.LolVfxMaterialOverride(model);
+  a.set(true);
+  assert(!body[0].visible && !body[1].visible && body[2].visible, '재질 덮어쓰기: 원래 몸만 숨기고 겹 메시는 그대로');
+  b.set(true); a.set(false);
+  assert(!body[0].visible, '재질 덮어쓰기: 다른 덮어쓰기가 남아 있으면 계속 숨김');
+  b.dispose();
+  assert(body[0].visible && body[1].visible, '재질 덮어쓰기: 마지막이 끝나면 되살림');
 }
 // 6-8 정의 점검: 아직 못 그리는 기능을 알려준다
 {

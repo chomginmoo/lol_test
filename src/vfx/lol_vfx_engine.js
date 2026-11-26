@@ -37,13 +37,13 @@ function lolVfxCoverage(sys, registry) {
       if (!raw) continue;
       const e = raw;
       const p = e.primitive && e.primitive.__type;
-      if (p === 'VfxPrimitiveAttachedMesh') missing.add(`${p}(메시 입자)`);
+      if (p === 'VfxPrimitiveAttachedMesh') missing.add('VfxPrimitiveAttachedMesh(붙은 모델을 넘겨야 그린다 - attachModel)');
       if (p === 'VfxPrimitiveMesh') { const md = e.primitive.mMesh || {}, nm = md.mSimpleMeshName || md.mMeshName || ''; if (typeof lolVfxMeshShape !== 'function' || !lolVfxMeshShape(nm)) missing.add(`${p}(메시 입자)`); else missing.add('메시 입자 모양 근사(원작 .scb 미공개)'); }
       if (p === 'VfxPrimitiveCameraSegmentBeam') missing.add('VfxPrimitiveCameraSegmentBeam');
       if (p === 'VfxPrimitivePlanarProjection') missing.add('VfxPrimitivePlanarProjection(원작 기하가 문서에 없어 바닥 판으로 근사)');
       if (p === 'VfxPrimitiveBeam' && e.primitive.mMesh && e.primitive.mMesh.mMeshName) missing.add('VfxPrimitiveBeam의 mMesh');
       if (e.distortionDefinition && (e.distortionDefinition.distortionMode ?? 1) !== 0) missing.add('distortionDefinition(화면 왜곡 - 그리지 않음)');
-      if (e.reflectionDefinition) missing.add('reflectionDefinition(반사)');
+      if (e.reflectionDefinition && !(e.primitive && e.primitive.__type === 'VfxPrimitiveAttachedMesh')) missing.add('reflectionDefinition(반사 - 몸에 그리는 이펙트에서만 가장자리 빛으로)');
       if (e.softParticleParams) missing.add('softParticleParams(소프트 파티클)');
       if (e.CustomMaterial) missing.add('CustomMaterial');
       if (e.Linger) missing.add('Linger 대체값');
@@ -53,7 +53,7 @@ function lolVfxCoverage(sys, registry) {
       if (e.uvMode && e.uvMode !== 0) missing.add(`uvMode ${e.uvMode}`);
       if (e.sliceTechniqueRange > 0) missing.add('sliceTechniqueRange(슬라이스 셰이더)');
       if (e.stencilMode) missing.add('stencilMode');
-      if (e.materialOverrideDefinitions && e.materialOverrideDefinitions.length) missing.add('materialOverrideDefinitions(붙은 대상 재질 덮어쓰기)');
+      if (e.materialOverrideDefinitions && e.materialOverrideDefinitions.length) missing.add('materialOverrideDefinitions(붙은 모델을 넘기면 원래 몸을 숨김 - 텍스처 바꾸기는 아직)');
       if (e.uvParallaxScale) missing.add('uvParallaxScale');
       if (e.flexBirthUVOffset || e.flexBirthUVScrollRate || e.flexBirthRotationalVelocity0) missing.add('flex UV/회전 값');
       const c = e.childParticleSetDefinition;
@@ -249,6 +249,11 @@ class LolVfxEmitter {
       erosion: this.ero ? tc.get(this.ero.erosionMapName) : null, erosionDef: this.ero,
       palette: this.pal ? tc.get(this.pal.paletteTexture) : null, paletteDef: this.pal });
     // 107차: 메시 입자 - 원작 .scb는 공개 자료에 없어 이름별 근사 모양(lol_vfx_meshes.js)으로 그린다. 모양이 없으면 그리지 않는다.
+    // 108차: 붙은 대상 몸에 그리는 이펙트 - 붙은 챔피언 모델(opts.attachModel)이 있을 때만(lol_vfx_attached.js)
+    this.attached = this.primType === 'VfxPrimitiveAttachedMesh' && system.opts.attachModel && typeof LolVfxAttachedOverlay === 'function'
+      ? new LolVfxAttachedOverlay(this, system.opts.attachModel) : null;
+    this.matOverride = (e.materialOverrideDefinitions || []).length && system.opts.attachModel && typeof LolVfxMaterialOverride === 'function'
+      ? new LolVfxMaterialOverride(system.opts.attachModel) : null;
     this.isDistortion = !!(e.distortionDefinition && (e.distortionDefinition.distortionMode ?? 1) !== 0);
     this.meshShape = null;
     if (this.primType === 'VfxPrimitiveMesh') {
@@ -554,6 +559,8 @@ class LolVfxEmitter {
     // 107차: 화면 왜곡 에미터(distortionDefinition)는 원작에서 뒤 화면을 비틀기만 하고 색을 그리지 않는다 - 왜곡을 아직 못 하므로 그리지 않는다
     //   (예전엔 왜곡용 텍스처를 그대로 그려 닐라 R에 회색 네모가 덮였다)
     if (this.isDistortion) { b.end(); return; }
+    if (this.matOverride) this.matOverride.set(this.particles.length > 0);
+    if (this.attached) { this.attached.update(this, sysT); b.end(); return; }
     if (type === 'VfxPrimitiveNonRenderable' || (type === 'VfxPrimitiveMesh' && !this.meshShape) || type === 'VfxPrimitiveAttachedMesh' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
     if (type === 'VfxPrimitiveMesh') { for (const p of this.particles) if (p.world) this.drawMesh(p, sysT, this.cellOf(p), this.lookupOf(p)); b.end(); return; }
     if (this.isTrail) { this.drawTrail(cam, sysT); b.end(); return; }
@@ -656,7 +663,7 @@ class LolVfxEmitter {
   }
   trailU(p, distAlong) { const tx = (p.tiling || [0])[0]; if (!(tx > 0)) return 0; return ((this.trail.mMode || 0) !== 0 ? (this.trailTravel - p.trailU) : distAlong) / tx; }
   trailV(p, halfWidth) { const ty = (p.tiling || [0, 0])[1]; if (!ty) return [0, 1]; const span = ty > 0 ? halfWidth / ty : -ty; return [0.5 - span / 2, 0.5 + span / 2]; }
-  dispose() { this.system.group.remove(this.batch.mesh); this.batch.dispose(); this.material.dispose(); for (const p of this.particles) if (p.child) p.child.stop(true); this.particles = []; }
+  dispose() { if (this.attached) this.attached.dispose(); if (this.matOverride) this.matOverride.dispose(); this.system.group.remove(this.batch.mesh); this.batch.dispose(); this.material.dispose(); for (const p of this.particles) if (p.child) p.child.stop(true); this.particles = []; }
 }
 
 // ---------- 시스템(인스턴스 하나) ----------
