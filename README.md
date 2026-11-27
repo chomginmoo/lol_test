@@ -2754,3 +2754,53 @@ PC 위키 Minion 기준이다(검색 요약 대조).
 - **문제:** 룬 페이지를 바꾸거나 지워도 룬 공속(`runeAttackSpeedPercent`)은 `update()`가 한 번 돌아야 갱신됐다. 그래서 `recomputeStats()` 직후 같은 프레임에 읽으면 예전 값(쉔·가렌 등에서 +3%, 전설: 민첩함)이 남아 공속이 높게 나왔다. 3% 자체는 전설: 민첩함 값으로 맞다(LoL 위키).
 - **고침:** `update()` 안에서만 하던 "매 프레임 바뀌는 최종 능력치" 계산(둔화·룬 공속·상태 공속 등)을 `_syncDynamicStats()`로 빼고, `update()`와 `recomputeStats()` 끝 두 곳에서 부른다. 룬을 지운 같은 프레임에 추가 공속이 0이 되는 것을 쉔·가렌으로 확인했다.
 - **점검 정리:** `qa_shen_engine.js`가 챔피언 스탯을 따로 계산하던 우회 대신 `getFinalAttackSpeed`로 실제 값을 본다. `spells_check.js`는 주문 변경 버튼이 연습 도구 패널을 연 동안에만 보이도록 바뀐 뒤 막혀 있었다 → 패널을 먼저 열게 고쳐 다시 통과한다.
+
+## 111차: 쉔 영혼의 검·스킬 이펙트 - 원작 형식으로 재생
+- **자료(CommunityDragon, 공개):**
+  - 원작 정의가 공개된 것은 쉔 `skins/skin0.bin`의 10개뿐이다. 영혼의 검(`Shen_Base_P_sword`·`_enemy`·`_hilt`·`_hilt_enemy`·`_Sword_flash`), Q 강화 검(`Shen_Base_Q_ready_Strong`·`_Weak`와 `_outro`), `Shen_Base_Idle_sword`가 여기에 든다.
+  - 나머지 스킬 이펙트 정의는 원작에서 여러 스킨이 같이 쓰는 파일(`DATA/Characters/Shen/Shen_Multi_Skins_*.bin`)에 있다. 이 파일은 CommunityDragon에 없다(latest·예전 판, 이름 없는 파일 목록까지 확인).
+  - 원작 텍스처 116장(`skins/base/particles`)과 원작 이름(ResourceResolver)은 공개돼 있다.
+- **만든 방법(`tools/shen_vfx_authored.py` → `assets/lolvfx/data/shen_skin0.json`, 약 110KB):**
+  - 원작 정의 10개는 그대로 넣었다.
+  - 나머지 23개는 원작 텍스처와 원작 이름으로 같은 형식(VfxSystemDefinitionData)의 정의를 직접 썼다. 모양·크기·시간·색은 라이엇 공식 스킬 영상(ability_0098_P1·Q1·W1·E1·R1)을 보고 정했다. 직접 쓴 정의에는 `"authored": 1`을 붙였다.
+  - 텍스처 → `assets/lolvfx/assets/characters/shen/skins/base/particles/*.png`(약 5MB)와 공용 2장.
+- **검 메시:**
+  - 원작 `.scb`가 없어 원작 텍스처 `Shen_base_P_swords`(512²)의 조각 자리(날·손잡이·코등이·머리 구슬)에 UV를 맞춘 근사 모양을 만들었다(`lolMeshShenSword`).
+  - 원작 정의대로 검은 자리에서 190 위에 칼끝이 아래로 떠 있다. 폭은 공식 영상의 비율로 맞췄다.
+- **엔진(`src/vfx`)에 넣은 것:**
+  - 여러 조각으로 된 메시 모양(`parts`).
+  - `opts.visible()`: 거짓이면 그리지만 않고 입자는 그대로 둔다. 검이 숨거나 시야 밖일 때 쓴다.
+- **쉔 연결(`src/champions/shen_lol_vfx.js`, `shen.js`에 한 줄씩):**
+  - 영혼의 검: 원작 `P_sword`(적 쉔이면 `_enemy`) + 바닥 고리. Q로 날아오는 동안은 칼끝이 쉔을 향해 눕는다.
+  - 패시브: 기 보호막 동안 `P_Shield`, 깨지거나 끝나면 `P_Shield_deactivate`.
+  - Q:
+    - 시전: 검 번쩍(원작 `P_Sword_flash`), 검→쉔 빛줄기, 날아오는 꼬리(적 챔피언을 맞히면 강한 꼬리).
+    - 지나간 적: 적중 + 둔화 띠.
+    - 도착: 원작 `Q_ready_Strong/Weak`(손의 칼 뼈 `R_sword`). 강화 평타마다 적중, 끝나면 원작 `_outro`.
+  - W: 준비 중 검 둘레 고리 → 켜지면 번쩍 + 반지름 350 돔(가장자리 빛) → 꺼짐. 막은 평타에 작은 터짐.
+  - E: 돌진 동안 주황·보라 고리와 붉은 그림자. 도발한 적에게 주황 고리.
+  - R:
+    - 아군: 분홍 보호막 구(보호막이 깨지면 끈다)와 반짝임.
+    - 집중하는 쉔: 분홍 빛기둥 + 발밑 겹고리.
+    - 도착: 터짐.
+  - 원작 데이터를 못 읽으면(파일로 열기 등) 예전 단순 도형 검이 그대로 나온다.
+- **온라인:**
+  - 닐라 원작 이펙트는 방장 화면에만 나왔다. 쉔은 참가자 화면에도 나온다.
+  - 영혼의 검은 `netMirror(검, { via: [쉔, '_shenMakeBladeHolder'] })`로 보낸다. 참가자 쪽에서도 같은 메서드로 원작 검을 만든다.
+  - 스킬 이펙트는 `shenLolFxNet.play/stop`을 연출 함수 복제(`NET_FX_METHODS`)에 넣었다.
+- **비교:** `tools/e2e_glb/shen_vfx_shots.js`(SLOW=k: 검·돌진 속도를 늦춰 찍기, QBX·QBZ: Q 검 출발 자리)로 공식 영상과 세 번 나란히 놓고 고쳤다.
+  - 검 폭이 영상의 두 배여서 줄였다.
+  - Q 꼬리의 빛 덩이가 출발 자리에 남아서 고쳤다(직접 쓴 정의의 기본 bindWeight를 1로).
+  - R 겹고리 자리를 아군 → 쉔 발밑으로 옮겼다(영상).
+  - W 바닥 소용돌이를 줄이고 돔 가장자리를 밝게 했다.
+  - E에 주황 고리를 넣었다.
+- **원작과 같은 것 / 다른 것:**
+  - 같은 것: 영혼의 검과 Q 강화 검의 정의 전부(색·수명·크기·위치), 모든 텍스처.
+  - 다른 것:
+    - 검 메시 모양은 근사다.
+    - Q·W·E·R·패시브의 정의는 원작이 공개되지 않아 영상을 보고 쓴 것이다(이름과 텍스처만 원작).
+    - W 돔은 게임 판정과 같은 반지름 350이다. 이 게임의 쉔 모델이 원작보다 작게 보여, 영상보다 쉔에 비해 크게 보인다.
+- **확인:**
+  - `tests/lol_vfx_engine_test.js` 82개(여러 조각 모양·`visible`), 전체 56개 파일 통과.
+  - 브라우저: `qa_shen`·`qa_shen_engine`·`qa_shen_online` 통과. 온라인 점검에 두 가지를 추가했다(참가자 화면에 원작 검 이펙트, 참가자 화면에 E·Q 꼬리·Q 강화 검 재생).
+  - 닐라 이펙트 점검 페이지 오류 0.

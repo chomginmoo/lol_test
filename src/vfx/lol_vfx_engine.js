@@ -534,16 +534,20 @@ class LolVfxEmitter {
   }
   // 107차: 메시 입자 - 근사 모양의 격자 칸마다 쿼드 하나(위치 = 입자 위치 + 회전 × (크기 ⊙ 꼭짓점))
   drawMesh(p, sysT, cell, lk) {
-    const sh = this.meshShape, R = p.rot, S = p.scale, P = p.world;
+    const R = p.rot, S = p.scale, P = p.world;
     const xf = (v) => { const x = v[0] * S[0], y = v[1] * S[1], z = v[2] * S[2]; return [P[0] + R[0] * x + R[1] * y + R[2] * z, P[1] + R[3] * x + R[4] * y + R[5] * z, P[2] + R[6] * x + R[7] * y + R[8] * z]; };
-    const W = sh.cols + 1, pts = sh.pos.map(xf), uvs = sh.uv.map((q) => this.uvTransform(p, q, sysT)), uv2 = this.tm ? sh.uv.map((q) => this.uv2Transform(p, q, sysT)) : null;
     const ex = this.extraOf(p);
+    for (const sh of this.meshShape.parts || [this.meshShape]) { // 111차: 여러 조각으로 된 모양(쉔 검: 날·코등이·손잡이·머리)
+    const W = sh.cols + 1, pts = sh.pos.map(xf), uvs = sh.uv.map((q) => this.uvTransform(p, q, sysT)), uv2 = this.tm ? sh.uv.map((q) => this.uv2Transform(p, q, sysT)) : null;
     for (let r = 0; r < sh.rows; r++) for (let c = 0; c < sh.cols; c++) {
       const i = [r * W + c, r * W + c + 1, (r + 1) * W + c + 1, (r + 1) * W + c];
       const cols = sh.alpha ? i.map((k) => [p.color[0], p.color[1], p.color[2], p.color[3] * sh.alpha[k]]) : [p.color];
       this.batch.quad(i.map((k) => pts[k]), i.map((k) => uvs[k]), cols, cell, lk, uv2 ? i.map((k) => uv2[k]) : null, ex);
     }
+    }
   }
+  // 111차: 시스템을 잠시 안 보이게(입자 시뮬레이션은 계속) - 붙은 대상이 숨었을 때(시야 밖·죽음 등)
+  drawHidden() { this.batch.begin(); this.batch.end(); if (this.attached) for (const m of this.attached.meshes) m.visible = false; if (this.matOverride) this.matOverride.set(false); }
   cellOf(p) {
     const e = this.def, div = e.texDiv || [1, 1], cols = Math.max(1, Math.round(div[0])), rows = Math.max(1, Math.round(div[1]));
     const f = lolVfxFrame(e, p.age, p.bframe, p.shared);
@@ -743,7 +747,10 @@ class LolVfxSystem {
     }
     if (this.emitters.every((em) => em.finished && em.particles.length === 0)) this.done = true;
   }
-  draw(cam) { for (const em of this.emitters) em.draw(cam, this.time); }
+  draw(cam) {
+    const hide = typeof this.opts.visible === 'function' && !this.opts.visible(); // 111차: opts.visible() 이 거짓이면 그리지 않는다
+    for (const em of this.emitters) if (hide) em.drawHidden(); else em.draw(cam, this.time);
+  }
   dispose() { for (const em of this.emitters) em.dispose(); this.emitters = []; }
 }
 

@@ -274,6 +274,29 @@ const cam = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0
   assert(em.material.uniforms.useErosion.value === 1 && em.material.uniforms.useMult.value === 1 && em.material.uniforms.usePalette.value === 1, '재질: 침식·둘째 층·팔레트가 켜진다');
   assert(C.lolVfxMeshShape('없는_메시.scb') === null, '모양이 없는 메시는 null(그리지 않음)');
 }
+// 111차: 여러 조각 모양(쉔 검) - 조각마다 칸 수만큼 쿼드, 칼끝이 아래 / opts.visible이 거짓이면 그리지 않는다
+{
+  const sh = C.lolVfxMeshShape('ASSETS/Characters/Shen/Skins/Base/Particles/Shen_base_P_sword.scb');
+  const cells = sh && sh.parts ? sh.parts.reduce((a, q) => a + q.rows * q.cols, 0) : 0;
+  assert(sh && sh.parts && sh.parts.length === 4, '쉔 검 모양: 머리·손잡이·코등이·날 네 조각');
+  const ys = sh.parts.flatMap((q) => q.pos.map((v) => v[1]));
+  assert(near(Math.min(...ys), -128) && near(Math.max(...ys), 36), '쉔 검 모양: 칼끝 -128(아래), 머리 +36');
+  const blade = sh.parts[3], us = blade.uv.map((q) => q[0]);
+  assert(Math.min(...us) >= 0.555 - 1e-9 && Math.max(...us) <= 0.79 + 1e-9, '쉔 검 날: 원작 텍스처의 날 자리(u 0.555~0.79)');
+  const q = C.lolVfxMeshShape('Shen_Base_Q_sword.scb'), xs = q.parts.flatMap((p) => p.pos.map((v) => v[0]));
+  assert(near(Math.max(...xs), 128) && near(Math.min(...xs), -36), 'Q 강화 검 모양: 날이 +X(원작 glow 쿼드가 +X에 놓인다)');
+  const mgr = makeMgr();
+  const def = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', isSingleParticle: 1, rate: { constantValue: 1 }, particleLifetime: { constantValue: -1 },
+    primitive: { __type: 'VfxPrimitiveMesh', mMesh: { mSimpleMeshName: 'ASSETS/Characters/Shen/Skins/Base/Particles/Shen_base_P_sword.scb' } } }] };
+  let vis = true;
+  const s = mgr.spawn(def, { position: new Vector3(0, 0, 0), visible: () => vis });
+  mgr.update(1 / 30, cam);
+  assert(s.emitters[0].batch.count === cells, `여러 조각 모양: 조각 칸 합 ${cells}개 → 쿼드 ${s.emitters[0].batch.count}개`);
+  vis = false; mgr.update(1 / 30, cam);
+  assert(s.emitters[0].batch.count === 0 && s.emitters[0].particles.length === 1, 'opts.visible 거짓: 그리지 않지만 입자는 그대로(다시 보이면 이어서)');
+  vis = true; mgr.update(1 / 30, cam);
+  assert(s.emitters[0].batch.count === cells, 'opts.visible 참으로 돌아오면 다시 그린다');
+}
 // 107차: 해시 이름 모양({ee39916f})의 emitOffset은 생성 위치 이동
 {
   const sh = C.lolVfxSampleShape({ __type: '{ee39916f}', emitOffset: [0, 10, 360] }, 0, Math.random);

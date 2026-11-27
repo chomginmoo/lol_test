@@ -7783,6 +7783,36 @@ const lolMeshTorus = (R, r, segs = 32, tube = 8) => _lolMeshGrid(tube, segs, (a,
   return { p: [Math.sin(u) * k, r * Math.sin(v), Math.cos(u) * k], uv: [a, b] };
 });
 
+// 111차: 단면을 따라 늘인 기둥(검 날·손잡이처럼 위아래로 긴 조각). secs = [[y, 반폭 x, 반두께 z], ...](위 → 아래),
+// 단면은 마름모(양 날 + 앞뒤 등줄기) - u는 왼날 u0 → 등줄기 (u0+u1)/2 → 오른날 u1(앞), 뒤는 거울. v는 v0(첫 단면) → v1(끝 단면).
+// box면 단면이 직사각형(손잡이·코등이). axis 'x'면 Y 대신 X 방향으로 늘인다(가로로 누운 검).
+function lolMeshPrism(secs, u0, u1, v0, v1, box = false, axis = 'y') {
+  const rows = secs.length - 1, cols = 4, pos = [], uv = [], um = (u0 + u1) / 2;
+  const y0 = secs[0][0], y1 = secs[rows][0];
+  for (const [y, hx, hz] of secs) {
+    const ring = box ? [[-hx, hz], [hx, hz], [hx, -hz], [-hx, -hz], [-hx, hz]] : [[-hx, 0], [0, hz], [hx, 0], [0, -hz], [-hx, 0]];
+    const us = box ? [u0, u1, u0, u1, u0] : [u0, um, u1, um, u0];
+    const v = v0 + (v1 - v0) * (y1 === y0 ? 0 : (y - y0) / (y1 - y0));
+    ring.forEach(([x, z], k) => { pos.push(axis === 'x' ? [y, x, z] : [x, y, z]); uv.push([us[k], v]); });
+  }
+  return { rows, cols, pos, uv, alpha: null };
+}
+// 쉔 영혼의 검(원작 Shen_base_P_sword.scb 근사): 원점 = 코등이, 날은 아래(-Y)로 128, 손잡이·머리는 위로 36.
+// UV는 원작 텍스처 Shen_base_P_swords(512²)의 조각 자리: 날 u 0.555~0.79·v 0.11(밑동)~0.99(끝),
+// 손잡이 u 0.445~0.555·v 0.47~0.125, 코등이 u 0.17~0.44·v 0.37~0.18, 머리 구슬 u 0.53~0.625·v 0.125~0.03.
+// sign = -1이면 날이 위로(쥔 칼), axis 'x'면 날이 +X로.
+function lolMeshShenSword(sign = 1, axis = 'y', hiltOnly = false) {
+  const f = (secs) => secs.map(([y, a, b]) => [y * sign, a, b]);
+  const parts = [
+    lolMeshPrism(f([[36, 0.5, 0.5], [31, 4.5, 2.5], [24, 4, 2.5]]), 0.53, 0.625, 0.03, 0.125, false, axis), // 머리
+    lolMeshPrism(f([[24, 2.8, 2.8], [4, 2.8, 2.8]]), 0.445, 0.555, 0.125, 0.47, true, axis), // 손잡이
+    lolMeshPrism(f([[5, 13, 4], [-4, 10.5, 4]]), 0.17, 0.44, 0.18, 0.37, true, axis), // 코등이
+  ];
+  // 날: 폭은 공식 영상의 비율(길이의 약 1/6)에 맞춘다
+  if (!hiltOnly) parts.push(lolMeshPrism(f([[-2, 7.5, 2], [-15, 8, 2], [-100, 7, 1.8], [-116, 5, 1.5], [-128, 0.3, 0.3]]), 0.555, 0.79, 0.11, 0.99, false, axis)); // 날
+  return { parts };
+}
+
 // 원작 메시 이름(파일 이름, 소문자) → 근사 모양
 const LOL_VFX_MESH_SHAPES = {
   nilah_skin01_flatplane: () => lolMeshPlane(100, 100),
@@ -7810,6 +7840,29 @@ const LOL_VFX_MESH_SHAPES = {
   nilah_base_ba_trail_01: () => lolMeshBand(70, 150, -130, 130, 28, 60),
   nilah_base_ba_trail_02: () => lolMeshBand(70, 150, 130, -130, 28, 60),
   nilah_base_ba_crit_tar_whip_02: () => lolMeshBand(60, 140, -120, 120, 24, 40),
+  // 111차: 쉔
+  shen_base_p_sword: () => lolMeshShenSword(1), // 떠 있는 영혼의 검(칼끝이 아래)
+  shen_base_p_sword_hilt: () => lolMeshShenSword(1, 'y', true), // 검 손잡이 부분
+  shen_base_q_sword: () => lolMeshShenSword(-1, 'x'), // Q 강화: 쉔 손의 칼에 겹치는 빛 검(날이 +X - 원작 glow 쿼드가 +X 40에 113 길이로 놓인다)
+  shen_base_q_sword_attack_sheathed: () => lolMeshShenSword(-1, 'x'),
+  shen_base_p_sword_swirl_cloth: () => lolMeshFrustum(13, 9, 45, 24), // 검을 감싸고 올라가는 영기(×2.76·2.4 = 반지름 25~36, 높이 108)
+  // 111차: 쉔 - 원작 정의가 공개되지 않아 tools/shen_vfx_authored.py에서 직접 쓴 이펙트의 모양(원작 메시 이름이 아님)
+  shen_w_dome: () => _lolMeshGrid(12, 48, (a, b) => { // W 반지름 350 돔: 위 0 → 바닥 1, 가장자리로 갈수록 진하게(원작 영상의 가장자리 빛)
+    const ang = a * Math.PI * 2, ph = b * Math.PI / 2, r = 350 * Math.sin(ph);
+    return { p: [Math.sin(ang) * r, 350 * 0.8 * Math.cos(ph), Math.cos(ang) * r], uv: [a, b], a: 0.06 + 0.94 * Math.pow(b, 3) };
+  }),
+  shen_w_dome_rim: () => _lolMeshGrid(4, 48, (a, b) => { // 돔 바닥 둘레의 밝은 띠(텍스처 가운데 흰 점만 쓴다)
+    const ang = a * Math.PI * 2, r = 350, y = 70 * (1 - b);
+    return { p: [Math.sin(ang) * r, y, Math.cos(ang) * r], uv: [0.5, 0.5], a: Math.sin(b * Math.PI) * (0.4 + 0.6 * b) };
+  }),
+  shen_r_bubble: () => _lolMeshGrid(12, 32, (a, b) => { // R 보호막 구: 반지름 105, 중심 높이 100
+    const th = a * Math.PI * 2, ph = b * Math.PI;
+    return { p: [Math.sin(th) * Math.sin(ph) * 105, 100 + Math.cos(ph) * 105, Math.cos(th) * Math.sin(ph) * 105], uv: [a, b], a: 0.35 + 0.65 * Math.pow(Math.abs(Math.cos(ph)), 0.5) };
+  }),
+  shen_q_slow_band: () => _lolMeshGrid(2, 32, (a, b) => { // Q 둔화: 대상 발목을 감는 물결 띠(반지름 60, 높이 40)
+    const ang = a * Math.PI * 2;
+    return { p: [Math.sin(ang) * 60, 40 * (1 - b), Math.cos(ang) * 60], uv: [a * 2, b], a: Math.sin(b * Math.PI) };
+  }),
 };
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
@@ -8358,16 +8411,20 @@ class LolVfxEmitter {
   }
   // 107차: 메시 입자 - 근사 모양의 격자 칸마다 쿼드 하나(위치 = 입자 위치 + 회전 × (크기 ⊙ 꼭짓점))
   drawMesh(p, sysT, cell, lk) {
-    const sh = this.meshShape, R = p.rot, S = p.scale, P = p.world;
+    const R = p.rot, S = p.scale, P = p.world;
     const xf = (v) => { const x = v[0] * S[0], y = v[1] * S[1], z = v[2] * S[2]; return [P[0] + R[0] * x + R[1] * y + R[2] * z, P[1] + R[3] * x + R[4] * y + R[5] * z, P[2] + R[6] * x + R[7] * y + R[8] * z]; };
-    const W = sh.cols + 1, pts = sh.pos.map(xf), uvs = sh.uv.map((q) => this.uvTransform(p, q, sysT)), uv2 = this.tm ? sh.uv.map((q) => this.uv2Transform(p, q, sysT)) : null;
     const ex = this.extraOf(p);
+    for (const sh of this.meshShape.parts || [this.meshShape]) { // 111차: 여러 조각으로 된 모양(쉔 검: 날·코등이·손잡이·머리)
+    const W = sh.cols + 1, pts = sh.pos.map(xf), uvs = sh.uv.map((q) => this.uvTransform(p, q, sysT)), uv2 = this.tm ? sh.uv.map((q) => this.uv2Transform(p, q, sysT)) : null;
     for (let r = 0; r < sh.rows; r++) for (let c = 0; c < sh.cols; c++) {
       const i = [r * W + c, r * W + c + 1, (r + 1) * W + c + 1, (r + 1) * W + c];
       const cols = sh.alpha ? i.map((k) => [p.color[0], p.color[1], p.color[2], p.color[3] * sh.alpha[k]]) : [p.color];
       this.batch.quad(i.map((k) => pts[k]), i.map((k) => uvs[k]), cols, cell, lk, uv2 ? i.map((k) => uv2[k]) : null, ex);
     }
+    }
   }
+  // 111차: 시스템을 잠시 안 보이게(입자 시뮬레이션은 계속) - 붙은 대상이 숨었을 때(시야 밖·죽음 등)
+  drawHidden() { this.batch.begin(); this.batch.end(); if (this.attached) for (const m of this.attached.meshes) m.visible = false; if (this.matOverride) this.matOverride.set(false); }
   cellOf(p) {
     const e = this.def, div = e.texDiv || [1, 1], cols = Math.max(1, Math.round(div[0])), rows = Math.max(1, Math.round(div[1]));
     const f = lolVfxFrame(e, p.age, p.bframe, p.shared);
@@ -8567,7 +8624,10 @@ class LolVfxSystem {
     }
     if (this.emitters.every((em) => em.finished && em.particles.length === 0)) this.done = true;
   }
-  draw(cam) { for (const em of this.emitters) em.draw(cam, this.time); }
+  draw(cam) {
+    const hide = typeof this.opts.visible === 'function' && !this.opts.visible(); // 111차: opts.visible() 이 거짓이면 그리지 않는다
+    for (const em of this.emitters) if (hide) em.drawHidden(); else em.draw(cam, this.time);
+  }
   dispose() { for (const em of this.emitters) em.dispose(); this.emitters = []; }
 }
 
@@ -28002,7 +28062,7 @@ CharacterController.prototype._rammusReset = function() {
 
    원작 규칙(위키) 그대로:
    - 영혼의 검: 쉔과 함께 생기고, 쉔이 죽으면 사라졌다가 부활하면 곁에 다시. 단결된 의지로 순간 이동하면 함께 온다.
-     GLB에 없어 단순한 도형으로 표시만 한다. 그 밖의 이펙트는 만들지 않았다(요청).
+     GLB에 없어 111차부터 원작 형식 이펙트(shen_lol_vfx.js)로 그린다. 원작 데이터를 못 읽으면 단순한 도형으로 표시한다.
    - 패시브(기 보호막): "스킬 효과가 끝나면" 보호막 - Q는 검이 도착할 때, W는 영역이 사라질 때, E는 돌진이 끝날 때,
      R은 정신 집중이 끝날 때. 스킬이 다른 챔피언에게 영향을 주면(Q·E: 적 챔피언 적중, W: 아군 챔피언이 영역에 닿음,
      R: 집중 완료) 재사용 대기시간이 4~8.25초 줄어든다.
@@ -28059,18 +28119,9 @@ CharacterController.prototype._shenParkBladeBeside = function() {
 CharacterController.prototype._shenEnsureBladeMesh = function() {
   if (!this._shenFx) this._shenFx = {};
   if (this._shenFx.blade || typeof scene === 'undefined') return this._shenFx.blade;
-  const len = lolRangeToWorld(150), w = lolRangeToWorld(12);
-  const g = new THREE.Group(); g.name = 'shenSpiritBlade';
-  const glow = new THREE.MeshBasicMaterial({ color: 0x8fd4ff, transparent: true, opacity: 0.85, depthWrite: false });
-  const core = new THREE.MeshBasicMaterial({ color: 0xe8f7ff, transparent: true, opacity: 0.95, depthWrite: false });
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(w, len, w * 0.35), glow); blade.position.y = len * 0.5; g.add(blade);
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(w * 3.2, w * 0.6, w * 0.6), core); guard.position.y = len * 0.02; g.add(guard);
-  const hilt = new THREE.Mesh(new THREE.BoxGeometry(w * 0.6, len * 0.22, w * 0.6), core); hilt.position.y = -len * 0.1; g.add(hilt);
-  g.rotation.z = Math.PI; // 칼끝이 아래
-  const holder = new THREE.Group(); holder.add(g);
-  scene.add(holder);
-  this._shenFx.blade = holder;
-  return holder;
+  // 111차: 검 자리 + 원작 검 이펙트(shen_lol_vfx.js). 원작 데이터를 못 읽으면 예전 단순 도형 검이 보인다.
+  this._shenFx.blade = this._shenMakeBladeHolder();
+  return this._shenFx.blade;
 };
 CharacterController.prototype._shenTickBlade = function(dt) {
   const s = this._shen;
@@ -28102,10 +28153,10 @@ CharacterController.prototype._shenTickBlade = function(dt) {
   const mesh = this._shenEnsureBladeMesh();
   if (mesh) {
     s.bob = (s.bob || 0) + dt;
-    mesh.position.set(s.blade.x, this.root.position.y + lolRangeToWorld(70) + Math.sin(s.bob * 2.2) * lolRangeToWorld(8), s.blade.z);
-    mesh.rotation.y += dt * (s.recall ? 9 : 0.8);
+    mesh.position.set(s.blade.x, this.root.position.y + Math.sin(s.bob * 2.2) * lolRangeToWorld(8), s.blade.z); // 111차: 원작 검은 자리에서 190 위에 그려진다(정의)
+    if (typeof shenLolBladePose === 'function') shenLolBladePose(this, mesh, dt); else mesh.rotation.y += dt * (s.recall ? 9 : 0.8);
     mesh.visible = true;
-    if (typeof netMirror === 'function') netMirror(mesh);
+    if (typeof netMirror === 'function') netMirror(mesh, { via: [this, '_shenMakeBladeHolder'] }); // 참가자 쪽도 같은 메서드로 원작 검을 만든다
   }
 };
 // 선분 a→b(폭 halfWidthLol)에 닿은 살아 있는 적(구조물·와드 제외)
@@ -28131,6 +28182,8 @@ CharacterController.prototype._shenKiBarrier = function(affected = false) {
   if (now < (s.kiReadyAt || 0)) return;
   const amount = (this._shenLevelLerp(p.shieldAt1, p.shieldAt18) + p.bonusHpRatio * this._shenBonusHp()) * (typeof getShieldReceivedMultiplier === 'function' ? getShieldReceivedMultiplier(this) : 1);
   addShield(this, 'shenKiBarrier', amount, p.durationSec);
+  shenLolPlay(this, 'Shen_Base_P_Shield', 'unit', { key: 'ki', stopAfter: p.durationSec }); // 111차: 보호막이 깨지면 _shenUpdate에서 끈다
+  s.kiFx = true;
   s.kiReadyAt = now + p.cooldownSec * 1000;
 };
 
@@ -28148,20 +28201,28 @@ CharacterController.prototype._shenCastQ = function(mouseWorldPoint, free = fals
   const s = this._shen;
   if (!s.blade) this._shenParkBladeBeside();
   s.recall = { hit: [], champHit: false, speed: 0, lvl: Math.max(1, this.skillLevels.Q || 1) };
+  // 111차 이펙트: 검이 번쩍(원작 Shen_Base_P_Sword_flash) + 검에서 쉔으로 빛줄기 + 날아오는 꼬리
+  shenLolPlay(this, 'Shen_Base_P_Sword_flash', 'fixed', { position: this._shenBladePos() });
+  shenLolPlay(this, 'Shen_Base_Q_recall_beam', 'blade', { target: this });
+  shenLolPlay(this, 'Shen_Base_Q_mis_trail', 'blade', { key: 'qtrail' });
   if (!this.currentActionKey && !this._dashState) this.playFirstAvailable(['Spell1'], { loop: THREE.LoopOnce, fade: 0.06, clampWhenFinished: false });
   debugSkillHit('Shen Q(황혼의 습격)', this, { from: this._shenBladePos() });
 };
 CharacterController.prototype._shenBladeHit = function(u) {
   const q = this._champData().Q, s = this._shen;
   applyStatus(u, { id: 'shenQ_slow', type: 'SLOW', duration: q.slowDurationSec, value: skillVal(q.slowPercentByLevel, s.recall.lvl) / 100, source: this });
-  if (!s.recall.champHit) this._shenKiReduce(); // 적 챔피언을 맞히는 순간
+  if (!s.recall.champHit) { this._shenKiReduce(); shenLolPlay(this, 'Shen_Base_Q_mis_trail_Strong', 'blade', { key: 'qtrail' }); } // 적 챔피언을 맞히는 순간(꼬리가 강한 쪽으로)
+  shenLolPlay(this, 'Shen_Base_Q_hit_tar', 'unit', { unit: u });
+  shenLolPlay(this, 'Shen_Base_Q_Slow_hit', 'unit', { unit: u, key: 'qslow' + (typeof entityId === 'function' ? entityId(u) : ''), stopAfter: q.slowDurationSec });
   s.recall.champHit = true;
 };
 // 검이 도착: 다음 평타 3회 강화(검이 적 챔피언을 맞혔으면 더 강하게 + 공속), 기 보호막
 CharacterController.prototype._shenBladeArrived = function() {
   const q = this._champData().Q, s = this._shen, rc = s.recall;
   s.recall = null;
+  shenLolStop(this, 'qtrail');
   this._shenParkBladeBeside();
+  shenLolPlay(this, rc.champHit ? 'Shen_Base_Q_ready_Strong' : 'Shen_Base_Q_ready_Weak', 'weapon', { key: 'qready' }); // 원작: 손의 칼에 겹치는 빛 검
   s.qAttacks = q.attacks; s.qEmpowered = !!rc.champHit; s.qUntil = performance.now() + q.durationSec * 1000; s.qLvl = rc.lvl; s.qEnergyGiven = false;
   const db = this._championAbilityDbEntry();
   const clips = (db && db.Q && db.Q.empoweredAttackClips || []).filter((c) => this.findAnimation && this.findAnimation(c));
@@ -28184,6 +28245,7 @@ CharacterController.prototype._shenOnBasicAttackHit = function(target) {
   const flat = this._shenLevelLerp(q.flatAt1, q.flatAt18);
   const raw = flat + (target.isStructure ? 0 : (target.maxHp || 0) * pct / 100);
   applyDamage(target, { rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isBasicAttack: true, isOnHitBonus: true, isAbility: false, source: this });
+  shenLolPlay(this, s.qEmpowered ? 'Shen_Base_Q_hit_tar_empowered' : 'Shen_Base_Q_hit_tar_weak', 'unit', { unit: target });
   if (!s.qEnergyGiven) { s.qEnergyGiven = true; this._shenRestoreEnergy(); } // Q 피해로 기력 회복(한 번 시전에 한 번 - 해석)
   s.qAttacks -= 1;
   if (s.qAttacks <= 0) this._shenEndQ();
@@ -28191,6 +28253,7 @@ CharacterController.prototype._shenOnBasicAttackHit = function(target) {
 CharacterController.prototype._shenEndQ = function() {
   const s = this._shen; if (!s) return;
   const had = s.qAttacks > 0 || s.qUntil > 0;
+  if (had) { const strong = s.qEmpowered; shenLolStop(this, 'qready'); shenLolPlay(this, strong ? 'Shen_Base_Q_ready_Strong_outro' : 'Shen_Base_Q_ready_Weak_outro', 'weapon'); }
   s.qAttacks = 0; s.qEmpowered = false; s.qUntil = 0;
   this.clearAttackOverride('shenQ');
   if (typeof clearStatus === 'function') clearStatus(this, 'shenQ_as');
@@ -28204,6 +28267,7 @@ CharacterController.prototype._shenCastW = function(mouseWorldPoint, free = fals
   if (!this._shenPay('W', free)) return;
   const w = this._champData().W, now = performance.now();
   this._shen.zone = { primedUntil: now + w.primeSec * 1000, activeUntil: 0, team: this.team || PLAYER_TEAM, touchedAlly: false };
+  shenLolPlay(this, 'Shen_Base_W_BufPreCast', 'blade', { key: 'w' }); // 111차: 준비 - 검 둘레 고리
   this._shenTickZone(); // 쉔·아군이 이미 안에 있으면 바로 켜진다
   if (!this.currentActionKey && !this._dashState) this.playFirstAvailable(['Spell2'], { loop: THREE.LoopOnce, fade: 0.06, clampWhenFinished: false });
   debugSkillHit('Shen W(영혼의 피난처)', this, { at: this._shenBladePos() });
@@ -28223,12 +28287,16 @@ CharacterController.prototype._shenTickZone = function() {
   const w = this._champData().W, now = performance.now();
   if (!z.activeUntil) {
     const inside = this._shenZoneUnits();
-    if (inside.length || now >= z.primedUntil) z.activeUntil = now + w.durationSec * 1000; // 2초 뒤 또는 누가 들어오면
-    else return;
+    if (inside.length || now >= z.primedUntil) {
+      z.activeUntil = now + w.durationSec * 1000; // 2초 뒤 또는 누가 들어오면
+      shenLolPlay(this, 'Shen_Base_W_Nova', 'blade'); // 켜짐: 번쩍 + 반지름 350 돔
+      shenLolPlay(this, 'Shen_Base_W_Buf', 'blade', { key: 'w' });
+    } else return;
   }
   if (!z.touchedAlly && this._shenZoneUnits().some((u) => u !== this)) z.touchedAlly = true;
   if (now >= z.activeUntil) { // 영역이 사라질 때 기 보호막
     this._shen.zone = null;
+    shenLolStop(this, 'w'); shenLolPlay(this, 'Shen_Base_W_Deactivate', 'blade');
     this._shenKiBarrier(z.touchedAlly);
   }
 };
@@ -28244,7 +28312,7 @@ function shenRefugeBlocks(target, result) {
   if (src && (src.isTurret || src.isStructure)) return false; // 포탑 공격은 막지 않는다(위키)
   if (src && src.team && target.team && src.team === target.team) return false;
   for (const c of (typeof listChampionUnits === 'function' ? listChampionUnits() : [])) {
-    if (c && c.championId === 'shen' && c._shen && c._shen.zone && c._shenZoneCovers(target)) return true;
+    if (c && c.championId === 'shen' && c._shen && c._shen.zone && c._shenZoneCovers(target)) { shenLolPlay(c, 'Shen_Base_W_OrbPop', 'unit', { unit: target }); return true; }
   }
   return false;
 }
@@ -28277,6 +28345,7 @@ CharacterController.prototype._shenCastE = function(mouseWorldPoint, free = fals
     hit.add(u);
     applyDamage(u, { rawDamage: skillVal(e.damageByLevel, lvl) + e.bonusHpRatio * this._shenBonusHp(), damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, source: this });
     if (u.hp > 0) applyStatus(u, { id: 'shenE_taunt', type: 'TAUNT', duration: e.tauntSec, value: 1, source: this });
+    shenLolPlay(this, 'Shen_Base_E_hit', 'unit', { unit: u });
     if (!champHit) { champHit = true; this._shenRestoreEnergy(); this._shenKiReduce(); } // 기력 회복은 한 번만(위키), 패시브 감소는 맞히는 순간
   };
   const sweep = (a, b) => { for (const u of this._shenSegmentHits(a, b, e.halfWidth)) strike(u); };
@@ -28285,9 +28354,11 @@ CharacterController.prototype._shenCastE = function(mouseWorldPoint, free = fals
   this._dashState = { from, to, duration: Math.max(0.05, worldDistanceToLol(getHorizontalDistance(from, to)) / speed), elapsed: 0, faceDir: dir.clone(), onTick: sweep,
     onArrive: () => {
       for (const u of getAllEnemyUnits()) if (u && u.hp > 0 && u.isChampion && isInCircle(u, this.root.position, lolRangeToWorld(e.endRadius))) strike(u); // 끝 지점 판정(반경 150)
+      shenLolStop(this, 'e');
       this._shenKiBarrier(false);
       if (this.currentActionKey === 'shenE') { this.currentActionKey = null; this.currentPhase = null; this.setState(STATE.IDLE); this._resumeAfterAction(); }
     } };
+  shenLolPlay(this, 'Shen_Base_E_mis', 'unit', { key: 'e', stopAfter: this._dashState.duration + 0.5 }); // 111차: 돌진하는 동안 쉔에게(끝나면 onArrive에서 끈다)
   debugSkillHit('Shen E(그림자 돌진)', this, { dist: worldDistanceToLol(travel), speed });
 };
 
@@ -28311,6 +28382,12 @@ CharacterController.prototype._shenCastR = function(mouseWorldPoint, free = fals
   const amount = (skillVal(rd.shieldByLevel, lvl) + rd.shieldBonusHpRatio * this._shenBonusHp() + rd.shieldApRatio * (this.stats.abilityPower || 0)) * amp
     * (typeof getShieldReceivedMultiplier === 'function' ? getShieldReceivedMultiplier(target) : 1);
   addShield(target, 'shenR', amount, rd.shieldDurationSec); // 시전 즉시(위키)
+  // 111차 이펙트: 아군 보호막 구·반짝임, 쉔 빛기둥·발밑 겹고리
+  shenLolPlay(this, 'Shen_Base_R_tar_ShieldPowerUp', 'unit', { unit: target });
+  shenLolPlay(this, 'Shen_Base_R_tar_Shield', 'unit', { unit: target, key: 'rshield', stopAfter: rd.shieldDurationSec });
+  this._shenRShieldUnit = target;
+  shenLolPlay(this, 'Shen_Base_R_Buf_Teleport', 'unit', { key: 'rbuf', stopAfter: rd.channelSec + 0.5 });
+  shenLolPlay(this, 'Shen_Base_R_tar_IncomingGround', 'unit', { key: 'rground', stopAfter: rd.channelSec + 0.5 }); // 공식 영상: 집중하는 쉔 발밑의 겹고리
   const tp = getWorldPosition(target), face = new THREE.Vector3(tp.x - this.root.position.x, 0, tp.z - this.root.position.z);
   if (face.lengthSq() > 1e-6) this.faceDirectionInstant(face.normalize()); // 대상 쪽을 본다
   this._clearActionTimers();
@@ -28345,6 +28422,7 @@ CharacterController.prototype._shenTickR = function(dt) {
   if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap && howlingAbyssMap.clampPosition) { to = howlingAbyssMap.clampPosition(to); to.y = me.y; }
   me.copy(to);
   this._shenParkBladeBeside(); // 검도 함께 온다
+  shenLolPlay(this, 'Shen_Base_R_teleport_arrival', 'fixed', { position: me.clone() });
   if (typeof snapCameraTo === 'function' && this === (typeof controller !== 'undefined' ? controller : null)) snapCameraTo(me);
   this._shenEndR(true);
   this._shenKiBarrier(true); // 집중 완료 - 아군에게 영향을 줬다
@@ -28352,6 +28430,7 @@ CharacterController.prototype._shenTickR = function(dt) {
 CharacterController.prototype._shenEndR = function(done) {
   if (!this._shen || !this._shen.r) return;
   this._shen.r = null; this._shenRTarget = null;
+  shenLolStop(this, 'rbuf'); shenLolStop(this, 'rground');
   if (this.currentActionKey === 'shenR') { this.currentActionKey = null; this.currentPhase = null; this.setState(STATE.IDLE); this._resumeAfterAction(); }
   if (!done) debugSkillMiss('Shen R(단결된 의지)', '정신 집중이 끊김');
 };
@@ -28362,6 +28441,10 @@ CharacterController.prototype._shenUpdate = function(dt) {
   this._shenTickBlade(dt);
   this._shenTickZone();
   const s = this._shen;
+  // 111차: 기 보호막이 다 깎이거나 끝나면 보호막 이펙트도 끈다(깨질 때 원작 이름 Shen_P_Shield_deactivate)
+  if (s.kiFx && !(typeof getShieldById === 'function' && getShieldById(this, 'shenKiBarrier'))) { s.kiFx = false; shenLolStop(this, 'ki'); shenLolPlay(this, 'Shen_Base_P_Shield_deactivate', 'unit'); }
+  const rsu = this._shenRShieldUnit; // R 보호막: 깎여 없어지거나 대상이 죽으면 끈다
+  if (rsu && (!(rsu.hp > 0) || !(typeof getShieldById === 'function' && getShieldById(rsu, 'shenR')))) { this._shenRShieldUnit = null; shenLolStop(this, 'rshield'); }
   if (s.qAttacks > 0 && performance.now() > (s.qUntil || 0)) this._shenEndQ();
   this._shenTickR(dt);
 };
@@ -28371,18 +28454,157 @@ CharacterController.prototype._shenOnDeath = function() {
   this._shenEndR(false);
   this._shen.recall = null;
   this._shen.zone = null;
+  shenLolStop(this, 'qtrail'); shenLolStop(this, 'w'); shenLolStop(this, 'e'); // 111차
 };
 CharacterController.prototype._shenReset = function() {
   const fx = this._shenFx;
-  if (fx && fx.blade) {
-    if (fx.blade.parent) fx.blade.parent.remove(fx.blade);
-    fx.blade.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
-  }
+  if (fx && fx.blade) this._shenDisposeBladeHolder(fx.blade);
+  if (this._shenLolKeyed) { for (const k of Object.keys(this._shenLolKeyed)) shenLolFxNet.stop(this, k, true); }
   this._shenFx = {};
   this._shenRTarget = null;
   this._shen = { blade: null, recall: null, zone: null, r: null, kiReadyAt: 0, qAttacks: 0, qEmpowered: false, qUntil: 0, qLvl: 1, qEnergyGiven: false, bob: 0 };
   if (typeof this.clearAttackOverride === 'function') this.clearAttackOverride('shenQ');
 };
+
+/* ===== src/champions/shen_lol_vfx.js ===== */
+/* shen_lol_vfx.js — 111차: 쉔 이펙트를 원작 형식(VfxSystemDefinitionData)으로 재생한다
+ * 데이터: assets/lolvfx/data/shen_skin0.json (tools/shen_vfx_authored.py)
+ *   - 원작 정의 10개(CommunityDragon skins/skin0.bin): 영혼의 검 Shen_Base_P_sword(_enemy)·_hilt(_enemy)·_Sword_flash,
+ *     Q 강화 검 Shen_Base_Q_ready_Strong/_Weak(+_outro), Shen_Base_Idle_sword
+ *   - 직접 쓴 정의("authored": 1): 원작 정의가 공개되지 않은 나머지(검 바닥 고리, Q 꼬리·적중, W 돔, E 돌진, R, 패시브 보호막).
+ *     원작 이름과 원작 텍스처(skins/base/particles)를 쓰고, 모양·크기·시간은 공식 스킬 영상을 보고 정했다.
+ * 검 메시(.scb)는 공개되지 않아 원작 텍스처 Shen_base_P_swords의 조각 자리에 맞춘 근사 모양이다(lol_vfx_meshes.js).
+ * 온라인: 영혼의 검은 netMirror via(참가자 쪽에서 같은 메서드로 만든다), 스킬 이펙트는 shenLolFxNet.play/stop을 연출 함수 복제로 보낸다.
+ * 원작 데이터를 못 읽으면(파일로 열기·네트워크 오류) 예전 단순 도형 검이 그대로 나온다.
+ */
+const SHEN_LOL_VFX_URL = 'assets/lolvfx/data/shen_skin0.json';
+const shenLolVfx = { state: 'idle', promise: null, disabled: false };
+function shenLolVfxActive() { return shenLolVfx.state === 'ready' && !shenLolVfx.disabled && typeof lolVfx !== 'undefined' && !!lolVfx; }
+function shenLolVfxLoad() {
+  if (shenLolVfx.promise) return shenLolVfx.promise;
+  if (typeof fetch !== 'function' || typeof lolVfx === 'undefined' || !lolVfx) return Promise.resolve(false);
+  shenLolVfx.state = 'loading';
+  shenLolVfx.promise = fetch(SHEN_LOL_VFX_URL).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((d) => {
+    lolVfx.register(JSON.stringify(d.vfx));
+    shenLolVfx.state = 'ready';
+    console.log('[Shen VFX] 원작 형식 이펙트 정의를 읽었다:', Object.keys(d.vfx).length);
+    return true;
+  }).catch((err) => { shenLolVfx.state = 'failed'; console.warn('[Shen VFX] 이펙트 정의를 못 읽어 예전 검을 쓴다:', err && err.message); return false; });
+  return shenLolVfx.promise;
+}
+if (typeof window !== 'undefined') window.shenLolVfxActive = shenLolVfxActive;
+// 지금 화면을 보는 사람(이 컴퓨터의 플레이어)의 팀
+function shenLolViewerTeam() { return (typeof controller !== 'undefined' && controller && controller.team) || (typeof PLAYER_TEAM !== 'undefined' ? PLAYER_TEAM : 'BLUE'); }
+function shenLolIsEnemyView(c) { return !!(c && c.team && c.team !== shenLolViewerTeam()); }
+function shenLolBone(c, names) {
+  if (!c || !c.model) return null;
+  const cache = c._shenLolBones || (c._shenLolBones = new Map()), key = names.join('|');
+  if (cache.has(key)) return cache.get(key);
+  let hit = null;
+  for (const n of names) { const k = n.toLowerCase(); c.model.traverse((o) => { if (!hit && o.name && o.name.toLowerCase() === k) hit = o; }); if (hit) break; }
+  cache.set(key, hit);
+  return hit;
+}
+const _shenLolUp = new THREE.Vector3(0, 0, 1);
+// 이펙트 하나. at: 'unit'(opts.unit 또는 쉔을 따라감) | 'fixed'(opts.position 자리) | 'blade'(영혼의 검) | 'weapon'(쉔 손의 칼 뼈)
+function shenLolFx(c, name, at = 'unit', opts = {}) {
+  if (!shenLolVfxActive() || !c || !c.root) return null;
+  try {
+    let attach = null, position, quaternion, visible = null, sys = null;
+    const u = opts.unit || c;
+    if (at === 'unit') {
+      attach = () => { const p = getWorldPosition(u) || c.root.position; return { position: p, quaternion: (u.root || u.mesh || c.root).quaternion }; };
+      visible = () => !(u.root && u.root.visible === false) && !(u.mesh && u.mesh.visible === false);
+    } else if (at === 'blade') {
+      const h = opts.holder || (c._shenFx && c._shenFx.blade); if (!h) return null;
+      attach = h; visible = () => { if (!h.parent) { if (sys) sys.stop(true); return false; } return h.visible; }; // 검 자리가 장면에서 빠지면(정리·온라인 복제 삭제) 끝낸다
+    } else if (at === 'weapon') {
+      const b = shenLolBone(c, ['R_sword', 'BUFFBONE_GLB_WEAPON_1', 'R_Hand']);
+      attach = b || (() => ({ position: c.root.position, quaternion: c.root.quaternion }));
+      visible = () => c.root.visible !== false;
+    } else {
+      position = (opts.position || c.root.position).clone();
+      const d = opts.dir ? opts.dir.clone().setY(0) : null;
+      quaternion = d && d.lengthSq() > 1e-8 ? new THREE.Quaternion().setFromUnitVectors(_shenLolUp, d.normalize()) : c.root.quaternion.clone();
+    }
+    const tgt = opts.target;
+    const target = tgt ? () => { const p = tgt.isVector3 ? tgt : getWorldPosition(tgt); return p ? p.clone() : null; } : undefined;
+    const s = sys = lolVfx.spawn(name, { attach, position, quaternion, target, visible, groundY: c.root.position.y });
+    if (s && opts.stopAfter > 0) c._champTimeout(() => s.stop(false), opts.stopAfter * 1000);
+    return s;
+  } catch (err) { console.error('[Shen VFX] 이펙트 오류(무시):', name, err); return null; }
+}
+
+// 연출 함수 복제(net_session.js NET_FX_METHODS)로 참가자 화면에서도 같은 이펙트를 낸다. 인자는 유닛·Vector3·숫자·문자만.
+const shenLolFxNet = {
+  // key가 있으면 c._shenLolKeyed[key]에 손잡이를 두고(같은 key는 먼저 것을 멈춘다), stop(c, key)로 끝낸다
+  play(c, name, at, opts = {}) {
+    if (!c) return null;
+    const s = shenLolFx(c, name, at, opts);
+    if (opts.key) {
+      const m = c._shenLolKeyed || (c._shenLolKeyed = {});
+      if (m[opts.key] && m[opts.key] !== s) m[opts.key].stop(false);
+      m[opts.key] = s;
+    }
+    return s ? true : null;
+  },
+  stop(c, key, hard = false) {
+    const m = c && c._shenLolKeyed; if (!m || !m[key]) return;
+    m[key].stop(!!hard); m[key] = null;
+  },
+};
+function shenLolPlay(c, name, at, opts) { if (shenLolVfxActive()) shenLolFxNet.play(c, name, at, opts); }
+function shenLolStop(c, key, hard) { if (shenLolVfxActive()) shenLolFxNet.stop(c, key, hard); }
+
+/* ---------------- 영혼의 검 ---------------- */
+// 검 자리(빈 Group) + 원작 검 이펙트. 온라인 참가자 쪽에서도 같은 메서드로 만든다(netMirror via) - 위치·보임은 방장이 보낸다.
+CharacterController.prototype._shenMakeBladeHolder = function() {
+  const holder = new THREE.Group(); holder.name = 'shenSpiritBlade';
+  if (!this._shenFx) this._shenFx = {};
+  this._shenFx.blade = holder; // 온라인 참가자 쪽(via로 만든 복제본)도 이 검에 스킬 이펙트(Q 꼬리·W 영역)를 붙인다
+  // 예전 단순 도형 검(원작 데이터를 못 읽었을 때만 보인다)
+  const len = lolRangeToWorld(150), w = lolRangeToWorld(12);
+  const g = new THREE.Group(); g.name = 'shenSpiritBladeSimple';
+  const glow = new THREE.MeshBasicMaterial({ color: 0x8fd4ff, transparent: true, opacity: 0.85, depthWrite: false });
+  const core = new THREE.MeshBasicMaterial({ color: 0xe8f7ff, transparent: true, opacity: 0.95, depthWrite: false });
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(w, len, w * 0.35), glow); blade.position.y = len * 0.5; g.add(blade);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(w * 3.2, w * 0.6, w * 0.6), core); guard.position.y = len * 0.02; g.add(guard);
+  const hilt = new THREE.Mesh(new THREE.BoxGeometry(w * 0.6, len * 0.22, w * 0.6), core); hilt.position.y = -len * 0.1; g.add(hilt);
+  g.rotation.z = Math.PI; g.position.y = lolRangeToWorld(70); // 칼끝이 아래
+  holder.add(g);
+  if (typeof scene !== 'undefined') scene.add(holder);
+  const upgrade = () => {
+    if (!shenLolVfxActive() || !holder.parent || holder.userData.lolSystems) return;
+    g.visible = false;
+    const enemy = shenLolIsEnemyView(this); // 적 쉔의 검은 원작도 따로(붉은 바닥 고리·적 색)
+    holder.userData.lolSystems = [
+      shenLolFx(this, enemy ? 'Shen_Base_P_sword_enemy' : 'Shen_Base_P_sword', 'blade', { holder }),
+      shenLolFx(this, enemy ? 'Shen_Base_P_sword_ground_enemy' : 'Shen_Base_P_sword_ground', 'blade', { holder }),
+    ].filter(Boolean);
+  };
+  holder.userData.lolUpgrade = upgrade;
+  if (shenLolVfxActive()) upgrade(); else shenLolVfxLoad().then(upgrade);
+  return holder;
+};
+CharacterController.prototype._shenDisposeBladeHolder = function(holder) {
+  if (!holder) return;
+  for (const s of holder.userData.lolSystems || []) s.stop(true);
+  holder.userData.lolSystems = null;
+  if (holder.parent) holder.parent.remove(holder);
+  holder.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+};
+// 매 프레임(방장·혼자 하기): 검 자세 - 쉬는 동안은 똑바로(칼끝 아래), Q로 날아오는 동안은 칼끝이 쉔 쪽을 향해 눕는다
+const _shenLolDown = new THREE.Vector3(0, -1, 0);
+function shenLolBladePose(c, holder, dt) {
+  const s = c._shen;
+  if (!holder || !s) return;
+  const want = new THREE.Quaternion();
+  if (s.recall && s.blade) {
+    const d = new THREE.Vector3(c.root.position.x - s.blade.x, 0, c.root.position.z - s.blade.z);
+    if (d.lengthSq() > 1e-8) { d.normalize(); d.y = -0.25; d.normalize(); want.setFromUnitVectors(_shenLolDown, d); }
+  }
+  holder.quaternion.slerp(want, Math.min(1, dt * 14));
+}
 
 /* ===== src/champions/lux.js ===== */
 /* ============================================================
@@ -42915,8 +43137,9 @@ function _netDeser(v) {
 }
 // 복제하는 연출 함수(객체 이름, 메서드 이름). 반환값(나중에 지울 손잡이)은 참가자 쪽에서는 쓰지 않는다 - 수명대로 사라진다.
 const NET_FX_METHODS = [['vfx', 'spawn'], ['vfx', 'groundShockwave'], ['vfx', 'groundShapeFlash'], ['skillTelegraphs', 'spawn'], ['skillTelegraphs', 'clearOwner'],
-  ['nilahVfx2', 'playQ'], ['nilahVfx2', 'playW'], ['nilahVfx2', 'playE'], ['nilahVfx2', 'playR'], ['nilahVfx2', 'playWLoL'], ['nilahVfx2', 'playELoL'], ['nilahVfx2', 'playRLoL']];
-function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null }; }
+  ['nilahVfx2', 'playQ'], ['nilahVfx2', 'playW'], ['nilahVfx2', 'playE'], ['nilahVfx2', 'playR'], ['nilahVfx2', 'playWLoL'], ['nilahVfx2', 'playELoL'], ['nilahVfx2', 'playRLoL'],
+  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop']]; // 111차: 쉔 원작 형식 이펙트
+function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null }; }
 function _netFxInstall(st) {
   if (st.fxRestore) return;
   const objs = _netFxTargets();
