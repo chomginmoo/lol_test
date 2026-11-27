@@ -22,7 +22,7 @@ class Mesh { constructor(g, m) { this.geometry = g; this.material = m; this.visi
 class ShaderMaterial { constructor(o) { Object.assign(this, o); } dispose() {} }
 class DataTexture { constructor() { this.needsUpdate = false; } }
 class TextureLoader { load(url) { return { url, colorSpace: null }; } }
-const THREE = { Vector3, Group, BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, DataTexture, TextureLoader, SRGBColorSpace: 'srgb', NoColorSpace: '', ClampToEdgeWrapping: 1, DoubleSide: 2,
+const THREE = { Vector3, Group, BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, DataTexture, TextureLoader, SRGBColorSpace: 'srgb', NoColorSpace: '', ClampToEdgeWrapping: 1, DoubleSide: 2, FrontSide: 0,
   AdditiveBlending: 'add', NormalBlending: 'normal', CustomBlending: 'custom', NoBlending: 'none', AddEquation: 'addEq', MinEquation: 'min', MaxEquation: 'max',
   ZeroFactor: 0, OneFactor: 1, OneMinusSrcColorFactor: 'omsc', OneMinusSrcAlphaFactor: 'omsa', OneMinusDstAlphaFactor: 'omda', DstAlphaFactor: 'da' };
 
@@ -280,11 +280,11 @@ const cam = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0
   const cells = sh && sh.parts ? sh.parts.reduce((a, q) => a + q.rows * q.cols, 0) : 0;
   assert(sh && sh.parts && sh.parts.length === 4, '쉔 검 모양: 머리·손잡이·코등이·날 네 조각');
   const ys = sh.parts.flatMap((q) => q.pos.map((v) => v[1]));
-  assert(near(Math.min(...ys), -128) && near(Math.max(...ys), 36), '쉔 검 모양: 칼끝 -128(아래), 머리 +36');
+  assert(near(Math.min(...ys), -83) && near(Math.max(...ys), 35), '쉔 검 모양: 칼끝 -83(아래), 머리 +35 - ×1.445·190 높이면 칼끝 70, 머리 240');
   const blade = sh.parts[3], us = blade.uv.map((q) => q[0]);
   assert(Math.min(...us) >= 0.555 - 1e-9 && Math.max(...us) <= 0.79 + 1e-9, '쉔 검 날: 원작 텍스처의 날 자리(u 0.555~0.79)');
   const q = C.lolVfxMeshShape('Shen_Base_Q_sword.scb'), xs = q.parts.flatMap((p) => p.pos.map((v) => v[0]));
-  assert(near(Math.max(...xs), 128) && near(Math.min(...xs), -36), 'Q 강화 검 모양: 날이 +X(원작 glow 쿼드가 +X에 놓인다)');
+  assert(near(Math.max(...xs), 83 * 2) && near(Math.min(...xs), -35 * 2), 'Q 강화 검 모양: 떠 있는 검의 2배, 날이 +X(원작 glow 쿼드가 +X에 놓인다)');
   const mgr = makeMgr();
   const def = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', isSingleParticle: 1, rate: { constantValue: 1 }, particleLifetime: { constantValue: -1 },
     primitive: { __type: 'VfxPrimitiveMesh', mMesh: { mSimpleMeshName: 'ASSETS/Characters/Shen/Skins/Base/Particles/Shen_base_P_sword.scb' } } }] };
@@ -296,6 +296,19 @@ const cam = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0
   assert(s.emitters[0].batch.count === 0 && s.emitters[0].particles.length === 1, 'opts.visible 거짓: 그리지 않지만 입자는 그대로(다시 보이면 이어서)');
   vis = true; mgr.update(1 / 30, cam);
   assert(s.emitters[0].batch.count === cells, 'opts.visible 참으로 돌아오면 다시 그린다');
+}
+// 112차: 움직이는 대상에 붙은 입자(bindWeight 1)는 대상과 같이 움직인다 - 태어난 단계에 이동량을 또 더해 두 배로 앞서 나가던 문제
+{
+  const mgr = makeMgr();
+  const def = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', isSingleParticle: 1, rate: { constantValue: 1 },
+    particleLifetime: { constantValue: -1 }, bindWeight: { constantValue: 1 }, primitive: { __type: 'VfxPrimitiveArbitraryQuad' } }] };
+  const at = new Vector3(0, 0, 0);
+  const s = mgr.spawn(def, { attach: () => ({ position: at }) });
+  at.x = 3; mgr.update(1 / 30, cam); // 첫 단계에 대상이 이미 300(LoL) 움직였다
+  const p = s.emitters[0].particles[0];
+  assert(p && near(p.world[0], s.pos[0], 1e-6), `태어난 단계: 입자 = 대상 자리(${p && p.world[0].toFixed(1)} vs ${s.pos[0].toFixed(1)})`);
+  at.x = 5; mgr.update(1 / 30, cam);
+  assert(near(p.world[0], s.pos[0], 1e-6), `다음 단계도 대상과 같이 움직인다(${p.world[0].toFixed(1)} vs ${s.pos[0].toFixed(1)})`);
 }
 // 107차: 해시 이름 모양({ee39916f})의 emitOffset은 생성 위치 이동
 {

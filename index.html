@@ -9241,31 +9241,35 @@ const lolMeshTorus = (R, r, segs = 32, tube = 8) => _lolMeshGrid(tube, segs, (a,
 // 111차: 단면을 따라 늘인 기둥(검 날·손잡이처럼 위아래로 긴 조각). secs = [[y, 반폭 x, 반두께 z], ...](위 → 아래),
 // 단면은 마름모(양 날 + 앞뒤 등줄기) - u는 왼날 u0 → 등줄기 (u0+u1)/2 → 오른날 u1(앞), 뒤는 거울. v는 v0(첫 단면) → v1(끝 단면).
 // box면 단면이 직사각형(손잡이·코등이). axis 'x'면 Y 대신 X 방향으로 늘인다(가로로 누운 검).
-function lolMeshPrism(secs, u0, u1, v0, v1, box = false, axis = 'y') {
+function lolMeshPrism(secs, u0, u1, v0, v1, box = false, axis = 'y', flip = false) {
   const rows = secs.length - 1, cols = 4, pos = [], uv = [], um = (u0 + u1) / 2;
   const y0 = secs[0][0], y1 = secs[rows][0];
   for (const [y, hx, hz] of secs) {
     const ring = box ? [[-hx, hz], [hx, hz], [hx, -hz], [-hx, -hz], [-hx, hz]] : [[-hx, 0], [0, hz], [hx, 0], [0, -hz], [-hx, 0]];
     const us = box ? [u0, u1, u0, u1, u0] : [u0, um, u1, um, u0];
     const v = v0 + (v1 - v0) * (y1 === y0 ? 0 : (y - y0) / (y1 - y0));
+    if (!flip) { ring.reverse(); us.reverse(); } // 면이 바깥을 보게(뒷면 가리기를 쓸 때 앞면 = 바깥). 뒤집힌 배치(flip)는 이미 반대
     ring.forEach(([x, z], k) => { pos.push(axis === 'x' ? [y, x, z] : [x, y, z]); uv.push([us[k], v]); });
   }
   return { rows, cols, pos, uv, alpha: null };
 }
-// 쉔 영혼의 검(원작 Shen_base_P_sword.scb 근사): 원점 = 코등이, 날은 아래(-Y)로 128, 손잡이·머리는 위로 36.
-// UV는 원작 텍스처 Shen_base_P_swords(512²)의 조각 자리: 날 u 0.555~0.79·v 0.11(밑동)~0.99(끝),
-// 손잡이 u 0.445~0.555·v 0.47~0.125, 코등이 u 0.17~0.44·v 0.37~0.18, 머리 구슬 u 0.53~0.625·v 0.125~0.03.
+// 쉔 영혼의 검(원작 Shen_base_P_sword.scb 근사): 원점 = 장식부 아래, 날은 아래(-Y)로 83, 손잡이·머리는 위로 35.
+// 크기(공식 영상 R1·Q1에서 잼): 원작 정의대로 190 높이에 ×1.445로 그리면 머리 끝 ≈ 240(원작 손잡이 빛 pointglow 230~240),
+// 칼끝 ≈ 70(영상에서 바닥 고리 위로 떠 있다). 길이 : 날 폭 ≈ 6, 검 길이 ≈ 옆 챔피언 키의 0.85.
+// 공식 영상에서 위에서부터 왕관 모양 머리 → 짧은 손잡이 → 소용돌이 무늬가 있는 넓은 장식부 → 날(끝 가까이 둥근 문양)이다.
+// UV는 원작 텍스처 Shen_base_P_swords(512²)의 조각 자리: 머리 구슬 u 0.53~0.625·v 0.03~0.125, 손잡이 u 0.445~0.555·v 0.125~0.47,
+// 소용돌이 장식 u 0.2~0.46·v 0.01~0.2, 날 u 0.555~0.79·v 0.11(밑동)~0.99(끝).
 // sign = -1이면 날이 위로(쥔 칼), axis 'x'면 날이 +X로.
-function lolMeshShenSword(sign = 1, axis = 'y', hiltOnly = false) {
-  const f = (secs) => secs.map(([y, a, b]) => [y * sign, a, b]);
+function lolMeshShenSword(sign = 1, axis = 'y', hiltOnly = false, k = 1) {
+  const f = (secs) => secs.map(([y, a, b]) => [y * sign * k, a * k, b * k]);
+  const flip = (sign < 0) !== (axis === 'x'); // 거울 배치(y 뒤집기·x↔y 바꾸기)가 홀수 번이면 면 방향이 뒤집힌다
   const parts = [
-    lolMeshPrism(f([[36, 0.5, 0.5], [31, 4.5, 2.5], [24, 4, 2.5]]), 0.53, 0.625, 0.03, 0.125, false, axis), // 머리
-    lolMeshPrism(f([[24, 2.8, 2.8], [4, 2.8, 2.8]]), 0.445, 0.555, 0.125, 0.47, true, axis), // 손잡이
-    lolMeshPrism(f([[5, 13, 4], [-4, 10.5, 4]]), 0.17, 0.44, 0.18, 0.37, true, axis), // 코등이
+    lolMeshPrism(f([[35, 0.4, 0.4], [31, 4, 2.5], [27, 5, 3]]), 0.45, 0.55, 0.14, 0.2, false, axis, flip), // 머리(왕관) - 손잡이 조각 윗부분(파란 고리 무늬)
+    lolMeshPrism(f([[27, 3, 3], [21, 3, 3]]), 0.445, 0.555, 0.125, 0.47, true, axis, flip), // 손잡이
+    lolMeshPrism(f([[21, 11, 3.2], [12, 12, 3.2], [0, 10, 3]]), 0.2, 0.46, 0.01, 0.2, true, axis, flip), // 소용돌이 장식부
   ];
-  // 날: 폭은 공식 영상의 비율(길이의 약 1/6)에 맞춘다
-  if (!hiltOnly) parts.push(lolMeshPrism(f([[-2, 7.5, 2], [-15, 8, 2], [-100, 7, 1.8], [-116, 5, 1.5], [-128, 0.3, 0.3]]), 0.555, 0.79, 0.11, 0.99, false, axis)); // 날
-  return { parts };
+  if (!hiltOnly) parts.push(lolMeshPrism(f([[-1, 9.5, 2.2], [-55, 10, 2.2], [-71, 9, 2], [-78, 5.5, 1.6], [-83, 0.4, 0.4]]), 0.555, 0.79, 0.11, 0.99, false, axis, flip)); // 날
+  return { parts, closed: true };
 }
 
 // 원작 메시 이름(파일 이름, 소문자) → 근사 모양
@@ -9298,22 +9302,31 @@ const LOL_VFX_MESH_SHAPES = {
   // 111차: 쉔
   shen_base_p_sword: () => lolMeshShenSword(1), // 떠 있는 영혼의 검(칼끝이 아래)
   shen_base_p_sword_hilt: () => lolMeshShenSword(1, 'y', true), // 검 손잡이 부분
-  shen_base_q_sword: () => lolMeshShenSword(-1, 'x'), // Q 강화: 쉔 손의 칼에 겹치는 빛 검(날이 +X - 원작 glow 쿼드가 +X 40에 113 길이로 놓인다)
-  shen_base_q_sword_attack_sheathed: () => lolMeshShenSword(-1, 'x'),
+  // Q 강화 검: 공식 영상에서 쉔 키의 약 1.5배인 큰 빛 검이 쉔 뒤로 비스듬히 솟는다 - 떠 있는 검의 2배, 날이 +X
+  shen_base_q_sword: () => lolMeshShenSword(-1, 'x', false, 2.0),
+  shen_base_q_sword_attack_sheathed: () => lolMeshShenSword(-1, 'x', false, 2.0),
   shen_base_p_sword_swirl_cloth: () => lolMeshFrustum(13, 9, 45, 24), // 검을 감싸고 올라가는 영기(×2.76·2.4 = 반지름 25~36, 높이 108)
   // 111차: 쉔 - 원작 정의가 공개되지 않아 tools/shen_vfx_authored.py에서 직접 쓴 이펙트의 모양(원작 메시 이름이 아님)
-  shen_w_dome: () => _lolMeshGrid(12, 48, (a, b) => { // W 반지름 350 돔: 위 0 → 바닥 1, 가장자리로 갈수록 진하게(원작 영상의 가장자리 빛)
-    const ang = a * Math.PI * 2, ph = b * Math.PI / 2, r = 350 * Math.sin(ph);
-    return { p: [Math.sin(ang) * r, 350 * 0.8 * Math.cos(ph), Math.cos(ang) * r], uv: [a, b], a: 0.06 + 0.94 * Math.pow(b, 3) };
-  }),
+  shen_w_dome: () => { // W 반지름 350 돔(높이 0.55 - 공식 영상에서 납작하다) - 윤곽(비스듬히 보이는 곳)이 밝다(공식 영상: 흰빛 도는 테두리, 안은 거의 투명)
+    const g = _lolMeshGrid(14, 48, (a, b) => {
+      const ang = a * Math.PI * 2, ph = b * Math.PI / 2;
+      return { p: [Math.sin(ang) * 350 * Math.sin(ph), 350 * 0.55 * Math.cos(ph), Math.cos(ang) * 350 * Math.sin(ph)], uv: [a, b] };
+    });
+    g.nrm = g.pos.map(([x, y, z]) => [x / 350, y / (350 * 0.55 * 0.55), z / 350]); g.fresnel = 2.2; g.fresnelMin = 0.08;
+    return g;
+  },
   shen_w_dome_rim: () => _lolMeshGrid(4, 48, (a, b) => { // 돔 바닥 둘레의 밝은 띠(텍스처 가운데 흰 점만 쓴다)
     const ang = a * Math.PI * 2, r = 350, y = 70 * (1 - b);
     return { p: [Math.sin(ang) * r, y, Math.cos(ang) * r], uv: [0.5, 0.5], a: Math.sin(b * Math.PI) * (0.4 + 0.6 * b) };
   }),
-  shen_r_bubble: () => _lolMeshGrid(12, 32, (a, b) => { // R 보호막 구: 반지름 105, 중심 높이 100
-    const th = a * Math.PI * 2, ph = b * Math.PI;
-    return { p: [Math.sin(th) * Math.sin(ph) * 105, 100 + Math.cos(ph) * 105, Math.cos(th) * Math.sin(ph) * 105], uv: [a, b], a: 0.35 + 0.65 * Math.pow(Math.abs(Math.cos(ph)), 0.5) };
-  }),
+  shen_r_bubble: () => { // R 보호막 구: 반지름 105, 중심 높이 100 - 윤곽이 진하다(공식 영상의 분홍 비눗방울)
+    const g = _lolMeshGrid(14, 32, (a, b) => {
+      const th = a * Math.PI * 2, ph = b * Math.PI;
+      return { p: [Math.sin(th) * Math.sin(ph) * 105, 100 + Math.cos(ph) * 105, Math.cos(th) * Math.sin(ph) * 105], uv: [a, b] };
+    });
+    g.nrm = g.pos.map(([x, y, z]) => [x, y - 100, z]); g.fresnel = 1.6; g.fresnelMin = 0.25;
+    return g;
+  },
   shen_q_slow_band: () => _lolMeshGrid(2, 32, (a, b) => { // Q 둔화: 대상 발목을 감는 물결 띠(반지름 60, 높이 40)
     const ang = a * Math.PI * 2;
     return { p: [Math.sin(ang) * 60, 40 * (1 - b), Math.cos(ang) * 60], uv: [a * 2, b], a: Math.sin(b * Math.PI) };
@@ -9474,7 +9487,9 @@ function lolVfxMakeMaterial(em, map, colorMap, extra = {}) {
       erosionMap: { value: extra.erosion || LOL_VFX_WHITE }, useErosion: { value: extra.erosion ? 1 : 0 }, erosionMixer: { value: mixer },
       featherIn: { value: ero.erosionFeatherIn ?? 0.1 }, featherOut: { value: ero.erosionFeatherOut ?? 0.1 }, erosionAddr: { value: ero.erosionMapAddressMode ?? 2 },
       paletteMap: { value: extra.palette || LOL_VFX_WHITE }, usePalette: { value: extra.palette ? 1 : 0 }, paletteMix: { value: pmix } },
-    vertexShader: LOL_VFX_VERT, fragmentShader: LOL_VFX_FRAG, transparent: em.blendMode !== 3, side: THREE.DoubleSide,
+    // 112차: 섞지 않는 에미터(blendMode 3)도 transparent 목록에 둔다. three.js는 불투명 물체를 언제나 투명한 것보다 먼저 그려서,
+    //   원작 순서(pass)대로 "더하기 겹(먼저) → 불투명 몸(나중, 덮어씀)"이 거꾸로 됐다(쉔 검: 몸 위에 겹이 더해져 하얗게 떴다). 섞기는 NoBlending 그대로.
+    vertexShader: LOL_VFX_VERT, fragmentShader: LOL_VFX_FRAG, transparent: true, side: THREE.DoubleSide,
     depthWrite: em.blendMode === 3, depthTest: !((em.miscRenderFlags || 0) & 1), toneMapped: false,
   });
   switch (em.blendMode) {
@@ -9592,6 +9607,8 @@ class LolVfxEmitter {
       const md = (this.prim.mMesh) || {};
       this.meshName = md.mSimpleMeshName || md.mMeshName || '';
       this.meshShape = typeof lolVfxMeshShape === 'function' ? lolVfxMeshShape(this.meshName) : null;
+      // 112차: 원작은 disableBackfaceCull이 없으면 뒷면을 그리지 않는다. 면 방향이 맞는 근사 모양(closed - 쉔 검)에만 적용한다.
+      if (this.meshShape && this.meshShape.closed && !e.disableBackfaceCull) this.material.side = THREE.FrontSide;
     }
     this.batch = new LolVfxBatch(this.material);
     const pass = e.pass || 0, phase = e.isGroundLayer ? 0 : (pass < 0 ? 1 : 2);
@@ -9635,7 +9652,7 @@ class LolVfxEmitter {
           if (this.particles.length >= LOL_VFX_MAX_PARTICLES) break;
           const f = n > 1 ? (k + 1) / n : 1; // 한 단계 안에 고르게 - 먼저 난 입자는 조금 더 늙고 시스템 이동 경로상 앞 위치
           const p = this.spawn(sysT - dt * (1 - f), phase, prevSysPos ? lolV.add(prevSysPos, lolV.mul(lolV.sub(sys.pos, prevSysPos), f)) : sys.pos);
-          if (p) { this.simulate(p, dt * (1 - f), sysT); this.particles.push(p); }
+          if (p) { this.simulate(p, dt * (1 - f), sysT); p.bornStep = true; this.particles.push(p); }
         }
       }
     }
@@ -9652,7 +9669,10 @@ class LolVfxEmitter {
       }
       if (p.life >= 0 && p.age + dt >= p.life) { this.kill(p); this.particles.splice(i, 1); continue; }
       const bw = lolVfxSample(e.bindWeight, p.life > 0 ? p.age / p.life : 0, null, 0);
-      if (bw) p.bind = lolV.add(p.bind, lolV.mul(sysDelta, bw));
+      // 112차: 이번 단계에 태어난 입자는 이미 이번 단계의 시스템 위치(이동 경로 위)에서 태어났다 - 이동량을 또 더하면 두 배로 앞서 나갔다
+      //   (쉔 Q: 날아오는 검의 빛 덩이가 쉔을 지나 반대편까지 날아갔다. 움직이는 대상에 붙은 모든 이펙트에 해당)
+      if (bw && !p.bornStep) p.bind = lolV.add(p.bind, lolV.mul(sysDelta, bw));
+      p.bornStep = false;
       this.simulate(p, dt, sysT);
     }
   }
@@ -9865,15 +9885,22 @@ class LolVfxEmitter {
     return [drive, pv, pu, 0];
   }
   // 107차: 메시 입자 - 근사 모양의 격자 칸마다 쿼드 하나(위치 = 입자 위치 + 회전 × (크기 ⊙ 꼭짓점))
-  drawMesh(p, sysT, cell, lk) {
+  drawMesh(p, sysT, cell, lk, cam) {
     const R = p.rot, S = p.scale, P = p.world;
     const xf = (v) => { const x = v[0] * S[0], y = v[1] * S[1], z = v[2] * S[2]; return [P[0] + R[0] * x + R[1] * y + R[2] * z, P[1] + R[3] * x + R[4] * y + R[5] * z, P[2] + R[6] * x + R[7] * y + R[8] * z]; };
     const ex = this.extraOf(p);
     for (const sh of this.meshShape.parts || [this.meshShape]) { // 111차: 여러 조각으로 된 모양(쉔 검: 날·코등이·손잡이·머리)
     const W = sh.cols + 1, pts = sh.pos.map(xf), uvs = sh.uv.map((q) => this.uvTransform(p, q, sysT)), uv2 = this.tm ? sh.uv.map((q) => this.uv2Transform(p, q, sysT)) : null;
+    // 112차: 가장자리 빛(fresnel) - 모양이 법선(nrm)과 fresnel 지수를 가지면, 화면을 비스듬히 보는 곳일수록 진하게(공 모양 W 돔·R 보호막의 윤곽)
+    let fr = null;
+    if (sh.nrm && sh.fresnel && cam) {
+      fr = sh.nrm.map((n) => { const w = [R[0] * n[0] + R[1] * n[1] + R[2] * n[2], R[3] * n[0] + R[4] * n[1] + R[5] * n[2], R[6] * n[0] + R[7] * n[1] + R[8] * n[2]];
+        const l = Math.hypot(w[0], w[1], w[2]) || 1, d = Math.abs((w[0] * cam.forward[0] + w[1] * cam.forward[1] + w[2] * cam.forward[2]) / l);
+        return (sh.fresnelMin ?? 0) + (1 - (sh.fresnelMin ?? 0)) * Math.pow(1 - d, sh.fresnel); });
+    }
     for (let r = 0; r < sh.rows; r++) for (let c = 0; c < sh.cols; c++) {
       const i = [r * W + c, r * W + c + 1, (r + 1) * W + c + 1, (r + 1) * W + c];
-      const cols = sh.alpha ? i.map((k) => [p.color[0], p.color[1], p.color[2], p.color[3] * sh.alpha[k]]) : [p.color];
+      const cols = sh.alpha || fr ? i.map((k) => [p.color[0], p.color[1], p.color[2], p.color[3] * (sh.alpha ? sh.alpha[k] : 1) * (fr ? fr[k] : 1)]) : [p.color];
       this.batch.quad(i.map((k) => pts[k]), i.map((k) => uvs[k]), cols, cell, lk, uv2 ? i.map((k) => uv2[k]) : null, ex);
     }
     }
@@ -9898,7 +9925,7 @@ class LolVfxEmitter {
     if (this.matOverride) this.matOverride.set(this.particles.length > 0);
     if (this.attached) { this.attached.update(this, sysT); b.end(); return; }
     if (type === 'VfxPrimitiveNonRenderable' || (type === 'VfxPrimitiveMesh' && !this.meshShape) || type === 'VfxPrimitiveAttachedMesh' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
-    if (type === 'VfxPrimitiveMesh') { for (const p of this.particles) if (p.world) this.drawMesh(p, sysT, this.cellOf(p), this.lookupOf(p)); b.end(); return; }
+    if (type === 'VfxPrimitiveMesh') { for (const p of this.particles) if (p.world) this.drawMesh(p, sysT, this.cellOf(p), this.lookupOf(p), cam); b.end(); return; }
     if (this.isTrail) { this.drawTrail(cam, sysT); b.end(); return; }
     for (const p of this.particles) {
       if (!p.world) continue;
@@ -29675,9 +29702,10 @@ CharacterController.prototype._shenBladeHit = function(u) {
 CharacterController.prototype._shenBladeArrived = function() {
   const q = this._champData().Q, s = this._shen, rc = s.recall;
   s.recall = null;
-  shenLolStop(this, 'qtrail');
+  // 112차: 꼬리는 조금 뒤에 끈다 - 느린 화면에서 검이 한두 프레임 만에 도착하면, 꼬리가 한 번도 갱신되기 전에 꺼져 아무것도 안 그려졌다
+  this._champTimeout(() => { if (!this._shen || !this._shen.recall) shenLolStop(this, 'qtrail'); }, 150);
   this._shenParkBladeBeside();
-  shenLolPlay(this, rc.champHit ? 'Shen_Base_Q_ready_Strong' : 'Shen_Base_Q_ready_Weak', 'weapon', { key: 'qready' }); // 원작: 손의 칼에 겹치는 빛 검
+  shenLolPlay(this, rc.champHit ? 'Shen_Base_Q_ready_Strong' : 'Shen_Base_Q_ready_Weak', 'back', { key: 'qready' }); // 원작 정의: 등 뒤로 솟는 큰 빛 검(공식 영상)
   s.qAttacks = q.attacks; s.qEmpowered = !!rc.champHit; s.qUntil = performance.now() + q.durationSec * 1000; s.qLvl = rc.lvl; s.qEnergyGiven = false;
   const db = this._championAbilityDbEntry();
   const clips = (db && db.Q && db.Q.empoweredAttackClips || []).filter((c) => this.findAnimation && this.findAnimation(c));
@@ -29708,7 +29736,7 @@ CharacterController.prototype._shenOnBasicAttackHit = function(target) {
 CharacterController.prototype._shenEndQ = function() {
   const s = this._shen; if (!s) return;
   const had = s.qAttacks > 0 || s.qUntil > 0;
-  if (had) { const strong = s.qEmpowered; shenLolStop(this, 'qready'); shenLolPlay(this, strong ? 'Shen_Base_Q_ready_Strong_outro' : 'Shen_Base_Q_ready_Weak_outro', 'weapon'); }
+  if (had) { const strong = s.qEmpowered; shenLolStop(this, 'qready'); shenLolPlay(this, strong ? 'Shen_Base_Q_ready_Strong_outro' : 'Shen_Base_Q_ready_Weak_outro', 'back'); }
   s.qAttacks = 0; s.qEmpowered = false; s.qUntil = 0;
   this.clearAttackOverride('shenQ');
   if (typeof clearStatus === 'function') clearStatus(this, 'shenQ_as');
@@ -29843,6 +29871,7 @@ CharacterController.prototype._shenCastR = function(mouseWorldPoint, free = fals
   this._shenRShieldUnit = target;
   shenLolPlay(this, 'Shen_Base_R_Buf_Teleport', 'unit', { key: 'rbuf', stopAfter: rd.channelSec + 0.5 });
   shenLolPlay(this, 'Shen_Base_R_tar_IncomingGround', 'unit', { key: 'rground', stopAfter: rd.channelSec + 0.5 }); // 공식 영상: 집중하는 쉔 발밑의 겹고리
+  shenLolPlay(this, 'Shen_Base_P_beam', 'blade', { target, key: 'rbeam', stopAfter: rd.channelSec + 0.5 }); // 112차: 공식 영상 - 검과 보호받는 아군을 잇는 분홍 빛줄
   const tp = getWorldPosition(target), face = new THREE.Vector3(tp.x - this.root.position.x, 0, tp.z - this.root.position.z);
   if (face.lengthSq() > 1e-6) this.faceDirectionInstant(face.normalize()); // 대상 쪽을 본다
   this._clearActionTimers();
@@ -29885,7 +29914,7 @@ CharacterController.prototype._shenTickR = function(dt) {
 CharacterController.prototype._shenEndR = function(done) {
   if (!this._shen || !this._shen.r) return;
   this._shen.r = null; this._shenRTarget = null;
-  shenLolStop(this, 'rbuf'); shenLolStop(this, 'rground');
+  shenLolStop(this, 'rbuf'); shenLolStop(this, 'rground'); shenLolStop(this, 'rbeam');
   if (this.currentActionKey === 'shenR') { this.currentActionKey = null; this.currentPhase = null; this.setState(STATE.IDLE); this._resumeAfterAction(); }
   if (!done) debugSkillMiss('Shen R(단결된 의지)', '정신 집중이 끊김');
 };
@@ -29947,7 +29976,7 @@ function shenLolVfxLoad() {
   }).catch((err) => { shenLolVfx.state = 'failed'; console.warn('[Shen VFX] 이펙트 정의를 못 읽어 예전 검을 쓴다:', err && err.message); return false; });
   return shenLolVfx.promise;
 }
-if (typeof window !== 'undefined') window.shenLolVfxActive = shenLolVfxActive;
+if (typeof window !== 'undefined') window.shenLolVfxActive = shenLolVfxActive; // 점검 도구용
 // 지금 화면을 보는 사람(이 컴퓨터의 플레이어)의 팀
 function shenLolViewerTeam() { return (typeof controller !== 'undefined' && controller && controller.team) || (typeof PLAYER_TEAM !== 'undefined' ? PLAYER_TEAM : 'BLUE'); }
 function shenLolIsEnemyView(c) { return !!(c && c.team && c.team !== shenLolViewerTeam()); }
@@ -29973,6 +30002,20 @@ function shenLolFx(c, name, at = 'unit', opts = {}) {
     } else if (at === 'blade') {
       const h = opts.holder || (c._shenFx && c._shenFx.blade); if (!h) return null;
       attach = h; visible = () => { if (!h.parent) { if (sys) sys.stop(true); return false; } return h.visible; }; // 검 자리가 장면에서 빠지면(정리·온라인 복제 삭제) 끝낸다
+    } else if (at === 'back') {
+      // 112차: Q 강화 검 - 공식 영상에서 큰 빛 검이 쉔 등 뒤에서 비스듬히(위·뒤·옆으로) 솟는다. 원작 정의의 검·빛은 로컬 +X를 따라 놓이므로
+      //   로컬 +X(장면에서는 X가 뒤집혀 -X)가 그 방향을 보게 돌린다. 손 뼈에 붙이면 동작마다 방향이 바뀌어 엉뚱한 데로 향했다.
+      // 방향은 화면 기준(공식 영상: 쉔 머리 위로, 화면 위쪽(카메라에서 먼 쪽)·조금 오른쪽으로 기운다) - 쉔이 어디를 보든 같은 모양
+      const tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), dir = new THREE.Vector3(), X = new THREE.Vector3(-1, 0, 0); // 원작 좌표 +X(칼끝) = 장면 -X(엔진이 X를 뒤집는다)
+      attach = () => {
+        const yaw = typeof cameraRig !== 'undefined' && cameraRig ? cameraRig.yaw : 0;
+        const away = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        dir.set(0, 0.82, 0).addScaledVector(away, 0.5).addScaledVector(right, 0.28).normalize();
+        tmpQ.setFromUnitVectors(X, dir);
+        tmpP.copy(dir).multiplyScalar(lolRangeToWorld(25)).add(c.root.position); tmpP.y += lolRangeToWorld(60);
+        return { position: tmpP, quaternion: tmpQ };
+      };
+      visible = () => c.root.visible !== false;
     } else if (at === 'weapon') {
       const b = shenLolBone(c, ['R_sword', 'BUFFBONE_GLB_WEAPON_1', 'R_Hand']);
       attach = b || (() => ({ position: c.root.position, quaternion: c.root.quaternion }));
@@ -30053,13 +30096,16 @@ const _shenLolDown = new THREE.Vector3(0, -1, 0);
 function shenLolBladePose(c, holder, dt) {
   const s = c._shen;
   if (!holder || !s) return;
-  const want = new THREE.Quaternion();
+  // 쉬는 동안: 검의 넓은 면(+Z)이 카메라를 본다(원작 카메라는 정남쪽에서 보고 검도 그쪽을 본다. 이 게임 카메라는 yaw만큼 돌아 있다)
+  const yaw = typeof cameraRig !== 'undefined' && cameraRig ? cameraRig.yaw : 0;
+  const want = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
   if (s.recall && s.blade) {
     const d = new THREE.Vector3(c.root.position.x - s.blade.x, 0, c.root.position.z - s.blade.z);
     if (d.lengthSq() > 1e-8) { d.normalize(); d.y = -0.25; d.normalize(); want.setFromUnitVectors(_shenLolDown, d); }
   }
   holder.quaternion.slerp(want, Math.min(1, dt * 14));
 }
+if (typeof window !== 'undefined') window.shenLolFx = shenLolFx; // 점검 도구(tools/e2e_glb/fx_probe.js)용
 
 /* ===== src/champions/lux.js ===== */
 /* ============================================================

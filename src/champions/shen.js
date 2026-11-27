@@ -166,9 +166,10 @@ CharacterController.prototype._shenBladeHit = function(u) {
 CharacterController.prototype._shenBladeArrived = function() {
   const q = this._champData().Q, s = this._shen, rc = s.recall;
   s.recall = null;
-  shenLolStop(this, 'qtrail');
+  // 112차: 꼬리는 조금 뒤에 끈다 - 느린 화면에서 검이 한두 프레임 만에 도착하면, 꼬리가 한 번도 갱신되기 전에 꺼져 아무것도 안 그려졌다
+  this._champTimeout(() => { if (!this._shen || !this._shen.recall) shenLolStop(this, 'qtrail'); }, 150);
   this._shenParkBladeBeside();
-  shenLolPlay(this, rc.champHit ? 'Shen_Base_Q_ready_Strong' : 'Shen_Base_Q_ready_Weak', 'weapon', { key: 'qready' }); // 원작: 손의 칼에 겹치는 빛 검
+  shenLolPlay(this, rc.champHit ? 'Shen_Base_Q_ready_Strong' : 'Shen_Base_Q_ready_Weak', 'back', { key: 'qready' }); // 원작 정의: 등 뒤로 솟는 큰 빛 검(공식 영상)
   s.qAttacks = q.attacks; s.qEmpowered = !!rc.champHit; s.qUntil = performance.now() + q.durationSec * 1000; s.qLvl = rc.lvl; s.qEnergyGiven = false;
   const db = this._championAbilityDbEntry();
   const clips = (db && db.Q && db.Q.empoweredAttackClips || []).filter((c) => this.findAnimation && this.findAnimation(c));
@@ -199,7 +200,7 @@ CharacterController.prototype._shenOnBasicAttackHit = function(target) {
 CharacterController.prototype._shenEndQ = function() {
   const s = this._shen; if (!s) return;
   const had = s.qAttacks > 0 || s.qUntil > 0;
-  if (had) { const strong = s.qEmpowered; shenLolStop(this, 'qready'); shenLolPlay(this, strong ? 'Shen_Base_Q_ready_Strong_outro' : 'Shen_Base_Q_ready_Weak_outro', 'weapon'); }
+  if (had) { const strong = s.qEmpowered; shenLolStop(this, 'qready'); shenLolPlay(this, strong ? 'Shen_Base_Q_ready_Strong_outro' : 'Shen_Base_Q_ready_Weak_outro', 'back'); }
   s.qAttacks = 0; s.qEmpowered = false; s.qUntil = 0;
   this.clearAttackOverride('shenQ');
   if (typeof clearStatus === 'function') clearStatus(this, 'shenQ_as');
@@ -334,6 +335,7 @@ CharacterController.prototype._shenCastR = function(mouseWorldPoint, free = fals
   this._shenRShieldUnit = target;
   shenLolPlay(this, 'Shen_Base_R_Buf_Teleport', 'unit', { key: 'rbuf', stopAfter: rd.channelSec + 0.5 });
   shenLolPlay(this, 'Shen_Base_R_tar_IncomingGround', 'unit', { key: 'rground', stopAfter: rd.channelSec + 0.5 }); // 공식 영상: 집중하는 쉔 발밑의 겹고리
+  shenLolPlay(this, 'Shen_Base_P_beam', 'blade', { target, key: 'rbeam', stopAfter: rd.channelSec + 0.5 }); // 112차: 공식 영상 - 검과 보호받는 아군을 잇는 분홍 빛줄
   const tp = getWorldPosition(target), face = new THREE.Vector3(tp.x - this.root.position.x, 0, tp.z - this.root.position.z);
   if (face.lengthSq() > 1e-6) this.faceDirectionInstant(face.normalize()); // 대상 쪽을 본다
   this._clearActionTimers();
@@ -376,7 +378,7 @@ CharacterController.prototype._shenTickR = function(dt) {
 CharacterController.prototype._shenEndR = function(done) {
   if (!this._shen || !this._shen.r) return;
   this._shen.r = null; this._shenRTarget = null;
-  shenLolStop(this, 'rbuf'); shenLolStop(this, 'rground');
+  shenLolStop(this, 'rbuf'); shenLolStop(this, 'rground'); shenLolStop(this, 'rbeam');
   if (this.currentActionKey === 'shenR') { this.currentActionKey = null; this.currentPhase = null; this.setState(STATE.IDLE); this._resumeAfterAction(); }
   if (!done) debugSkillMiss('Shen R(단결된 의지)', '정신 집중이 끊김');
 };

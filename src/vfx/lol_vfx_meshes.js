@@ -59,31 +59,35 @@ const lolMeshTorus = (R, r, segs = 32, tube = 8) => _lolMeshGrid(tube, segs, (a,
 // 111차: 단면을 따라 늘인 기둥(검 날·손잡이처럼 위아래로 긴 조각). secs = [[y, 반폭 x, 반두께 z], ...](위 → 아래),
 // 단면은 마름모(양 날 + 앞뒤 등줄기) - u는 왼날 u0 → 등줄기 (u0+u1)/2 → 오른날 u1(앞), 뒤는 거울. v는 v0(첫 단면) → v1(끝 단면).
 // box면 단면이 직사각형(손잡이·코등이). axis 'x'면 Y 대신 X 방향으로 늘인다(가로로 누운 검).
-function lolMeshPrism(secs, u0, u1, v0, v1, box = false, axis = 'y') {
+function lolMeshPrism(secs, u0, u1, v0, v1, box = false, axis = 'y', flip = false) {
   const rows = secs.length - 1, cols = 4, pos = [], uv = [], um = (u0 + u1) / 2;
   const y0 = secs[0][0], y1 = secs[rows][0];
   for (const [y, hx, hz] of secs) {
     const ring = box ? [[-hx, hz], [hx, hz], [hx, -hz], [-hx, -hz], [-hx, hz]] : [[-hx, 0], [0, hz], [hx, 0], [0, -hz], [-hx, 0]];
     const us = box ? [u0, u1, u0, u1, u0] : [u0, um, u1, um, u0];
     const v = v0 + (v1 - v0) * (y1 === y0 ? 0 : (y - y0) / (y1 - y0));
+    if (!flip) { ring.reverse(); us.reverse(); } // 면이 바깥을 보게(뒷면 가리기를 쓸 때 앞면 = 바깥). 뒤집힌 배치(flip)는 이미 반대
     ring.forEach(([x, z], k) => { pos.push(axis === 'x' ? [y, x, z] : [x, y, z]); uv.push([us[k], v]); });
   }
   return { rows, cols, pos, uv, alpha: null };
 }
-// 쉔 영혼의 검(원작 Shen_base_P_sword.scb 근사): 원점 = 코등이, 날은 아래(-Y)로 128, 손잡이·머리는 위로 36.
-// UV는 원작 텍스처 Shen_base_P_swords(512²)의 조각 자리: 날 u 0.555~0.79·v 0.11(밑동)~0.99(끝),
-// 손잡이 u 0.445~0.555·v 0.47~0.125, 코등이 u 0.17~0.44·v 0.37~0.18, 머리 구슬 u 0.53~0.625·v 0.125~0.03.
+// 쉔 영혼의 검(원작 Shen_base_P_sword.scb 근사): 원점 = 장식부 아래, 날은 아래(-Y)로 83, 손잡이·머리는 위로 35.
+// 크기(공식 영상 R1·Q1에서 잼): 원작 정의대로 190 높이에 ×1.445로 그리면 머리 끝 ≈ 240(원작 손잡이 빛 pointglow 230~240),
+// 칼끝 ≈ 70(영상에서 바닥 고리 위로 떠 있다). 길이 : 날 폭 ≈ 6, 검 길이 ≈ 옆 챔피언 키의 0.85.
+// 공식 영상에서 위에서부터 왕관 모양 머리 → 짧은 손잡이 → 소용돌이 무늬가 있는 넓은 장식부 → 날(끝 가까이 둥근 문양)이다.
+// UV는 원작 텍스처 Shen_base_P_swords(512²)의 조각 자리: 머리 구슬 u 0.53~0.625·v 0.03~0.125, 손잡이 u 0.445~0.555·v 0.125~0.47,
+// 소용돌이 장식 u 0.2~0.46·v 0.01~0.2, 날 u 0.555~0.79·v 0.11(밑동)~0.99(끝).
 // sign = -1이면 날이 위로(쥔 칼), axis 'x'면 날이 +X로.
-function lolMeshShenSword(sign = 1, axis = 'y', hiltOnly = false) {
-  const f = (secs) => secs.map(([y, a, b]) => [y * sign, a, b]);
+function lolMeshShenSword(sign = 1, axis = 'y', hiltOnly = false, k = 1) {
+  const f = (secs) => secs.map(([y, a, b]) => [y * sign * k, a * k, b * k]);
+  const flip = (sign < 0) !== (axis === 'x'); // 거울 배치(y 뒤집기·x↔y 바꾸기)가 홀수 번이면 면 방향이 뒤집힌다
   const parts = [
-    lolMeshPrism(f([[36, 0.5, 0.5], [31, 4.5, 2.5], [24, 4, 2.5]]), 0.53, 0.625, 0.03, 0.125, false, axis), // 머리
-    lolMeshPrism(f([[24, 2.8, 2.8], [4, 2.8, 2.8]]), 0.445, 0.555, 0.125, 0.47, true, axis), // 손잡이
-    lolMeshPrism(f([[5, 13, 4], [-4, 10.5, 4]]), 0.17, 0.44, 0.18, 0.37, true, axis), // 코등이
+    lolMeshPrism(f([[35, 0.4, 0.4], [31, 4, 2.5], [27, 5, 3]]), 0.45, 0.55, 0.14, 0.2, false, axis, flip), // 머리(왕관) - 손잡이 조각 윗부분(파란 고리 무늬)
+    lolMeshPrism(f([[27, 3, 3], [21, 3, 3]]), 0.445, 0.555, 0.125, 0.47, true, axis, flip), // 손잡이
+    lolMeshPrism(f([[21, 11, 3.2], [12, 12, 3.2], [0, 10, 3]]), 0.2, 0.46, 0.01, 0.2, true, axis, flip), // 소용돌이 장식부
   ];
-  // 날: 폭은 공식 영상의 비율(길이의 약 1/6)에 맞춘다
-  if (!hiltOnly) parts.push(lolMeshPrism(f([[-2, 7.5, 2], [-15, 8, 2], [-100, 7, 1.8], [-116, 5, 1.5], [-128, 0.3, 0.3]]), 0.555, 0.79, 0.11, 0.99, false, axis)); // 날
-  return { parts };
+  if (!hiltOnly) parts.push(lolMeshPrism(f([[-1, 9.5, 2.2], [-55, 10, 2.2], [-71, 9, 2], [-78, 5.5, 1.6], [-83, 0.4, 0.4]]), 0.555, 0.79, 0.11, 0.99, false, axis, flip)); // 날
+  return { parts, closed: true };
 }
 
 // 원작 메시 이름(파일 이름, 소문자) → 근사 모양
@@ -116,22 +120,31 @@ const LOL_VFX_MESH_SHAPES = {
   // 111차: 쉔
   shen_base_p_sword: () => lolMeshShenSword(1), // 떠 있는 영혼의 검(칼끝이 아래)
   shen_base_p_sword_hilt: () => lolMeshShenSword(1, 'y', true), // 검 손잡이 부분
-  shen_base_q_sword: () => lolMeshShenSword(-1, 'x'), // Q 강화: 쉔 손의 칼에 겹치는 빛 검(날이 +X - 원작 glow 쿼드가 +X 40에 113 길이로 놓인다)
-  shen_base_q_sword_attack_sheathed: () => lolMeshShenSword(-1, 'x'),
+  // Q 강화 검: 공식 영상에서 쉔 키의 약 1.5배인 큰 빛 검이 쉔 뒤로 비스듬히 솟는다 - 떠 있는 검의 2배, 날이 +X
+  shen_base_q_sword: () => lolMeshShenSword(-1, 'x', false, 2.0),
+  shen_base_q_sword_attack_sheathed: () => lolMeshShenSword(-1, 'x', false, 2.0),
   shen_base_p_sword_swirl_cloth: () => lolMeshFrustum(13, 9, 45, 24), // 검을 감싸고 올라가는 영기(×2.76·2.4 = 반지름 25~36, 높이 108)
   // 111차: 쉔 - 원작 정의가 공개되지 않아 tools/shen_vfx_authored.py에서 직접 쓴 이펙트의 모양(원작 메시 이름이 아님)
-  shen_w_dome: () => _lolMeshGrid(12, 48, (a, b) => { // W 반지름 350 돔: 위 0 → 바닥 1, 가장자리로 갈수록 진하게(원작 영상의 가장자리 빛)
-    const ang = a * Math.PI * 2, ph = b * Math.PI / 2, r = 350 * Math.sin(ph);
-    return { p: [Math.sin(ang) * r, 350 * 0.8 * Math.cos(ph), Math.cos(ang) * r], uv: [a, b], a: 0.06 + 0.94 * Math.pow(b, 3) };
-  }),
+  shen_w_dome: () => { // W 반지름 350 돔(높이 0.55 - 공식 영상에서 납작하다) - 윤곽(비스듬히 보이는 곳)이 밝다(공식 영상: 흰빛 도는 테두리, 안은 거의 투명)
+    const g = _lolMeshGrid(14, 48, (a, b) => {
+      const ang = a * Math.PI * 2, ph = b * Math.PI / 2;
+      return { p: [Math.sin(ang) * 350 * Math.sin(ph), 350 * 0.55 * Math.cos(ph), Math.cos(ang) * 350 * Math.sin(ph)], uv: [a, b] };
+    });
+    g.nrm = g.pos.map(([x, y, z]) => [x / 350, y / (350 * 0.55 * 0.55), z / 350]); g.fresnel = 2.2; g.fresnelMin = 0.08;
+    return g;
+  },
   shen_w_dome_rim: () => _lolMeshGrid(4, 48, (a, b) => { // 돔 바닥 둘레의 밝은 띠(텍스처 가운데 흰 점만 쓴다)
     const ang = a * Math.PI * 2, r = 350, y = 70 * (1 - b);
     return { p: [Math.sin(ang) * r, y, Math.cos(ang) * r], uv: [0.5, 0.5], a: Math.sin(b * Math.PI) * (0.4 + 0.6 * b) };
   }),
-  shen_r_bubble: () => _lolMeshGrid(12, 32, (a, b) => { // R 보호막 구: 반지름 105, 중심 높이 100
-    const th = a * Math.PI * 2, ph = b * Math.PI;
-    return { p: [Math.sin(th) * Math.sin(ph) * 105, 100 + Math.cos(ph) * 105, Math.cos(th) * Math.sin(ph) * 105], uv: [a, b], a: 0.35 + 0.65 * Math.pow(Math.abs(Math.cos(ph)), 0.5) };
-  }),
+  shen_r_bubble: () => { // R 보호막 구: 반지름 105, 중심 높이 100 - 윤곽이 진하다(공식 영상의 분홍 비눗방울)
+    const g = _lolMeshGrid(14, 32, (a, b) => {
+      const th = a * Math.PI * 2, ph = b * Math.PI;
+      return { p: [Math.sin(th) * Math.sin(ph) * 105, 100 + Math.cos(ph) * 105, Math.cos(th) * Math.sin(ph) * 105], uv: [a, b] };
+    });
+    g.nrm = g.pos.map(([x, y, z]) => [x, y - 100, z]); g.fresnel = 1.6; g.fresnelMin = 0.25;
+    return g;
+  },
   shen_q_slow_band: () => _lolMeshGrid(2, 32, (a, b) => { // Q 둔화: 대상 발목을 감는 물결 띠(반지름 60, 높이 40)
     const ang = a * Math.PI * 2;
     return { p: [Math.sin(ang) * 60, 40 * (1 - b), Math.cos(ang) * 60], uv: [a * 2, b], a: Math.sin(b * Math.PI) };

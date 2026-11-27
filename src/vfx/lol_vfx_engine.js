@@ -142,7 +142,9 @@ function lolVfxMakeMaterial(em, map, colorMap, extra = {}) {
       erosionMap: { value: extra.erosion || LOL_VFX_WHITE }, useErosion: { value: extra.erosion ? 1 : 0 }, erosionMixer: { value: mixer },
       featherIn: { value: ero.erosionFeatherIn ?? 0.1 }, featherOut: { value: ero.erosionFeatherOut ?? 0.1 }, erosionAddr: { value: ero.erosionMapAddressMode ?? 2 },
       paletteMap: { value: extra.palette || LOL_VFX_WHITE }, usePalette: { value: extra.palette ? 1 : 0 }, paletteMix: { value: pmix } },
-    vertexShader: LOL_VFX_VERT, fragmentShader: LOL_VFX_FRAG, transparent: em.blendMode !== 3, side: THREE.DoubleSide,
+    // 112차: 섞지 않는 에미터(blendMode 3)도 transparent 목록에 둔다. three.js는 불투명 물체를 언제나 투명한 것보다 먼저 그려서,
+    //   원작 순서(pass)대로 "더하기 겹(먼저) → 불투명 몸(나중, 덮어씀)"이 거꾸로 됐다(쉔 검: 몸 위에 겹이 더해져 하얗게 떴다). 섞기는 NoBlending 그대로.
+    vertexShader: LOL_VFX_VERT, fragmentShader: LOL_VFX_FRAG, transparent: true, side: THREE.DoubleSide,
     depthWrite: em.blendMode === 3, depthTest: !((em.miscRenderFlags || 0) & 1), toneMapped: false,
   });
   switch (em.blendMode) {
@@ -260,6 +262,8 @@ class LolVfxEmitter {
       const md = (this.prim.mMesh) || {};
       this.meshName = md.mSimpleMeshName || md.mMeshName || '';
       this.meshShape = typeof lolVfxMeshShape === 'function' ? lolVfxMeshShape(this.meshName) : null;
+      // 112차: 원작은 disableBackfaceCull이 없으면 뒷면을 그리지 않는다. 면 방향이 맞는 근사 모양(closed - 쉔 검)에만 적용한다.
+      if (this.meshShape && this.meshShape.closed && !e.disableBackfaceCull) this.material.side = THREE.FrontSide;
     }
     this.batch = new LolVfxBatch(this.material);
     const pass = e.pass || 0, phase = e.isGroundLayer ? 0 : (pass < 0 ? 1 : 2);
@@ -303,7 +307,7 @@ class LolVfxEmitter {
           if (this.particles.length >= LOL_VFX_MAX_PARTICLES) break;
           const f = n > 1 ? (k + 1) / n : 1; // 한 단계 안에 고르게 - 먼저 난 입자는 조금 더 늙고 시스템 이동 경로상 앞 위치
           const p = this.spawn(sysT - dt * (1 - f), phase, prevSysPos ? lolV.add(prevSysPos, lolV.mul(lolV.sub(sys.pos, prevSysPos), f)) : sys.pos);
-          if (p) { this.simulate(p, dt * (1 - f), sysT); this.particles.push(p); }
+          if (p) { this.simulate(p, dt * (1 - f), sysT); p.bornStep = true; this.particles.push(p); }
         }
       }
     }
@@ -320,7 +324,10 @@ class LolVfxEmitter {
       }
       if (p.life >= 0 && p.age + dt >= p.life) { this.kill(p); this.particles.splice(i, 1); continue; }
       const bw = lolVfxSample(e.bindWeight, p.life > 0 ? p.age / p.life : 0, null, 0);
-      if (bw) p.bind = lolV.add(p.bind, lolV.mul(sysDelta, bw));
+      // 112차: 이번 단계에 태어난 입자는 이미 이번 단계의 시스템 위치(이동 경로 위)에서 태어났다 - 이동량을 또 더하면 두 배로 앞서 나갔다
+      //   (쉔 Q: 날아오는 검의 빛 덩이가 쉔을 지나 반대편까지 날아갔다. 움직이는 대상에 붙은 모든 이펙트에 해당)
+      if (bw && !p.bornStep) p.bind = lolV.add(p.bind, lolV.mul(sysDelta, bw));
+      p.bornStep = false;
       this.simulate(p, dt, sysT);
     }
   }
@@ -533,15 +540,22 @@ class LolVfxEmitter {
     return [drive, pv, pu, 0];
   }
   // 107차: 메시 입자 - 근사 모양의 격자 칸마다 쿼드 하나(위치 = 입자 위치 + 회전 × (크기 ⊙ 꼭짓점))
-  drawMesh(p, sysT, cell, lk) {
+  drawMesh(p, sysT, cell, lk, cam) {
     const R = p.rot, S = p.scale, P = p.world;
     const xf = (v) => { const x = v[0] * S[0], y = v[1] * S[1], z = v[2] * S[2]; return [P[0] + R[0] * x + R[1] * y + R[2] * z, P[1] + R[3] * x + R[4] * y + R[5] * z, P[2] + R[6] * x + R[7] * y + R[8] * z]; };
     const ex = this.extraOf(p);
     for (const sh of this.meshShape.parts || [this.meshShape]) { // 111차: 여러 조각으로 된 모양(쉔 검: 날·코등이·손잡이·머리)
     const W = sh.cols + 1, pts = sh.pos.map(xf), uvs = sh.uv.map((q) => this.uvTransform(p, q, sysT)), uv2 = this.tm ? sh.uv.map((q) => this.uv2Transform(p, q, sysT)) : null;
+    // 112차: 가장자리 빛(fresnel) - 모양이 법선(nrm)과 fresnel 지수를 가지면, 화면을 비스듬히 보는 곳일수록 진하게(공 모양 W 돔·R 보호막의 윤곽)
+    let fr = null;
+    if (sh.nrm && sh.fresnel && cam) {
+      fr = sh.nrm.map((n) => { const w = [R[0] * n[0] + R[1] * n[1] + R[2] * n[2], R[3] * n[0] + R[4] * n[1] + R[5] * n[2], R[6] * n[0] + R[7] * n[1] + R[8] * n[2]];
+        const l = Math.hypot(w[0], w[1], w[2]) || 1, d = Math.abs((w[0] * cam.forward[0] + w[1] * cam.forward[1] + w[2] * cam.forward[2]) / l);
+        return (sh.fresnelMin ?? 0) + (1 - (sh.fresnelMin ?? 0)) * Math.pow(1 - d, sh.fresnel); });
+    }
     for (let r = 0; r < sh.rows; r++) for (let c = 0; c < sh.cols; c++) {
       const i = [r * W + c, r * W + c + 1, (r + 1) * W + c + 1, (r + 1) * W + c];
-      const cols = sh.alpha ? i.map((k) => [p.color[0], p.color[1], p.color[2], p.color[3] * sh.alpha[k]]) : [p.color];
+      const cols = sh.alpha || fr ? i.map((k) => [p.color[0], p.color[1], p.color[2], p.color[3] * (sh.alpha ? sh.alpha[k] : 1) * (fr ? fr[k] : 1)]) : [p.color];
       this.batch.quad(i.map((k) => pts[k]), i.map((k) => uvs[k]), cols, cell, lk, uv2 ? i.map((k) => uv2[k]) : null, ex);
     }
     }
@@ -566,7 +580,7 @@ class LolVfxEmitter {
     if (this.matOverride) this.matOverride.set(this.particles.length > 0);
     if (this.attached) { this.attached.update(this, sysT); b.end(); return; }
     if (type === 'VfxPrimitiveNonRenderable' || (type === 'VfxPrimitiveMesh' && !this.meshShape) || type === 'VfxPrimitiveAttachedMesh' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
-    if (type === 'VfxPrimitiveMesh') { for (const p of this.particles) if (p.world) this.drawMesh(p, sysT, this.cellOf(p), this.lookupOf(p)); b.end(); return; }
+    if (type === 'VfxPrimitiveMesh') { for (const p of this.particles) if (p.world) this.drawMesh(p, sysT, this.cellOf(p), this.lookupOf(p), cam); b.end(); return; }
     if (this.isTrail) { this.drawTrail(cam, sysT); b.end(); return; }
     for (const p of this.particles) {
       if (!p.world) continue;

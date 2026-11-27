@@ -23,7 +23,7 @@ function shenLolVfxLoad() {
   }).catch((err) => { shenLolVfx.state = 'failed'; console.warn('[Shen VFX] 이펙트 정의를 못 읽어 예전 검을 쓴다:', err && err.message); return false; });
   return shenLolVfx.promise;
 }
-if (typeof window !== 'undefined') window.shenLolVfxActive = shenLolVfxActive;
+if (typeof window !== 'undefined') window.shenLolVfxActive = shenLolVfxActive; // 점검 도구용
 // 지금 화면을 보는 사람(이 컴퓨터의 플레이어)의 팀
 function shenLolViewerTeam() { return (typeof controller !== 'undefined' && controller && controller.team) || (typeof PLAYER_TEAM !== 'undefined' ? PLAYER_TEAM : 'BLUE'); }
 function shenLolIsEnemyView(c) { return !!(c && c.team && c.team !== shenLolViewerTeam()); }
@@ -49,6 +49,20 @@ function shenLolFx(c, name, at = 'unit', opts = {}) {
     } else if (at === 'blade') {
       const h = opts.holder || (c._shenFx && c._shenFx.blade); if (!h) return null;
       attach = h; visible = () => { if (!h.parent) { if (sys) sys.stop(true); return false; } return h.visible; }; // 검 자리가 장면에서 빠지면(정리·온라인 복제 삭제) 끝낸다
+    } else if (at === 'back') {
+      // 112차: Q 강화 검 - 공식 영상에서 큰 빛 검이 쉔 등 뒤에서 비스듬히(위·뒤·옆으로) 솟는다. 원작 정의의 검·빛은 로컬 +X를 따라 놓이므로
+      //   로컬 +X(장면에서는 X가 뒤집혀 -X)가 그 방향을 보게 돌린다. 손 뼈에 붙이면 동작마다 방향이 바뀌어 엉뚱한 데로 향했다.
+      // 방향은 화면 기준(공식 영상: 쉔 머리 위로, 화면 위쪽(카메라에서 먼 쪽)·조금 오른쪽으로 기운다) - 쉔이 어디를 보든 같은 모양
+      const tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), dir = new THREE.Vector3(), X = new THREE.Vector3(-1, 0, 0); // 원작 좌표 +X(칼끝) = 장면 -X(엔진이 X를 뒤집는다)
+      attach = () => {
+        const yaw = typeof cameraRig !== 'undefined' && cameraRig ? cameraRig.yaw : 0;
+        const away = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        dir.set(0, 0.82, 0).addScaledVector(away, 0.5).addScaledVector(right, 0.28).normalize();
+        tmpQ.setFromUnitVectors(X, dir);
+        tmpP.copy(dir).multiplyScalar(lolRangeToWorld(25)).add(c.root.position); tmpP.y += lolRangeToWorld(60);
+        return { position: tmpP, quaternion: tmpQ };
+      };
+      visible = () => c.root.visible !== false;
     } else if (at === 'weapon') {
       const b = shenLolBone(c, ['R_sword', 'BUFFBONE_GLB_WEAPON_1', 'R_Hand']);
       attach = b || (() => ({ position: c.root.position, quaternion: c.root.quaternion }));
@@ -129,10 +143,13 @@ const _shenLolDown = new THREE.Vector3(0, -1, 0);
 function shenLolBladePose(c, holder, dt) {
   const s = c._shen;
   if (!holder || !s) return;
-  const want = new THREE.Quaternion();
+  // 쉬는 동안: 검의 넓은 면(+Z)이 카메라를 본다(원작 카메라는 정남쪽에서 보고 검도 그쪽을 본다. 이 게임 카메라는 yaw만큼 돌아 있다)
+  const yaw = typeof cameraRig !== 'undefined' && cameraRig ? cameraRig.yaw : 0;
+  const want = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
   if (s.recall && s.blade) {
     const d = new THREE.Vector3(c.root.position.x - s.blade.x, 0, c.root.position.z - s.blade.z);
     if (d.lengthSq() > 1e-8) { d.normalize(); d.y = -0.25; d.normalize(); want.setFromUnitVectors(_shenLolDown, d); }
   }
   holder.quaternion.slerp(want, Math.min(1, dt * 14));
 }
+if (typeof window !== 'undefined') window.shenLolFx = shenLolFx; // 점검 도구(tools/e2e_glb/fx_probe.js)용
