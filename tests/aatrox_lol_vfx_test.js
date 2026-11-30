@@ -21,10 +21,18 @@ assert(called.size >= 20 && missing.length === 0, `스킬 코드가 부르는 �
 const tex = new Set(JSON.stringify(d.vfx).match(/"ASSETS\/[^"]+\.(tex|dds)"/gi) || []);
 const noFile = [...tex].map((t) => 'assets/lolvfx/' + t.slice(1, -1).toLowerCase().replace(/\.(tex|dds)$/, '.png')).filter((f) => !fs.existsSync(path.join(ROOT, f)));
 assert(tex.size > 25 && noFile.length === 0, `텍스처 ${tex.size}개가 모두 있다${noFile.length ? ' - 없음: ' + noFile.join(',') : ''}`);
-// 직접 쓴 정의가 쓰는 모양(aatrox_*)은 aatrox.js가 엔진 모양 표에 더한다
+// 121차: 쉔·초가스와 같은 방식 - 재생 코드는 aatrox_lol_vfx.js(빌드 목록), 모양은 lol_vfx_meshes.js, 온라인은 NET_FX_METHODS
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/build_manifest.json'), 'utf8'));
+const files = manifest.files || manifest.sources || Object.values(manifest).find(Array.isArray) || [];
+assert(files.indexOf('src/champions/aatrox_lol_vfx.js') > files.indexOf('src/champions/aatrox.js'), '빌드 목록: aatrox_lol_vfx.js가 aatrox.js 뒤에 있다');
+const meshSrc = fs.readFileSync(path.join(ROOT, 'src/vfx/lol_vfx_meshes.js'), 'utf8');
 const meshes = new Set((JSON.stringify(d.vfx).match(/aatrox_[a-z0-9_]+\.scb/g) || []).map((m) => m.replace('.scb', '')));
-const unreg = [...meshes].filter((m) => !new RegExp(`\\b${m}:`).test(src));
-assert(meshes.size >= 5 && unreg.length === 0, `모양 ${[...meshes].join(', ')}이 aatrox.js에 있다${unreg.length ? ' - 없음: ' + unreg.join(',') : ''}`);
-// 온라인: 공용 파일을 고치지 않고 vfx.spawn('aatroxLol', ...)로 복제한다
-assert(/vfx\.spawn\('aatroxLol'/.test(src) && /name === 'aatroxLol'/.test(src), '온라인 복제: vfx.spawn에 aatroxLol 이름을 얹는다');
+const unreg = [...meshes].filter((m) => !new RegExp(`\\b${m}:`).test(meshSrc));
+assert(meshes.size >= 7 && unreg.length === 0, `모양 ${[...meshes].join(', ')}이 lol_vfx_meshes.js에 있다${unreg.length ? ' - 없음: ' + unreg.join(',') : ''}`);
+const net = fs.readFileSync(path.join(ROOT, 'src/net/net_session.js'), 'utf8');
+assert(/\['aatroxLolFxNet', 'play'\]/.test(net) && /\['aatroxLolFxNet', 'stop'\]/.test(net) && /aatroxLolFxNet: typeof aatroxLolFxNet/.test(net), '온라인 복제: NET_FX_METHODS에 aatroxLolFxNet.play/stop');
+assert(!/aatroxLol'/.test(src) && !/vfx\.spawn = function/.test(fs.readFileSync(path.join(ROOT, 'src/champions/aatrox_lol_vfx.js'), 'utf8')), '예전 vfx.spawn 얹기는 없앴다');
+// W 영역: 판정 반경(champion_data.js)과 그림 크기가 영상에서 잰 값
+const cd = fs.readFileSync(path.join(ROOT, 'src/champions/champion_data.js'), 'utf8');
+assert(/zoneRadius: 450/.test(cd) && /aatrox_w_zone: \(\) => _aatroxPlane\(480, -630, 330/.test(meshSrc), 'W 영역: 판정 반경 450, 그림 좌우 480·아트록스 쪽 330·반대쪽 630(공식 영상에서 잼)');
 console.log(`\n${pass}개 통과`);

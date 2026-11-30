@@ -2794,7 +2794,7 @@ const CHAMPION_DATA = {
       range: 825, missileSpeed: 1800, width: 160, castTimeSec: 0.25,
       damageByLevel: [30, 40, 50, 60, 70], adRatio: 0.4, minionMultiplier: 2,
       slowPercentByLevel: [25, 27.5, 30, 32.5, 35], slowDurationSec: 1.5,
-      tetherSec: 1.5, zoneRadius: 300, pullSec: 0.3, // 영역 반경·끌려가는 시간은 위키에 없다 - 추정
+      tetherSec: 1.5, zoneRadius: 450, pullSec: 0.3, // 영역 반경·끌려가는 시간은 위키·게임 데이터에 없다 - 반경은 121차에 공식 영상에서 잰 근사(묶인 자리에서 아트록스 쪽 330 ~ 반대쪽 630, 좌우 480), 시간은 추정
       damageType: 'PHYSICAL',
     },
     E: {
@@ -8000,6 +8000,10 @@ function lolMeshFromData(name, k = [1, 1, 1], rotY = 0, rotX = 0) { // rotX: X�
   return { pos, uv, idx: d.slice(1 + n * 5), original: true };
 }
 
+
+// 120차: 아트록스 바닥 판(z0 → z1, 폭 ±hx). farBottom: 텍스처 아래쪽이 먼 끝
+function _aatroxPlane(hx, z0, z1, farBottom) { return _lolMeshGrid(1, 1, (a, b) => ({ p: [-hx + 2 * hx * a, 0, z0 + (z1 - z0) * b], uv: [a, farBottom ? b : 1 - b] })); }
+
 // 원작 메시 이름(파일 이름, 소문자) → 근사 모양
 const LOL_VFX_MESH_SHAPES = {
   nilah_skin01_flatplane: () => lolMeshPlane(100, 100),
@@ -8067,6 +8071,31 @@ const LOL_VFX_MESH_SHAPES = {
   // 114차: 공식 영상의 가시는 우리 것보다 굵다(뼈 애니메이션이 가시를 벌려 세우는 것으로 보인다) - 폭 2배·길이 1.3배로 근사
   chogath_base_e_mis_spikesingle_mesh: () => lolMeshFromData('chogath_base_e_mis_spikesingle_mesh', [3.2, 1.3, 3.2], 0, 55), // E 가시 하나
   chogath_base_e_mis_spiketripple_mesh: () => lolMeshFromData('chogath_base_e_mis_spiketripple_mesh', [1.5, 1.3, 2], 0, 55), // E 가시 세 개
+  // 120차: 아트록스(직접 쓴 정의용 - 원작 메시 이름이 아님). 로컬 +Z = 아트록스가 보는 방향.
+  aatrox_q_ind1: () => _aatroxPlane(110, -20, 660, true), // Q 1타 625×180(위키) - 텍스처 여백 포함. 텍스처 아래쪽(강타 막대)이 먼 끝
+  aatrox_q_ind2: () => _aatroxPlane(270, -110, 500, true), // 2타 뒤 100 ~ 앞 475, 폭 300 → 500
+  aatrox_q_ind3: () => _aatroxPlane(330, 200 - 330, 200 + 330, true), // 3타 앞 200 중심 반지름 300
+  aatrox_ground_sq: () => _aatroxPlane(100, -100, 100, false), // 바닥 자국(크기는 birthScale로)
+  // W 사슬 영역: 공식 영상에서 잰 크기(Q3 원 반지름 300으로 환산) - 묶인 자리에서 아트록스 쪽 좁은 끝 330, 반대쪽 넓은 끝 630, 좌우 ±480.
+  //   그림 위쪽(좁은 쪽)이 +Z(아트록스 쪽). 판정은 champion_data.js W.zoneRadius(450, 같은 영상에서 잰 근사).
+  aatrox_w_zone: () => _aatroxPlane(480, -630, 330, false),
+  // Q 휘두르기 호: 어깨 높이(150)에서 등 뒤 위(160°) → 앞 땅(400, birthScale z로 사거리에 맞춘다)까지 내려치는 타원 띠(위로는 220까지).
+  //   오른쪽 위에서 비스듬히 내려온다(옆 220 → 0). 옆 방향 띠와 반지름 방향 띠 두 장 - 한 장이면 휘두르는 방향이 카메라와 같을 때 옆면만 보였다
+  aatrox_q_arc: () => {
+    const t0 = 160 * Math.PI / 180, t1 = -Math.asin(150 / 220);
+    const at = (a, side, rad) => { const t = t0 + (t1 - t0) * a, k = 1 + rad; return [220 * (1 - a) + side, 150 + 220 * k * Math.sin(t), 400 * k * Math.cos(t) / Math.cos(t1)]; };
+    return { parts: [
+      _lolMeshGrid(3, 28, (a, b) => ({ p: at(a, (b - 0.5) * 150, 0), uv: [a, b], a: Math.pow(a, 1.2) })),
+      _lolMeshGrid(3, 28, (a, b) => ({ p: at(a, 0, (b - 0.5) * 0.35), uv: [a, b], a: Math.pow(a, 1.2) })),
+    ] };
+  },
+  // R 해방: 발밑에서 사방으로 뻗는 검은 줄(공식 영상) - 길이·각도가 조금씩 다른 가는 띠 16개(안 60 → 밖 400·끝으로 가늘어짐)
+  aatrox_r_rays: () => ({ parts: Array.from({ length: 16 }, (_, i) => {
+    const ang = (i / 16 + 0.37 * Math.sin(i * 7.1) / 16) * Math.PI * 2, len = 400 * (0.75 + 0.25 * Math.abs(Math.sin(i * 3.3))), c = Math.cos(ang), sn = Math.sin(ang);
+    return _lolMeshGrid(1, 1, (a, b) => { const r = 60 + (len - 60) * b, w = (22 * (1 - b) + 3) * (a * 2 - 1); return { p: [sn * r + c * w, 0, c * r - sn * w], uv: [a, b], a: 1 - b * 0.7 }; });
+  }) }),
+  // E 돌진 자국: 아트록스 뒤로 길게 남는 붉은 번짐(공식 영상) - 몸 겹그림(원작 E_Dash)은 몸을 따라가 뒤에 남지 않는다
+  aatrox_e_smear: () => _lolMeshGrid(2, 1, (a, b) => ({ p: [(a - 0.5) * 110, 80, -320 * (1 - b) + 30], uv: [b, a], a: b })),
   // 113차: 초가스 W 부채꼴 판(직접 쓴 정의용 - 원작 메시 이름이 아님): 초가스 발밑(z 0)에서 앞으로 700, 폭 ±400(사거리 650·60°를 덮는다)
   chogath_w_cone: () => lolMeshPlane(400, 700, 0),
   // W 부채꼴 안을 채우는 판: 60°·반지름 650(위키), 가장자리로 갈수록 흐려진다(꼭짓점 알파). u = 각도 방향, v = 초가스 → 끝
@@ -29858,10 +29887,15 @@ CharacterController.prototype._gwenReset = function() {
      사용 - 75~300 돌진(속도 800), 평타 초기화, Q·W·R 도중에도 쓰며 그 스킬을 끊지 않는다.
    - R(세계의 종결자): 10초 동안 공격력 +20~40%, 크기 +5%, 유체화, 받는 회복 +50~100%, 추가 이동 속도 60~100%(0.25초마다
      남은 값의 10%씩 감소). 주변 600 적 미니언 3초 공포(둔화가 99%까지 점점). 챔피언 처치 관여마다 5초 연장(최대 10초), 다시 해방.
+   스킬 이펙트(120차)는 aatrox_lol_vfx.js(원작 형식). 이 파일은 _aatLolPlay·_aatLolStop으로 부른다(그 파일이 없어도 스킬은 돈다).
    원작과 다른 점(명시): Q 1·2타 강타 지점 깊이(먼 끝 150)와 W 영역 반경(300)·끌어오는 시간(0.3초)은 위키·게임 데이터
    (CommunityDragon)에 없어 추정. 기본 Q·W 시전 동작(Spell1·Spell2)이 GLB에 없어 Q는 변신판 휘두르기(Q1~3_Ult)를 쓰고 W는 동작 없이 시전한다.
    ============================================================ */
 
+// 120차: 원작 형식 이펙트(aatrox_lol_vfx.js) - 그 파일이 없어도(테스트 등) 스킬은 그대로 돈다
+function _aatLolPlay(c, name, at, opts) { return typeof aatroxLolPlay === 'function' ? aatroxLolPlay(c, name, at, opts) : false; }
+function _aatLolStop(c, key, hard) { if (typeof aatroxLolStop === 'function') aatroxLolStop(c, key, hard); }
+function _aatLolOn() { return typeof aatroxLolVfxActive === 'function' && aatroxLolVfxActive(); }
 CharacterController.prototype._aatroxIsAlive = function() {
   return this.hp > 0 && this.state !== STATE.DEAD && this.state !== STATE.RESPAWN;
 };
@@ -29906,7 +29940,7 @@ CharacterController.prototype._aatroxPassiveReduce = function(sweetspot = false)
 CharacterController.prototype._aatroxSyncPassiveOverride = function() {
   const ready = this._aatroxPassiveReady() && this._aatroxIsAlive();
   const fx = this._aatroxFx; // 120차: 준비되면 원작 패시브 준비 빛(Aatrox_Base_P_Ready), 쓰거나 죽으면 끈다
-  if (fx && ready !== !!fx.pReadyFx && aatroxLolVfxActive()) { fx.pReadyFx = ready; if (ready) aatroxLolPlay(this, 'Aatrox_Base_P_Ready', 'unit', { key: 'pready' }); else aatroxLolStop(this, 'pready'); }
+  if (fx && ready !== !!fx.pReadyFx && _aatLolOn()) { fx.pReadyFx = ready; if (ready) _aatLolPlay(this, 'Aatrox_Base_P_Ready', 'unit', { key: 'pready' }); else _aatLolStop(this, 'pready'); }
   const has = (this.attackOverrides || []).some((o) => o.id === 'aatroxP');
   if (ready && !has) {
     const db = this._championAbilityDbEntry(), clip = db && db.passiveAttackClip;
@@ -29928,7 +29962,7 @@ CharacterController.prototype._aatroxOnBasicAttackHit = function(target, overrid
     const raw = (target.maxHp || 0) * this._aatroxLevelLerp(p.maxHpPercentAt1, p.maxHpPercentAt18) / 100;
     const dealt = applyDamage(target, { rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isBasicAttack: true, isOnHitBonus: true, isAbility: false, source: this }) || 0;
     this._aatroxHealSelf(dealt * (target.isMinion ? p.minionHealRatio : 1));
-    if (!aatroxLolPlay(this, 'Aatrox_Base_P_Hit_Tar', 'unit', { unit: target }) && typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(target).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.8, 0)), undefined, { color: 0xff3a2a });
+    if (!_aatLolPlay(this, 'Aatrox_Base_P_Hit_Tar', 'unit', { unit: target }) && typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(target).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.8, 0)), undefined, { color: 0xff3a2a });
   }
   s.passiveReadyAt = performance.now() + this._aatroxLevelLerp(p.cooldownAt1, p.cooldownAt18) * 1000; // 고정 재사용 대기시간(스킬 가속 무관)
   this.clearAttackOverride('aatroxP');
@@ -29941,7 +29975,7 @@ function aatroxOnDamageDealt(source, target, dealt, result) {
   const e = CHAMPION_DATA.aatrox.E;
   source._aatroxHealSelf(dealt * (e.healPercent + e.healPercentPer100BonusHp * source._aatroxBonusHp() / 100) / 100);
   const fx = source._aatroxFx, now = performance.now(); // 120차: 초록 불씨(0.5초에 한 번만)
-  if (fx && !(now < (fx.healFxAt || 0))) { fx.healFxAt = now + 500; aatroxLolPlay(source, 'Aatrox_Base_E_Heal', 'unit', {}); }
+  if (fx && !(now < (fx.healFxAt || 0))) { fx.healFxAt = now + 500; _aatLolPlay(source, 'Aatrox_Base_E_Heal', 'unit', {}); }
 }
 // 받는 회복 배율(getHealReceivedMultiplier)에 곱한다 - R 중 회복 +50~100%
 function aatroxHealAmp(unit) {
@@ -30007,8 +30041,8 @@ CharacterController.prototype._aatroxCastQ = function(mouseWorldPoint, free = fa
   }
   const cast = { stage, dirX: dir.x, dirZ: dir.z, lvl };
   s.qCast = cast;
-  aatroxLolPlay(this, 'Aatrox_Base_Q_Indicator_0' + stage, 'follow', { dir, key: 'qind' }); // 120차: 시전 동안 땅의 붉은 예고(아트록스를 따라간다)
-  if (stage === 3) aatroxLolPlay(this, 'Aatrox_Base_Q_Indicator_03_fill', 'follow', { dir });
+  _aatLolPlay(this, 'Aatrox_Base_Q_Indicator_0' + stage, 'follow', { dir, key: 'qind' }); // 120차: 시전 동안 땅의 붉은 예고(아트록스를 따라간다)
+  if (stage === 3) _aatLolPlay(this, 'Aatrox_Base_Q_Indicator_03_fill', 'follow', { dir });
   this.faceDirectionInstant(dir);
   this._clearActionTimers();
   this.targetPos = null; this.isChasing = false;
@@ -30045,10 +30079,10 @@ CharacterController.prototype._aatroxResolveQ = function(cast) {
   const base = (skillVal(q.damageByLevel, cast.lvl) + skillVal(q.adRatioByLevel, cast.lvl) * ad) * (1 + q.castDamageStep * (cast.stage - 1));
   const minionPct = valueByBreakpoints(q.minionDamagePercent, this.champLevel || 1) / 100;
   let champHit = false, champSweet = false;
-  const lolFx = aatroxLolPlay(this, 'Aatrox_Base_Q_Trail_0' + cast.stage, 'fixed', { position: this.root.position, dir }); // 120차: 휘두르기 호 + 땅 불꽃
-  if (lolFx) aatroxLolPlay(this, 'Aatrox_Base_Q_cas' + cast.stage, 'fixed', { position: this.root.position, dir });
+  const lolFx = _aatLolPlay(this, 'Aatrox_Base_Q_Trail_0' + cast.stage, 'fixed', { position: this.root.position, dir }); // 120차: 휘두르기 호 + 땅 불꽃
+  if (lolFx) _aatLolPlay(this, 'Aatrox_Base_Q_cas' + cast.stage, 'fixed', { position: this.root.position, dir });
   for (const { unit: u, sweet } of this._aatroxQHits(cast.stage, this.root.position, dir)) {
-    if (lolFx) aatroxLolPlay(this, sweet ? 'Aatrox_Base_Q_Sweet_hit_tar' : 'Aatrox_Base_Q_Hit_Tar', 'unit', { unit: u });
+    if (lolFx) _aatLolPlay(this, sweet ? 'Aatrox_Base_Q_Sweet_hit_tar' : 'Aatrox_Base_Q_Hit_Tar', 'unit', { unit: u });
     const raw = base * (sweet ? q.sweetspotMultiplier : 1) * (u.isMinion ? minionPct : 1);
     applyDamage(u, { rawDamage: raw, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, isAoE: true, source: this });
     if (sweet && u.hp > 0) applyStatus(u, { id: 'aatroxQ_knockup', type: 'KNOCKUP', duration: q.knockupSec, value: 1, source: this });
@@ -30078,12 +30112,12 @@ CharacterController.prototype._aatroxCastW = function(mouseWorldPoint, free = fa
     if (this.currentActionKey !== 'aatroxW' || !this._aatroxIsAlive()) return;
     this.currentPhase = 'RECOVERY'; this.phaseCancelable = true;
     const from = this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0));
-    aatroxLolPlay(this, 'Aatrox_Base_W_mis', 'path', { position: this.root.position, dir, speed: lolRangeToWorld(w.missileSpeed), length: lolRangeToWorld(w.range), key: 'wmis', stopAfter: w.range / w.missileSpeed }); // 120차: 붉은 불덩이
+    _aatLolPlay(this, 'Aatrox_Base_W_mis', 'path', { position: this.root.position, dir, speed: lolRangeToWorld(w.missileSpeed), length: lolRangeToWorld(w.range), key: 'wmis', stopAfter: w.range / w.missileSpeed }); // 120차: 붉은 불덩이
     projectiles.spawn({
       from, speed: lolRangeToWorld(w.missileSpeed), color: 0xc0392b, realmId: this.realmId,
       line: { dir, maxDist: lolRangeToWorld(w.range), halfWidth: lolRangeToWorld(w.width) * 0.5, filter: (u) => this._aatroxSpellTarget(u),
         onMiss: () => debugSkillMiss('Aatrox W(지옥사슬)', '맞은 대상 없음') },
-      onHit: (u) => { if (this.championId !== 'aatrox') return; aatroxLolStop(this, 'wmis'); aatroxLolPlay(this, 'Aatrox_Base_W_Hit_Tar', 'unit', { unit: u }); this._aatroxChainHit(u, lvl); },
+      onHit: (u) => { if (this.championId !== 'aatrox') return; _aatLolStop(this, 'wmis'); _aatLolPlay(this, 'Aatrox_Base_W_Hit_Tar', 'unit', { unit: u }); this._aatroxChainHit(u, lvl); },
     });
     if (!this._dashState) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); }
   }, w.castTimeSec * 1000);
@@ -30107,9 +30141,9 @@ CharacterController.prototype._aatroxChainHit = function(u, lvl) {
   this._aatroxFx.wTarget = u;
   { // 120차: 영역(아트록스 쪽이 좁은 붉은 오각형) + 대상 몸의 불꽃 + 가운데→대상 사슬
     const anchor = new THREE.Vector3(p.x, this.root.position.y, p.z), toMe = new THREE.Vector3(this.root.position.x - p.x, 0, this.root.position.z - p.z);
-    if (aatroxLolPlay(this, 'Aatrox_Base_W_Core_Area', 'fixed', { position: anchor, dir: toMe, key: 'warea' })) {
-      aatroxLolPlay(this, 'Aatrox_Base_W_Core', 'unit', { unit: u, key: 'wcore', stopAfter: w.tetherSec });
-      aatroxLolPlay(this, 'Aatrox_Base_W_Beam_Tar', 'fixed', { position: anchor, target: u, key: 'wbeam', stopAfter: w.tetherSec });
+    if (_aatLolPlay(this, 'Aatrox_Base_W_Core_Area', 'fixed', { position: anchor, dir: toMe, key: 'warea' })) {
+      _aatLolPlay(this, 'Aatrox_Base_W_Core', 'unit', { unit: u, key: 'wcore', stopAfter: w.tetherSec });
+      _aatLolPlay(this, 'Aatrox_Base_W_Beam_Tar', 'fixed', { position: anchor, target: u, key: 'wbeam', stopAfter: w.tetherSec });
     }
   }
   if (typeof visionSystem !== 'undefined' && visionSystem && typeof visionSystem.grantVision === 'function') visionSystem.grantVision(p.clone(), 300, w.tetherSec); // 사슬 동안 드러난다
@@ -30125,8 +30159,8 @@ CharacterController.prototype._aatroxTickChain = function() {
   const anchor = new THREE.Vector3(s.w.x, p.y, s.w.z), lvl = s.w.lvl;
   s.w = null; fx.wTarget = null; this._aatroxSetChainMesh(null);
   this._aatroxStopChainFx();
-  if (getHorizontalDistance(p, anchor) > lolRangeToWorld(w.zoneRadius)) { aatroxLolPlay(this, 'Aatrox_Base_W_Beam_Tar_Break', 'unit', { unit: t }); debugSkillMiss('Aatrox W(지옥사슬)', '사슬을 끊고 빠져나감'); return; }
-  aatroxLolPlay(this, 'Aatrox_Base_W_Beam_Tar_Pull', 'fixed', { position: anchor }); // 120차: 끌어오는 순간 영역이 안으로 조여든다
+  if (getHorizontalDistance(p, anchor) > lolRangeToWorld(w.zoneRadius)) { _aatLolPlay(this, 'Aatrox_Base_W_Beam_Tar_Break', 'unit', { unit: t }); debugSkillMiss('Aatrox W(지옥사슬)', '사슬을 끊고 빠져나감'); return; }
+  _aatLolPlay(this, 'Aatrox_Base_W_Beam_Tar_Pull', 'fixed', { position: anchor }); // 120차: 끌어오는 순간 영역이 안으로 조여든다
   this._aatroxWDamage(t, lvl);
   if (!(t.hp > 0) || !t.mesh) return;
   // 가운데로 끌어온다(위키: 원래 자리보다 아트록스 쪽으로 조금 - 50 추정)
@@ -30135,10 +30169,10 @@ CharacterController.prototype._aatroxTickChain = function() {
   t._pullState = { from: t.mesh.position.clone(), to: new THREE.Vector3(anchor.x, t.mesh.position.y, anchor.z), duration: w.pullSec, elapsed: 0 };
   debugSkillHit('Aatrox W(지옥사슬) 끌어오기', t, {});
 };
-CharacterController.prototype._aatroxStopChainFx = function() { aatroxLolStop(this, 'warea'); aatroxLolStop(this, 'wcore'); aatroxLolStop(this, 'wbeam'); };
+CharacterController.prototype._aatroxStopChainFx = function() { _aatLolStop(this, 'warea'); _aatLolStop(this, 'wcore'); _aatLolStop(this, 'wbeam'); };
 CharacterController.prototype._aatroxSetChainMesh = function(targetPos) {
   const fx = this._aatroxFx;
-  if (!targetPos || aatroxLolVfxActive()) { if (fx.chain) fx.chain.visible = false; return; } // 120차: 원작 형식 이펙트가 있으면 예전 고리·막대는 숨긴다
+  if (!targetPos || _aatLolOn()) { if (fx.chain) fx.chain.visible = false; return; } // 120차: 원작 형식 이펙트가 있으면 예전 고리·막대는 숨긴다
   if (typeof scene === 'undefined') return;
   if (!fx.chain) {
     const g = new THREE.Group(); g.name = 'aatroxInfernalChain';
@@ -30188,7 +30222,7 @@ CharacterController.prototype._aatroxCastE = function(mouseWorldPoint, free = fa
   }
   if (!keep) this.faceDirectionInstant(dir);
   const dist = worldDistanceToLol(getHorizontalDistance(from, to));
-  if (aatroxLolPlay(this, 'Aatrox_Base_E_Dash_trail', 'unit', { stopAfter: Math.max(0.1, dist / e.dashSpeed) })) aatroxLolPlay(this, 'Aatrox_Base_E_Dash', 'model', {}); // 120차: 출발 불꽃·불씨 + 원작 잔상
+  if (_aatLolPlay(this, 'Aatrox_Base_E_Dash_trail', 'unit', { stopAfter: Math.max(0.1, dist / e.dashSpeed) })) _aatLolPlay(this, 'Aatrox_Base_E_Dash', 'model', {}); // 120차: 출발 불꽃·불씨 + 원작 잔상
   this._dashState = { from, to, duration: Math.max(0.05, dist / e.dashSpeed), elapsed: 0, faceDir: keep ? null : dir.clone(),
     onArrive: () => {
       if (this.currentActionKey === 'aatroxE' || ((this.currentActionKey === 'aatroxQ' || this.currentActionKey === 'aatroxW') && this.currentPhase === 'RECOVERY')) {
@@ -30208,8 +30242,8 @@ CharacterController.prototype._aatroxCastR = function(mouseWorldPoint, free = fa
     if (this.championId !== 'aatrox' || !this._aatroxIsAlive()) return;
     const s = this._aatrox, now = performance.now();
     s.rLvl = lvl; s.rUntil = now + r.durationSec * 1000;
-    aatroxLolPlay(this, 'Aatrox_Base_R_Cas', 'fixed', { position: this.root.position }); // 120차: 발밑 붉은 연기 원 + 주황 불꽃
-    aatroxLolPlay(this, 'Aatrox_Base_R_SpeedBuff', 'unit', { key: 'rspeed' });
+    _aatLolPlay(this, 'Aatrox_Base_R_Cas', 'fixed', { position: this.root.position }); // 120차: 발밑 붉은 연기 원 + 주황 불꽃
+    _aatLolPlay(this, 'Aatrox_Base_R_SpeedBuff', 'unit', { key: 'rspeed' });
     this._aatroxUnleash();
     this.setSubState('R', r.durationSec);
     const db = this._championAbilityDbEntry();
@@ -30227,7 +30261,7 @@ CharacterController.prototype._aatroxUnleash = function() {
   const start = now, me = this;
   for (const u of getAllEnemyUnits()) {
     if (!u || !u.isMinion || !(u.hp > 0) || !isInCircle(u, this.root.position, lolRangeToWorld(r.fearRadius))) continue;
-    aatroxLolPlay(this, 'Aatrox_Base_R_Fear', 'unit', { unit: u });
+    _aatLolPlay(this, 'Aatrox_Base_R_Fear', 'unit', { unit: u });
     applyStatus(u, { id: 'aatroxR_fear', type: 'FEAR', duration: r.fearSec, value: 1, source: me,
       fearSlowAt: () => Math.min(r.fearMaxSlow, r.fearMaxSlow * (performance.now() - start) / (r.fearSec * 1000)) });
   }
@@ -30240,7 +30274,7 @@ CharacterController.prototype._aatroxEndR = function() {
   const s = this._aatrox; if (!s) return;
   const was = (s.rUntil || 0) > 0;
   s.rUntil = 0; s.rMsAt = 0;
-  if (was) aatroxLolStop(this, 'rspeed');
+  if (was) _aatLolStop(this, 'rspeed');
   this.clearSubState('R');
   this.clearAttackOverride('aatroxR');
   clearStatus(this, 'aatroxR_ms'); clearStatus(this, 'aatroxR_ghost');
@@ -30292,7 +30326,7 @@ CharacterController.prototype._aatroxOnDeath = function() {
   if (s.q) { this.cooldowns.Q = Math.max(0, this._aatroxQCooldownTotal(s.q.cdSec) - (now - s.q.lastCastAt) / 1000); s.q = null; }
   if (s.w) this._aatroxStopChainFx();
   s.qCast = null; s.w = null; this._aatroxFx.wTarget = null; this._aatroxSetChainMesh(null);
-  if (this._aatroxFx.pReadyFx) { this._aatroxFx.pReadyFx = false; aatroxLolStop(this, 'pready'); }
+  if (this._aatroxFx.pReadyFx) { this._aatroxFx.pReadyFx = false; _aatLolStop(this, 'pready'); }
   this._aatroxEndR();
   this.clearAttackOverride('aatroxP');
 };
@@ -30310,16 +30344,15 @@ CharacterController.prototype._aatroxReset = function() {
   if (typeof this.clearAttackOverride === 'function') { this.clearAttackOverride('aatroxP'); this.clearAttackOverride('aatroxR'); }
 };
 
-/* ============================================================
-   120차: 원작 형식 스킬 이펙트(VfxSystemDefinitionData) - 데이터 assets/lolvfx/data/aatrox_skin0.json (tools/aatrox_vfx_authored.py)
-   - 원작 정의 3개(CommunityDragon): E 돌진 잔상 Aatrox_Base_E_Dash, E 지속 몸 빛 Aatrox_Base_E_Active_buff, 패시브 준비 Aatrox_Base_P_Ready
-   - 직접 쓴 정의("authored": 1): 나머지(Q 예고·휘두르기·적중, W 사슬, E 회복, R, 패시브 적중). 원작 이름·원작 텍스처로,
-     모양·크기·시간·색은 공식 스킬 영상(ability_0266_*)을 보고 정했다.
-   아트록스 파일만 고치려고 이 파일 안에 둔다:
-   - 바닥 모양(aatrox_*)은 엔진 모양 표(LOL_VFX_MESH_SHAPES)에 여기서 더한다.
-   - 온라인: 연출 복제가 이미 보내는 vfx.spawn에 'aatroxLol' 이름을 얹어, 참가자 화면에서도 같은 이펙트를 낸다.
-   데이터를 못 읽으면(파일로 열기·네트워크 오류) 예전 단순 이펙트가 그대로 나온다.
-   ============================================================ */
+/* ===== src/champions/aatrox_lol_vfx.js ===== */
+/* aatrox_lol_vfx.js — 120차: 아트록스 스킬 이펙트를 원작 형식(VfxSystemDefinitionData)으로 재생한다(쉔·초가스와 같은 방식)
+ * 데이터: assets/lolvfx/data/aatrox_skin0.json (tools/aatrox_vfx_authored.py)
+ *   - 원작 정의 3개(CommunityDragon): E 돌진 몸 빛 Aatrox_Base_E_Dash, E 지속 몸 빛 Aatrox_Base_E_Active_buff, 패시브 준비 Aatrox_Base_P_Ready
+ *   - 직접 쓴 정의("authored": 1): 나머지(Q 예고·휘두르기·땅 불꽃, W 사슬·영역, E 불꽃·자국·회복, R, 패시브 적중). 원작 이름·원작 텍스처로,
+ *     모양·크기·시간·색은 공식 스킬 영상(ability_0266_*)을 보고 정했다. 바닥·휘두르기 모양(aatrox_*)은 lol_vfx_meshes.js.
+ * 온라인: aatroxLolFxNet.play/stop을 연출 함수 복제(net_session.js NET_FX_METHODS)로 보내 참가자 화면에서도 같은 이펙트를 낸다.
+ * 원작 데이터를 못 읽으면(파일로 열기·네트워크 오류) 예전 단순 이펙트가 그대로 나온다.
+ */
 const AATROX_LOL_VFX_URL = 'assets/lolvfx/data/aatrox_skin0.json';
 const aatroxLolVfx = { state: 'idle', promise: null };
 function aatroxLolVfxActive() { return aatroxLolVfx.state === 'ready' && typeof lolVfx !== 'undefined' && !!lolVfx; }
@@ -30335,28 +30368,6 @@ function aatroxLolVfxLoad() {
     return true;
   }).catch((err) => { aatroxLolVfx.state = 'failed'; console.warn('[Aatrox VFX] 이펙트 정의를 못 읽어 예전 이펙트를 쓴다:', err && err.message); return false; });
   return aatroxLolVfx.promise;
-}
-// 바닥·휘두르기 모양(직접 쓴 정의용 - 원작 메시 이름이 아님). 로컬 +Z = 아트록스가 보는 방향.
-if (typeof LOL_VFX_MESH_SHAPES !== 'undefined' && typeof _lolMeshGrid === 'function') {
-  // 판(z0 → z1, 폭 ±hx). farBottom: 텍스처 아래쪽이 먼 끝(Q 예고 텍스처는 강타 막대가 그림 아래에 있다)
-  const plane = (hx, z0, z1, farBottom) => () => _lolMeshGrid(1, 1, (a, b) => ({ p: [-hx + 2 * hx * a, 0, z0 + (z1 - z0) * b], uv: [a, farBottom ? b : 1 - b] }));
-  Object.assign(LOL_VFX_MESH_SHAPES, {
-    aatrox_q_ind1: plane(110, -20, 660, true), // 1타 625×180(위키) - 텍스처 여백 포함
-    aatrox_q_ind2: plane(270, -110, 500, true), // 2타 뒤 100 ~ 앞 475, 폭 300 → 500
-    aatrox_q_ind3: plane(330, 200 - 330, 200 + 330, true), // 3타 앞 200 중심 반지름 300
-    aatrox_ground_sq: plane(100, -100, 100, false), // 바닥 자국(크기는 birthScale로)
-    aatrox_w_zone: plane(330, -330, 330, false), // W 사슬 영역(반지름 300 추정) - 그림 위쪽(좁은 쪽)이 +Z(아트록스 쪽)
-    // Q 휘두르기 호: 어깨 높이(150) 축으로 등 뒤 위(160°)에서 앞 땅(400)까지 내려치는 띠. 오른쪽 위에서 비스듬히 내려오고(옆 150 → 0)
-    //   띠 폭은 옆으로 ±45 - 세로 평면 하나면 이 게임 카메라(45° 돌아감)에서 대각선으로 휘두를 때 옆면만 보여 안 보였다
-    aatrox_q_arc: () => {
-      // 타원 호: 앞으로 400(birthScale z로 사거리에 맞춘다), 위로는 220까지만(공식 영상: 아트록스 키의 1.5배쯤)
-      const t0 = 160 * Math.PI / 180, t1 = -Math.asin(150 / 220);
-      return _lolMeshGrid(3, 28, (a, b) => {
-        const t = t0 + (t1 - t0) * a, side = 220 * (1 - a);
-        return { p: [side + (b - 0.5) * 150, 150 + 220 * Math.sin(t), 400 * Math.cos(t) / Math.cos(t1)], uv: [a, b], a: Math.pow(a, 1.2) };
-      });
-    },
-  });
 }
 const _aatroxLolUp = new THREE.Vector3(0, 0, 1);
 function _aatroxLolDirQuat(dir, fallback) {
@@ -30401,29 +30412,14 @@ const aatroxLolFxNet = {
   },
   stop(c, key, hard = false) { const m = c && c._aatroxLolKeyed; if (!m || !m[key]) return; m[key].stop(!!hard); m[key] = null; },
 };
-// 온라인: 연출 복제는 vfx.spawn을 이미 보낸다 - 'aatroxLol' 이름이면 위 함수로 돌린다(공용 파일을 고치지 않으려고)
-function _aatroxLolInstallNetHook() {
-  if (typeof vfx === 'undefined' || !vfx || vfx.__aatroxLolHook) return !!(typeof vfx !== 'undefined' && vfx && vfx.__aatroxLolHook);
-  const orig = vfx.spawn;
-  vfx.spawn = function (name, ...rest) {
-    if (name === 'aatroxLol') { const [c, fxName, at, opts, stop] = rest; return stop ? aatroxLolFxNet.stop(c, fxName, at) : aatroxLolFxNet.play(c, fxName, at, opts || {}); }
-    return orig.call(this, name, ...rest);
-  };
-  vfx.__aatroxLolHook = true;
-  return true;
-}
-if (typeof setTimeout === 'function') setTimeout(_aatroxLolInstallNetHook, 0); // vfx는 이 파일 뒤(global_system_instances.js)에서 만들어진다
 // 원작 형식 이펙트를 냈으면 true(예전 이펙트는 건너뛴다)
 function aatroxLolPlay(c, name, at, opts) {
   aatroxLolVfxLoad();
   if (!aatroxLolVfxActive()) return false;
-  if (_aatroxLolInstallNetHook()) vfx.spawn('aatroxLol', c, name, at, opts || {}); else aatroxLolFxNet.play(c, name, at, opts || {});
+  aatroxLolFxNet.play(c, name, at, opts || {}); // 인자를 비워 두면 연출 복제가 보내지 않는다
   return true;
 }
-function aatroxLolStop(c, key, hard) {
-  if (!aatroxLolVfxActive()) return;
-  if (_aatroxLolInstallNetHook()) vfx.spawn('aatroxLol', c, key, !!hard, null, true); else aatroxLolFxNet.stop(c, key, hard);
-}
+function aatroxLolStop(c, key, hard) { if (aatroxLolVfxActive()) aatroxLolFxNet.stop(c, key, !!hard); }
 if (typeof window !== 'undefined') { window.aatroxLolVfxActive = aatroxLolVfxActive; window.aatroxLolVfxLoad = aatroxLolVfxLoad; window.aatroxLolFx = aatroxLolFx; } // 점검 도구용
 
 /* ===== src/core/controller_post_class_helpers.js ===== */
@@ -44704,8 +44700,8 @@ function _netDeser(v) {
 // 복제하는 연출 함수(객체 이름, 메서드 이름). 반환값(나중에 지울 손잡이)은 참가자 쪽에서는 쓰지 않는다 - 수명대로 사라진다.
 const NET_FX_METHODS = [['vfx', 'spawn'], ['vfx', 'groundShockwave'], ['vfx', 'groundShapeFlash'], ['skillTelegraphs', 'spawn'], ['skillTelegraphs', 'clearOwner'],
   ['nilahVfx2', 'playQ'], ['nilahVfx2', 'playW'], ['nilahVfx2', 'playE'], ['nilahVfx2', 'playR'], ['nilahVfx2', 'playWLoL'], ['nilahVfx2', 'playELoL'], ['nilahVfx2', 'playRLoL'],
-  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play']]; // 111차: 쉔, 113차: 초가스 원작 형식 이펙트
-function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null }; }
+  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play'], ['aatroxLolFxNet', 'play'], ['aatroxLolFxNet', 'stop']]; // 111차: 쉔, 113차: 초가스, 120차: 아트록스 원작 형식 이펙트
+function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null, aatroxLolFxNet: typeof aatroxLolFxNet !== 'undefined' ? aatroxLolFxNet : null }; }
 function _netFxInstall(st) {
   if (st.fxRestore) return;
   const objs = _netFxTargets();

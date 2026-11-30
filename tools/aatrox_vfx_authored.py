@@ -5,7 +5,7 @@
 패시브 준비(Aatrox_Base_P_Ready). 나머지(Q 예고·휘두르기·적중, W 사슬, E 회복, R, 패시브 적중)는 원작에서 여러 스킨이 같이 쓰는 파일에
 있어 공개되지 않았다. 원작 이름(ResourceResolver에 남은 이름)과 원작 텍스처(skins/base/particles/*.png)로 직접 썼다.
 모양·크기·시간·색은 공식 스킬 영상(ability_0266_P1/Q1/W1/E1/R1)을 보고 정했다. 직접 쓴 정의에는 "authored": 1을 붙인다.
-메시 모양(aatrox_*)은 src/champions/aatrox.js가 엔진 모양 표에 더한다(원작 메시 이름이 아님).
+메시 모양(aatrox_*)은 src/vfx/lol_vfx_meshes.js에 있다(원작 메시 이름이 아님). 재생 코드는 src/champions/aatrox_lol_vfx.js.
 
 사용법: python3 tools/aatrox_vfx_authored.py <skin0.bin.json> <animations skin0.bin.json> assets/lolvfx/data/aatrox_skin0.json
 """
@@ -118,10 +118,10 @@ SYSTEMS = [
         em('flare', 'Aatrox_Base_W_Tar_Flare', life=0.3, EmitterPosition=[0, 90, 0], birthScale0=[160, 160, 0], birthColor=[1.0, 0.4, 0.2, 1.0], Color=fade(1, 0.05, 0.4)),
         em('splash', 'Aatrox_Base_W_Splash_Tar', life=0.35, EmitterPosition=[0, 90, 0], birthScale0=[120, 120, 0], birthColor=[1.0, 0.15, 0.1, 1.0], Color=fade(1, 0.05, 0.5)),
     ]),
-    # 사슬 영역(공식 영상): 대상 둘레의 붉은 오각형 테두리(아트록스 쪽이 좁다) + 옅은 붉은 바닥, 1.5초
+    # 사슬 영역(공식 영상): 붉은 오각형 테두리(아트록스 쪽이 좁고 대상은 좁은 쪽 가까이) + 처음엔 진한 붉은 바닥, 1.5초. 크기는 영상에서 잰 값(lol_vfx_meshes.js)
     system('Aatrox_Base_W_Core_Area', [
-        em('fill', 'Aatrox_Base_Q_Indicator_Mask', prim='mesh:aatrox_w_zone', isLocalOrientation=1, life=1.5, blend=1, EmitterPosition=[0, 4, 0],
-           birthColor=[0.95, 0.05, 0.04, 0.6], Color=A([0.0, 0.06, 0.3, 0.85, 1.0], [[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 0.35], [1, 1, 1, 0.3], [1, 1, 1, 0]]), pass_=-6),  # 공식 영상: 처음엔 진한 붉은 바닥, 곧 옅어진다
+        em('fill', 'Aatrox_Base_Q_Indicator_Mask', prim='mesh:aatrox_w_zone', isLocalOrientation=1, life=1.5, EmitterPosition=[0, 4, 0],
+           birthColor=[0.55, 0.03, 0.02, 1.0], Color=A([0.0, 0.06, 0.3, 0.85, 1.0], [[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 0.35], [1, 1, 1, 0.3], [1, 1, 1, 0]]), pass_=-6),  # 공식 영상: 처음엔 진한 붉은 바닥, 곧 옅어진다(더하기 - 알파로 덮으면 판 네모가 어둡게 보였다)
         em('edge', 'Aatrox_Base_W_Indicator', prim='mesh:aatrox_w_zone', isLocalOrientation=1, life=1.5, blend=1, EmitterPosition=[0, 6, 0],
            birthColor=[0.9, 0.05, 0.05, 0.95], Color=A([0.0, 0.08, 0.85, 1.0], [[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 0]]), pass_=-5),
         em('burn', 'Aatrox_Base_Q_Magma_Hit', prim='ground', life=1.5, birthScale0=[130, 0, 130], birthColor=[1.0, 0.4, 0.15, 0.9], birthRotationalVelocity0=[0, 60, 0],
@@ -138,9 +138,9 @@ SYSTEMS = [
            birthUvScrollRate=[0.0, -1.5]),
     ]),
     system('Aatrox_Base_W_Beam_Tar_Pull', [
-        em('flash', 'Aatrox_Base_W_Zone_Activate', prim='ground', life=0.4, birthScale0=[300, 0, 300], birthColor=[1.0, 0.3, 0.1, 1.0],
+        em('flash', 'Aatrox_Base_W_Zone_Activate', prim='ground', life=0.4, birthScale0=[450, 0, 450], birthColor=[1.0, 0.3, 0.1, 1.0],
            scale0=A([0.0, 1.0], [[1.0, 1, 1.0], [0.4, 1, 0.4]]), Color=fade(1, 0.05, 0.5)),
-        em('circle', 'Aatrox_Base_W_Circle_Break', prim='ground', life=0.4, birthScale0=[300, 0, 300], birthColor=[1.0, 0.2, 0.1, 1.0], Color=fade(1, 0.05, 0.5)),
+        em('circle', 'Aatrox_Base_W_Circle_Break', prim='ground', life=0.4, birthScale0=[450, 0, 450], birthColor=[1.0, 0.2, 0.1, 1.0], Color=fade(1, 0.05, 0.5)),
     ]),
     system('Aatrox_Base_W_Beam_Tar_Break', [
         em('swirl', 'Aatrox_Base_W_Chain_Break_Swirl', life=0.35, EmitterPosition=[0, 80, 0], birthScale0=[110, 110, 0], birthColor=[1.0, 0.2, 0.1, 1.0], Color=fade(1, 0.05, 0.5)),
@@ -152,6 +152,8 @@ SYSTEMS = [
            scale0=A([0.0, 1.0], [[0.6, 0.6, 1], [1.2, 1.2, 1]]), Color=fade(1, 0.05, 0.4), pass_=6),
         em('ring', 'Aatrox_Basic_Impact_Ring', life=0.3, bindWeight=0, EmitterPosition=[0, 100, 0], birthScale0=[110, 110, 0], birthColor=[1.0, 0.35, 0.12, 1.0],
            scale0=A([0.0, 1.0], [[0.6, 0.6, 1], [1.3, 1.3, 1]]), Color=fade(1, 0.05, 0.5)),  # 공식 영상: 출발 자리의 둥근 주황-빨강 고리
+        em('smear', 'Aatrox_Base_E_Temp_Trail', prim='mesh:aatrox_e_smear', isLocalOrientation=1, life=0.35, birthColor=[0.9, 0.1, 0.05, 0.85], blend=1,
+           Color=fade(1, 0.05, 0.45), pass_=2),  # 121차: 아트록스 뒤로 남는 붉은 번짐(공식 영상)
         em('embers', 'Aatrox_Base_Wisp', single=False, rate=120.0, lifetime=0.35, life=R(0.4, 0.6, 1.0), bindWeight=0, EmitterPosition=[0, 70, 0], SpawnShape=box(30, 40, 30),
            birthScale0=R([55, 55, 0], 0.6, 1.0), birthColor=[0.9, 0.12, 0.05, 1.0], Color=fade(1, 0.05, 0.5)),
     ]),
@@ -175,6 +177,8 @@ SYSTEMS = [
            Color=fade(1, 0.05, 0.4), pass_=6),
         em('ground', 'Aatrox_Base_W_Ground_Burn', prim='ground', life=1.6, birthScale0=[420, 0, 420], blend=1, birthColor=[0.25, 0.05, 0.02, 0.9],
            scale0=A([0.0, 0.2, 1.0], [[0.4, 1, 0.4], [1.0, 1, 1.0], [1.1, 1, 1.1]]), Color=fade(1, 0.05, 0.5), pass_=-4),
+        em('rays', 'Aatrox_Base_E_Temp_Trail', prim='mesh:aatrox_r_rays', isLocalOrientation=1, life=0.45, blend=1, EmitterPosition=[0, 6, 0],
+           birthColor=[0.05, 0.01, 0.01, 0.9], scale0=A([0.0, 0.25, 1.0], [[0.3, 1, 0.3], [1.0, 1, 1.0], [1.05, 1, 1.05]]), Color=fade(1, 0.03, 0.5), pass_=-3),  # 121차: 사방으로 뻗는 검은 줄(공식 영상)
         em('ring', 'Aatrox_Base_R_Revive_Circle', prim='ground', life=0.5, birthScale0=[400, 0, 400], birthColor=[0.6, 0.12, 0.04, 0.6],
            scale0=A([0.0, 1.0], [[0.3, 1, 0.3], [1.1, 1, 1.1]]), Color=fade(1, 0.05, 0.4), pass_=-3),
         em('embers', 'Aatrox_Base_Z_Flecks_01', single=False, rate=250.0, lifetime=0.15, life=R(0.8, 0.6, 1.0), bindWeight=0, EmitterPosition=[0, 30, 0],

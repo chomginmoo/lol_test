@@ -963,7 +963,7 @@ const CHAMPION_DATA = {
       range: 825, missileSpeed: 1800, width: 160, castTimeSec: 0.25,
       damageByLevel: [30, 40, 50, 60, 70], adRatio: 0.4, minionMultiplier: 2,
       slowPercentByLevel: [25, 27.5, 30, 32.5, 35], slowDurationSec: 1.5,
-      tetherSec: 1.5, zoneRadius: 300, pullSec: 0.3, // 영역 반경·끌려가는 시간은 위키에 없다 - 추정
+      tetherSec: 1.5, zoneRadius: 450, pullSec: 0.3, // 영역 반경·끌려가는 시간은 위키·게임 데이터에 없다 - 반경은 121차에 공식 영상에서 잰 근사(묶인 자리에서 아트록스 쪽 330 ~ 반대쪽 630, 좌우 480), 시간은 추정
       damageType: 'PHYSICAL',
     },
     E: {

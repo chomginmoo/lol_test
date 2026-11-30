@@ -104,6 +104,10 @@ function lolMeshFromData(name, k = [1, 1, 1], rotY = 0, rotX = 0) { // rotX: X�
   return { pos, uv, idx: d.slice(1 + n * 5), original: true };
 }
 
+
+// 120차: 아트록스 바닥 판(z0 → z1, 폭 ±hx). farBottom: 텍스처 아래쪽이 먼 끝
+function _aatroxPlane(hx, z0, z1, farBottom) { return _lolMeshGrid(1, 1, (a, b) => ({ p: [-hx + 2 * hx * a, 0, z0 + (z1 - z0) * b], uv: [a, farBottom ? b : 1 - b] })); }
+
 // 원작 메시 이름(파일 이름, 소문자) → 근사 모양
 const LOL_VFX_MESH_SHAPES = {
   nilah_skin01_flatplane: () => lolMeshPlane(100, 100),
@@ -171,6 +175,31 @@ const LOL_VFX_MESH_SHAPES = {
   // 114차: 공식 영상의 가시는 우리 것보다 굵다(뼈 애니메이션이 가시를 벌려 세우는 것으로 보인다) - 폭 2배·길이 1.3배로 근사
   chogath_base_e_mis_spikesingle_mesh: () => lolMeshFromData('chogath_base_e_mis_spikesingle_mesh', [3.2, 1.3, 3.2], 0, 55), // E 가시 하나
   chogath_base_e_mis_spiketripple_mesh: () => lolMeshFromData('chogath_base_e_mis_spiketripple_mesh', [1.5, 1.3, 2], 0, 55), // E 가시 세 개
+  // 120차: 아트록스(직접 쓴 정의용 - 원작 메시 이름이 아님). 로컬 +Z = 아트록스가 보는 방향.
+  aatrox_q_ind1: () => _aatroxPlane(110, -20, 660, true), // Q 1타 625×180(위키) - 텍스처 여백 포함. 텍스처 아래쪽(강타 막대)이 먼 끝
+  aatrox_q_ind2: () => _aatroxPlane(270, -110, 500, true), // 2타 뒤 100 ~ 앞 475, 폭 300 → 500
+  aatrox_q_ind3: () => _aatroxPlane(330, 200 - 330, 200 + 330, true), // 3타 앞 200 중심 반지름 300
+  aatrox_ground_sq: () => _aatroxPlane(100, -100, 100, false), // 바닥 자국(크기는 birthScale로)
+  // W 사슬 영역: 공식 영상에서 잰 크기(Q3 원 반지름 300으로 환산) - 묶인 자리에서 아트록스 쪽 좁은 끝 330, 반대쪽 넓은 끝 630, 좌우 ±480.
+  //   그림 위쪽(좁은 쪽)이 +Z(아트록스 쪽). 판정은 champion_data.js W.zoneRadius(450, 같은 영상에서 잰 근사).
+  aatrox_w_zone: () => _aatroxPlane(480, -630, 330, false),
+  // Q 휘두르기 호: 어깨 높이(150)에서 등 뒤 위(160°) → 앞 땅(400, birthScale z로 사거리에 맞춘다)까지 내려치는 타원 띠(위로는 220까지).
+  //   오른쪽 위에서 비스듬히 내려온다(옆 220 → 0). 옆 방향 띠와 반지름 방향 띠 두 장 - 한 장이면 휘두르는 방향이 카메라와 같을 때 옆면만 보였다
+  aatrox_q_arc: () => {
+    const t0 = 160 * Math.PI / 180, t1 = -Math.asin(150 / 220);
+    const at = (a, side, rad) => { const t = t0 + (t1 - t0) * a, k = 1 + rad; return [220 * (1 - a) + side, 150 + 220 * k * Math.sin(t), 400 * k * Math.cos(t) / Math.cos(t1)]; };
+    return { parts: [
+      _lolMeshGrid(3, 28, (a, b) => ({ p: at(a, (b - 0.5) * 150, 0), uv: [a, b], a: Math.pow(a, 1.2) })),
+      _lolMeshGrid(3, 28, (a, b) => ({ p: at(a, 0, (b - 0.5) * 0.35), uv: [a, b], a: Math.pow(a, 1.2) })),
+    ] };
+  },
+  // R 해방: 발밑에서 사방으로 뻗는 검은 줄(공식 영상) - 길이·각도가 조금씩 다른 가는 띠 16개(안 60 → 밖 400·끝으로 가늘어짐)
+  aatrox_r_rays: () => ({ parts: Array.from({ length: 16 }, (_, i) => {
+    const ang = (i / 16 + 0.37 * Math.sin(i * 7.1) / 16) * Math.PI * 2, len = 400 * (0.75 + 0.25 * Math.abs(Math.sin(i * 3.3))), c = Math.cos(ang), sn = Math.sin(ang);
+    return _lolMeshGrid(1, 1, (a, b) => { const r = 60 + (len - 60) * b, w = (22 * (1 - b) + 3) * (a * 2 - 1); return { p: [sn * r + c * w, 0, c * r - sn * w], uv: [a, b], a: 1 - b * 0.7 }; });
+  }) }),
+  // E 돌진 자국: 아트록스 뒤로 길게 남는 붉은 번짐(공식 영상) - 몸 겹그림(원작 E_Dash)은 몸을 따라가 뒤에 남지 않는다
+  aatrox_e_smear: () => _lolMeshGrid(2, 1, (a, b) => ({ p: [(a - 0.5) * 110, 80, -320 * (1 - b) + 30], uv: [b, a], a: b })),
   // 113차: 초가스 W 부채꼴 판(직접 쓴 정의용 - 원작 메시 이름이 아님): 초가스 발밑(z 0)에서 앞으로 700, 폭 ±400(사거리 650·60°를 덮는다)
   chogath_w_cone: () => lolMeshPlane(400, 700, 0),
   // W 부채꼴 안을 채우는 판: 60°·반지름 650(위키), 가장자리로 갈수록 흐려진다(꼭짓점 알파). u = 각도 방향, v = 초가스 → 끝
