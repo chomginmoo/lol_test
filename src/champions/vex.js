@@ -395,7 +395,8 @@ CharacterController.prototype._vexConsumeGloom = function(unit) {
   this._vex.gloom.delete(unit);
   if (until <= performance.now() || !unit || unit.hp <= 0) return false;
   const p = this._vexPassive();
-  let raw = growStat(p.gloomDamageBase, p.gloomDamageGrowth, this.champLevel || 1) + p.gloomApRatio * (this.stats.abilityPower || 0);
+  const lvT = Math.min(1, Math.max(0, ((this.champLevel || 1) - 1) / 17)); // 112차: 위키 공식대로 1→18 선형 40~150
+  let raw = p.gloomDamageAtLevel1 + (p.gloomDamageAtLevel18 - p.gloomDamageAtLevel1) * lvT + p.gloomApRatio * (this.stats.abilityPower || 0);
   if (!unit.isChampion) raw *= valueByBreakpoints(p.gloomNonChampionPercentByLevel, this.champLevel || 1) / 100;
   applyDamage(unit, { rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
   this._vexRefundDoom(unit.isChampion ? p.gloomRefundChampionPercent : p.gloomRefundNonChampionPercent);
@@ -407,7 +408,11 @@ CharacterController.prototype._vexApplyFear = function(unit) {
   if (!unit || unit.hp <= 0) return;
   const p = this._vexPassive();
   const full = lolRangeToWorld(p.fearSlowFullDistance || 800);
-  const fearSlowAt = (dist) => p.fearSlowMin + (p.fearSlowMax - p.fearSlowMin) * Math.min(1, Math.max(0, dist / full));
+  // 112차: 위키 - 250 이내 60%, 그 뒤 55마다 +3.9%(800에서 99%). dist는 월드 거리.
+  const start = lolRangeToWorld(p.fearSlowStartDistance || 0), step = lolRangeToWorld(p.fearSlowStepDistance || 55);
+  const fearSlowAt = (dist) => (p.fearSlowStepPercent
+    ? Math.min(p.fearSlowMax, p.fearSlowMin + p.fearSlowStepPercent * Math.max(0, Math.floor((dist - start) / step)))
+    : p.fearSlowMin + (p.fearSlowMax - p.fearSlowMin) * Math.min(1, Math.max(0, dist / full)));
   applyStatus(unit, { id: 'vexDoomFear', type: 'FEAR', duration: valueByBreakpoints(p.fearDurationByLevel, this.champLevel || 1), value: 1, source: this, fearSlowAt });
   debugSkillHit('Vex 패시브(파멸 공포)', unit);
 };

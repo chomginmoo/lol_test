@@ -57,7 +57,7 @@ CharacterController.prototype._varusDetonateBlight = function(target, { viaQ = f
   const targetMaxHp = (target.maxHp != null ? target.maxHp : (target.stats && target.stats.maxHp)) || 0;
   // 중첩당 대상 최대 체력 3~5%(+주문력 100당 1.3%). Q로 터뜨리면 충전량에 따라 최대 50% 증가(PC 위키).
   // 버그 수정: 예전엔 Q로 터뜨릴 때마다 잃은 체력 비례 피해를 더했다 - 그건 W를 "사용"한 뒤의 다음 Q 효과다.
-  const perStackPercent = skillVal(w.detonatePercentMaxHpByLevel, wLvl) + 1.3 * ((this.stats.abilityPower || 0) / 100);
+  const perStackPercent = skillVal(w.detonatePercentMaxHpByLevel, wLvl) + (w.detonatePercentPer100Ap != null ? w.detonatePercentPer100Ap : 1.3) * ((this.stats.abilityPower || 0) / 100); // 112차: V26.21 1.4%
   let raw = (perStackPercent / 100) * stacks * targetMaxHp;
   if (viaQ) raw *= 1 + ((w.qConsumeMaxChargeMultiplier || 1.5) - 1) * chargeFraction;
   applyDamage(target, { rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
@@ -122,10 +122,12 @@ CharacterController.prototype._varusLvTick = function(dt) {
   if (!lv.until || now >= lv.until) {
     if (lv.until) { lv.until = 0; lv.takedown = false; lv.asPercent = 0; lv.adRatio = 0; }
     if (this.bonusAD) this.bonusAD = 0;
+    if (this.bonusAP) this.bonusAP = 0;
     return;
   }
   const bonusAsPercent = ((this.stats.levelBonusAttackSpeed || 0) + (this.stats.bonusAttackSpeedPercent || 0)) * 100;
   this.bonusAD = Math.max(0, bonusAsPercent) * (lv.adRatio || 0);
+  this.bonusAP = this.bonusAD; // 112차: 위키 - 같은 양의 주문력도 얻는다(예전엔 공격력만)
 };
 
 // Q(꿰뚫는 화살): 홀드-충전 스킬샷. 이미 충전 중일 때 다시 호출되면(재입력

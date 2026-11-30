@@ -194,7 +194,7 @@ const CHAMPION_DATA = {
     displayName: '레넥톤',
     stats: {
       hp: 660, hpGrowth: 111, hpRegen: 8, hpRegenGrowth: 0.75,
-      ad: 69, adGrowth: 3.1, attackSpeed: 0.665, attackSpeedGrowthPercent: 2.75,
+      ad: 69, adGrowth: 4.15, attackSpeed: 0.665, attackSpeedGrowthPercent: 2.75, // 112차: 공격력 성장 3.1 → 4.15(위키 Module:ChampionData·패치 기록 3.1 → 3.75 → 4.15)
       armor: 35, armorGrowth: 5.2, mr: 28, mrGrowth: 2.05,
       range: 125, moveSpeed: 345, mana: 0, manaGrowth: 0, manaRegen: 0, manaRegenGrowth: 0,
       // PC 위키 기본 스탯: 평타 선딜 17.73%
@@ -359,14 +359,14 @@ const CHAMPION_DATA = {
     passive: {
       name: '투기장의 투지',
       desc: '왼손-오른손 번갈아 기본 공격(오른손이 추가 물리피해 + 8배 공격속도로 즉시 이어짐). 왼손 이후 2초 안에 오른손이 안 나가면 다시 왼손부터.',
-      // PC 위키 Template:Data Sett/Pit Grit(V25.17): 오른손 추가 피해 5~100(레벨 비례) + 추가 AD 55%.
-      // 레벨 사이 곡선은 공개돼 있지 않아 1→18 선형 보간(rightPunchCurveGuessed). 예전 5+5×(레벨-1)=5~90은 옛 값.
-      rightPunchDamageAtLevel1: 5, rightPunchDamageAtLevel18: 100, rightPunchCurveGuessed: true, rightPunchBonusAdRatio: 0.55,
+      // [교차 검증] PC 위키 Template:Data Sett/Pit Grit: 오른손 추가 피해 "5 + (90-5)/17×(레벨-1)"(1→18 선형, 18레벨 90) + 추가 AD 55%.
+      // 112차: 예전 100은 같은 공식을 20레벨까지 늘린 표의 끝값(20레벨)이었다 → 18레벨 90. 곡선도 위키 공식대로 선형(추정 아님).
+      rightPunchDamageAtLevel1: 5, rightPunchDamageAtLevel18: 90, rightPunchBonusAdRatio: 0.55,
       rightHandAttackSpeedMultiplier: 8, leftHandTimeoutSec: 2,
-      // 잃은 체력 5%당 초당 추가 체력 재생(PC 위키: 0.5초마다 0.075/0.25/0.5/1/1.025/1.05 → 초당 2배).
-      // 6단계가 어느 레벨에 적용되는지는 위키에 없다 - 앞 4단계는 기존 1/6/11/16, 뒤 2단계는 17/18로
-      // 추정(regenBreakpointsGuessed).
-      regenByLevelBreakpoints: { breakpoints: [1, 6, 11, 16, 17, 18], values: [0.15, 0.5, 1, 2, 2.05, 2.1] }, regenBreakpointsGuessed: true,
+      // [교차 검증] 잃은 체력 5%당 초당 추가 체력 재생 - 위키 0.5초마다 0.075/0.25/0.5/1(1/6/11/16레벨) → 초당 2배.
+      // 112차: 위키 표의 5·6번째 값(1.025·1.05)은 19·20레벨 칸이다(18레벨까지만 오르는 협곡에선 쓰이지 않음). 예전엔 17·18레벨로 추정했다.
+      // V25.17 패치 기록(초당 0.15/0.5/1/2, 1/6/11/16레벨)과도 같다.
+      regenByLevelBreakpoints: { breakpoints: [1, 6, 11, 16], values: [0.15, 0.5, 1, 2] },
     },
     Q: {
       name: '주먹다짐', cooldown: [9, 8, 7, 6, 5], mana: 0,
@@ -424,7 +424,7 @@ const CHAMPION_DATA = {
     displayName: '닐라',
     stats: {
       hp: 570, hpGrowth: 101, hpRegen: 6, hpRegenGrowth: 0.9,
-      ad: 58, adGrowth: 2, attackSpeed: 0.697, attackSpeedGrowthPercent: 1.25,
+      ad: 58, adGrowth: 2, attackSpeed: 0.697, attackSpeedRatio: 0.67, attackSpeedGrowthPercent: 1.25, // 112차: 공속 계수 0.67(위키 Module:ChampionData as_ratio - 예전엔 기본 공속 0.697을 계수로 썼다)
       armor: 27, armorGrowth: 4.2, mr: 32, mrGrowth: 2.05,
       range: 225, moveSpeed: 340, mana: 350, manaGrowth: 35, manaRegen: 8.2, manaRegenGrowth: 0.7,
       // PC 위키 기본 스탯: 평타 선딜 22%
@@ -534,13 +534,12 @@ const CHAMPION_DATA = {
       name: '암흑 탄생',
       desc: '기본 공격에 주문력 40% 추가 마법 피해. 기본 스킬/공격 3회 적중 시 4초간 오라 피해+이동속도(적중마다 갱신).',
       apRatio: 0.4, hitsForAura: 3, auraDuration: 4,
-      // PC 위키: 초당 5(+주문력 30%)(+대상 최대 체력 1~5%, 레벨 비례). 레벨 사이 곡선은 공개돼 있지 않아
-      // 1→18 선형 보간(auraHpCurveGuessed). 예전엔 1% 고정이었다.
-      auraDamagePerSec: 5, auraApRatio: 0.3, auraTargetMaxHpPercentAtLevel1: 1, auraTargetMaxHpPercentAtLevel18: 5, auraHpCurveGuessed: true,
+      // [교차 검증] PC 위키 Template:Data Mordekaiser/Darkness Rise: 초당 5(+주문력 30%)(+대상 최대 체력 "1 to 5", 레벨 선형 - 위키 pplevel 공식).
+      auraDamagePerSec: 5, auraApRatio: 0.3, auraTargetMaxHpPercentAtLevel1: 1, auraTargetMaxHpPercentAtLevel18: 5,
       auraTickSec: 0.25, // 피해는 짧은 틱으로 나눠 들어감(원작 0.125초 단위 - 여기선 0.25초)
       // 이동 속도 3/6/9%(레벨 비례): V10.1에 3% 고정으로 내려갔다가 V12.8에 3/6/9%로 복구(PC 위키).
-      // 레벨 구간(1/6/11)은 위키에 없어 추정(auraMsBreakpointsGuessed).
-      auraMoveSpeedByLevel: { breakpoints: [1, 6, 11], values: [3, 6, 9] }, auraMsBreakpointsGuessed: true, auraRange: 375,
+      // [교차 검증] 112차: 위키 Template:Data의 레벨 구간 표기 "3 to 18 | 1;6;11;19;24;30" - 협곡(18레벨까지)에선 1/6/11레벨 3/6/9%(추정 표시 해제).
+      auraMoveSpeedByLevel: { breakpoints: [1, 6, 11], values: [3, 6, 9] }, auraRange: 375,
       stackDuration: 4, // 중첩은 챔피언/대형 몬스터 적중마다 1, 4초 지속(적중 시 갱신), 최대 3
     },
     Q: {
@@ -590,9 +589,10 @@ const CHAMPION_DATA = {
     // 못한 값은 옆에 "미확인"으로 표시했다 - 원문을 받으면 그 값만 바꾸면 된다.
     passive: {
       name: '강력한 일격', desc: '첫 공격이 추가 물리 피해 + 속박(동일 대상 6초 1회).',
-      // 91차: PC 위키 현행 스킬 설명(게임 데이터에서 생성) 14~128(레벨 비례). 116은 V13.3 패치 기록 값.
-      bonusDamageAtLevel1: 14, bonusDamageAtLevel18: 128,
-      rootByLevel: { breakpoints: [1, 6, 11, 16], values: [0.75, 1.0, 1.25, 1.5] }, // PC 위키: 0.75~1.5초(V9.12). 구간 1/6/11/16은 미확인
+      // [교차 검증] PC 위키 Template:Data Nautilus/Staggering Blow: "14 + (116-14)/17×(레벨-1)" → 1→18 선형 14~116.
+      // 112차: 91차의 128은 같은 공식을 20레벨까지 늘린 표의 끝값(20레벨)이었다 → 116(V13.3 패치 기록과도 같다).
+      bonusDamageAtLevel1: 14, bonusDamageAtLevel18: 116,
+      rootByLevel: { breakpoints: [1, 6, 11, 16], values: [0.75, 1.0, 1.25, 1.5] }, // [교차 검증] 112차: 위키 "0.75 to 1.5 for 4 | 1 to 16" = 1/6/11/16레벨(V9.12 패치 기록도 같다) - 미확인 표시 해제
       sameTargetCooldownSec: 6, // 91차: 소환사의 협곡 6초(V9.6부터 전 레벨 6초, Leaguepedia·위키 현행). 5초는 아레나 값
     },
     Q: {
@@ -655,8 +655,8 @@ const CHAMPION_DATA = {
       name: '대회전', cooldown: [12, 10.5, 9, 7.5, 6], mana: 60, damageType: 'MAGICAL', collisionRadius: 75, // 재사용 대기시간은 구르기가 끝난 뒤부터 돈다. 81차: 충돌 반경 75(PC 위키)
       damageByLevel: [80, 120, 160, 200, 240], apRatio: 1.0, // 25.12: 80~200 → 80~240. AP 100%
       rollDurationSec: 6, recastLockSec: 1, // 최대 6초, 1초 뒤부터 재사용으로 끝낼 수 있다
-      msPercentPerSecAt1: 25, msPercentPerSecAt18: 40.83, msPercentCapAt1: 150, msPercentCapAt18: 245, // 초당 이동 속도 증가율·최대치(레벨 비례)
-      impactRadius: 250, knockbackDistance: 125, knockbackSec: 0.15, stunSec: 0.4, // knockbackSec(밀려나는 시간)은 추정
+      msPercentPerSecAt1: 25, msPercentPerSecAt18: 39.17, msPercentCapAt1: 150, msPercentCapAt18: 235, // [교차 검증] 112차: 위키 "150 + (235-150)/17×(레벨-1)" → 18레벨 235%(초당 235/6). 예전 245는 20레벨 칸 값에 가까운 옛 값
+      impactRadius: 250, knockbackDistance: 125, knockbackSec: 0.15, stunSec: 0.4, // [추정] knockbackSec(밀려나는 시간)은 공개 수치 없음, stunSec 0.4도 위키에 "Estimated"로 표시
       slowPercentByLevel: [40, 50, 60, 70, 80], slowDurationSec: 1,
       // 공 회전 속도 - 수치 공개 없음(연출 추정). 원작은 람머스 모습이 안 보일 만큼 빨리 돈다(43차):
       // 제자리에서도 초당 spinBaseRevPerSec 바퀴 + 실제 굴러간 거리 회전 × spinRollMult(시작 약 8 → 최고 약 13바퀴/초).
@@ -664,10 +664,11 @@ const CHAMPION_DATA = {
       spinBaseRevPerSec: 5, spinRollMult: 3, spinBlurFromRev: 2, spinBlurFullRev: 4.5, spinBlurMaxOpacity: 0.92,
     },
     W: {
-      name: '몸 말아 웅크리기', cooldown: 7, mana: 40, durationSec: 7, recastLockSec: 0.5, // 25.12: 6 → 7초. recastLockSec는 추정
-      bonusArmorByLevel: [27, 32, 37, 42, 47], bonusMrByLevel: [27, 32, 37, 42, 47], // 25.13
-      // 91차: 총 방어력·총 마법 저항력의 30/37.5/45/52.5/60%를 각각 추가(PC 위키 현행 - 방어력과 마법 저항력 모두).
-      armorPercentByLevel: [30, 37.5, 45, 52.5, 60], mrPercentByLevel: [30, 37.5, 45, 52.5, 60],
+      name: '몸 말아 웅크리기', cooldown: 7, mana: 40, durationSec: 7, recastLockSec: 1, // 25.12: 6 → 7초. 112차: 재사용 1초 뒤부터(위키 "can be recast after 1 second" - 예전 0.5초 추정)
+      // 112차: V26.21 추가 방어력 27~47 → 25~45, V26.01 핫픽스 추가 마법 저항력 27~47 → 20~40(위키 패치 기록).
+      bonusArmorByLevel: [25, 30, 35, 40, 45], bonusMrByLevel: [20, 25, 30, 35, 40],
+      // 112차: V26.21 총 방어력·총 마법 저항력 비례 30~60% → 30~50%(위키 패치 기록·Template:Data).
+      armorPercentByLevel: [30, 35, 40, 45, 50], mrPercentByLevel: [30, 35, 40, 45, 50],
       // 91차: 반사 피해 15 + 총 방어력 10% + 총 마법 저항력 10%(PC 위키 Template:Data Rammus/Defensive Ball Curl, 레벨 무관).
       // 예전 값(15~55 + 추가 방어력 10%)은 옛 버전 수치였다.
       returnDamage: 15, returnArmorRatio: 0.1, returnMrRatio: 0.1, damageType: 'MAGICAL',
@@ -680,7 +681,7 @@ const CHAMPION_DATA = {
       name: '지진 폭격', cooldown: [120, 105, 90], mana: 100, damageType: 'MAGICAL',
       damageByLevel: [150, 250, 350], apRatio: 0.6, structureDamageMultiplier: 2, // 25.12: 100~250 → 150~350. 구조물 2배(위키)
       slowPercentByLevel: [30, 40, 50], slowDurationSec: 1.5, aftershockCount: 3, aftershockDurationSec: 3.5, // 여진은 둔화만(25.12에서 여진 피해 삭제)
-      powerballKnockupSec: 1, // 대회전 중 사용 시 중앙 적 공중에 뜸 + 대회전 피해(1초는 검색 자료 하나 - 추정)
+      powerballKnockupSec: 0.75, // 대회전 중 사용 시 중앙 적 공중에 뜸 + 대회전 피해. 112차: 0.75초(위키 Template:Data Rammus/Soaring Slam - 예전 1초 추정)
       radius: 400, centerRadius: 200, rangeBase: 800, // 반경 300 → 400, 중앙 150 → 200 (78차: PC 위키 Template:Data, 검색 요약 대조)
       rangeMsRatio: 1.5, // 81차: 사거리 max(800, 이동 속도 150%). 91차: 멀리 뛸수록 중앙 피해가 늘던 효과(최대 +50%)는 원작에서 삭제됨 - 거리와 무관하게 같은 피해
       jumpSec: 0.75, // 도약 시간(800 기준 약 1067/초 - 위키 속도 범위 900~2000 안)
@@ -692,7 +693,7 @@ const CHAMPION_DATA = {
     // 피해·보호막·둔화 수치는 사용자 확장 값(위키 일부 대조 - 패치마다 달라 "추정"으로 본다).
     stats: {
       hp: 580, hpGrowth: 99, hpRegen: 5.5, hpRegenGrowth: 0.55,
-      ad: 54, adGrowth: 3.3, attackSpeed: 0.669, attackSpeedGrowthPercent: 3, // adGrowth: Data Dragon이 0으로 내보내는 알려진 문제 - 3.3은 추정
+      ad: 54, adGrowth: 3, attackSpeed: 0.669, attackSpeedGrowthPercent: 3, // 112차: 공격력 성장 3(위키 Module:ChampionData - 패치 기록 "3.5 → 3"). 예전 3.3은 추정
       armor: 21, armorGrowth: 5.2, mr: 30, mrGrowth: 1.3,
       range: 550, moveSpeed: 330, mana: 440, manaGrowth: 23.5, manaRegen: 9, manaRegenGrowth: 0.8,
       windupPercent: 0.15625, attackSpeedRatio: 0.625, // LeagueSandbox Lux.json AttackDelayCastOffsetPercent -0.14375 → 0.3 - 0.14375
@@ -963,7 +964,11 @@ const CHAMPION_DATA = {
       range: 825, missileSpeed: 1800, width: 160, castTimeSec: 0.25,
       damageByLevel: [30, 40, 50, 60, 70], adRatio: 0.4, minionMultiplier: 2,
       slowPercentByLevel: [25, 27.5, 30, 32.5, 35], slowDurationSec: 1.5,
-      tetherSec: 1.5, zoneRadius: 300, pullSec: 0.3, // 영역 반경·끌려가는 시간은 위키에 없다 - 추정
+      tetherSec: 1.5, pullSec: 0.3, // [추정] 끌려가는 시간은 위키·게임 데이터에 없다
+      // 112차: 영역은 사다리꼴(게임 텍스처 aatrox_base_w_indicator.png 모양 - 좁은 변:넓은 변:길이 = 180:410:435). 아트록스 쪽이 좁다.
+      // 방향은 사슬이 맞은 순간 아트록스 → 대상(위키 메모). 가운데(끌어오는 곳)는 대상보다 아트록스 쪽으로 50(위키 "조금 더 아트록스 쪽").
+      // [추정] 실제 크기는 공개 자료·게임 데이터 어디에도 없다 - 넓은 변을 예전 원형 지름(600)에 맞춰 텍스처 비율로 정했다.
+      zoneNearWidth: 265, zoneFarWidth: 600, zoneLength: 635, zoneCenterTowardAatrox: 50,
       damageType: 'PHYSICAL',
     },
     E: {
@@ -1048,17 +1053,19 @@ const CHAMPION_DATA = {
       // PC 위키(Template:Data_Vex/Doom_'n_Gloom) + 공식 패치 노트(14.5, 25.S1.1 - 40% AP는 스위프트플레이 전용으로 판단).
       // 파멸: 정적 재사용 대기시간(스킬 가속 무관), 다음 기본 스킬(Q/W/E)이 적중한 적을 공포. 대기시간은 기본 스킬 시전 시 시작.
       doomCooldownByLevel: { breakpoints: [1, 6, 11, 16], values: [25, 22, 19, 16] },
-      fearDurationByLevel: { breakpoints: [1, 6, 11, 16], values: [0.75, 1, 1.25, 1.5] },
-      doomBreakpointsGuessed: true, // 4단계 값의 레벨 구간(1/6/11/16)은 출처에 없어 추정
-      // 공포 중 둔화 60~99%(벡스에게서 멀수록 큼). 최대가 되는 거리는 출처에 없어 800(E 사거리)으로 추정.
-      fearSlowMin: 0.60, fearSlowMax: 0.99, fearSlowFullDistance: 800, fearSlowDistanceGuessed: true,
+      // [교차 검증] 112차: 위키 Template:Data의 구간 표기 - 재사용 대기시간 "25 to 16 for 4 | 1;6;11;16", 공포 "0.75 to 1.5 for 4 | 1;6;9;13".
+      // 예전엔 공포도 1/6/11/16레벨로 추정했다.
+      fearDurationByLevel: { breakpoints: [1, 6, 9, 13], values: [0.75, 1, 1.25, 1.5] },
+      // [교차 검증] 공포 중 둔화: 벡스에게서 250 이내 60%, 그 뒤 55마다 +3.9%, 800에서 99%(위키 "60% + 3.9% for every 55 units away").
+      // 112차: 예전엔 0~800 사이 선형(800은 추정)이었다.
+      fearSlowMin: 0.60, fearSlowMax: 0.99, fearSlowStartDistance: 250, fearSlowStepDistance: 55, fearSlowStepPercent: 0.039, fearSlowFullDistance: 800,
       // 우울: 반경 1600 안에서 돌진/점멸한 적 챔피언·몬스터에 6초 표식. E 적중도 표식. 다음 평타/기본 스킬 적중이 소모.
       gloomRadius: 1600, gloomDuration: 6,
-      // 91차: 소모 피해 40~162.94(레벨) + 주문력 25%(PC 위키 현행). 162.94 = 기본 능력치 성장 곡선(growStat)으로 40 + 7.2318×17.
-      // 예전엔 40~150 선형이었다.
-      gloomDamageBase: 40, gloomDamageGrowth: 7.2318, gloomApRatio: 0.25,
-      // 챔피언 이외 대상: 40/45/50/55/60% 피해, 재사용 대기시간 10% 환급(챔피언 25%). 5단계 레벨 구간은 추정.
-      gloomNonChampionPercentByLevel: { breakpoints: [1, 5, 9, 13, 17], values: [40, 45, 50, 55, 60] },
+      // [교차 검증] 위키 Template:Data Vex/Doom 'n Gloom: 소모 피해 "40 + (150-40)/17×(레벨-1)" → 1→18 선형 40~150 + 주문력 25%.
+      // 112차: 91차의 162.94는 같은 공식을 20레벨까지 늘린 표의 끝값(20레벨)이었다(성장 곡선 아님) → 40~150 선형.
+      gloomDamageAtLevel1: 40, gloomDamageAtLevel18: 150, gloomApRatio: 0.25,
+      // [교차 검증] 챔피언 이외 대상: 40/45/50/55/60% 피해 - 위키 구간 "1;6;9;13;16"(112차: 예전 1/5/9/13/17은 추정이었다). 재사용 대기시간 10% 환급(챔피언 25%).
+      gloomNonChampionPercentByLevel: { breakpoints: [1, 6, 9, 13, 16], values: [40, 45, 50, 55, 60] },
       gloomRefundChampionPercent: 25, gloomRefundNonChampionPercent: 10,
       // E로 처치 시 파멸 재사용 대기시간 환급(V14.5): 챔피언 25%, 그 외 10%.
       eKillRefundChampionPercent: 25, eKillRefundNonChampionPercent: 10,
@@ -1400,11 +1407,12 @@ const CHAMPION_DATA = {
       // 11%(처치)/33%(관여)만큼 공격력도 얻는다.
       // 버그 수정: 예전 구현은 같은 bin 값(챔피언 50%/그 외 10%, 전환 25/10)을 "같은 대상을 계속 공격하면
       // 공속이 점점 오른다"로 잘못 해석해, 처치와 무관하게 평타만으로 공속이 최대 50%까지 올랐다.
-      // 처치 공속의 레벨 구간(1/7/13)은 위키에 없어 추정(killAsBreakpointsGuessed).
-      killAsByLevel: { breakpoints: [1, 7, 13], values: [10, 15, 20] }, killAsBreakpointsGuessed: true,
+      // [교차 검증] 112차: 위키 Template:Data의 구간 표기 "10 to 20 | 1;7;13" - 처치 공속 1/7/13레벨(추정 표시 해제).
+      killAsByLevel: { breakpoints: [1, 7, 13], values: [10, 15, 20] },
       takedownAsPercent: 30,
       durationByLevel: { breakpoints: [1, 6, 11, 16], values: [5, 7, 9, 11] },
-      killAdPerBonusAsPercent: 0.11, takedownAdPerBonusAsPercent: 0.33,
+      // 112차: V26.21 10월 22일 핫픽스 - 추가 공속의 11% → 14%(처치), 33% → 42%(관여)만큼 공격력·주문력(위키 패치 기록·Template:Data).
+      killAdPerBonusAsPercent: 0.14, takedownAdPerBonusAsPercent: 0.42,
     },
     Q: {
       name: '꿰뚫는 화살',
@@ -1415,7 +1423,8 @@ const CHAMPION_DATA = {
       // PC 위키: 충전 중 20% 둔화, 최대 4초 유지(넘기면 취소되고 마나 50% 환급), 사거리는 처음 1.5초·효과는 처음 1.25초 동안 증가.
       rangeChargeDuration: 1.5, maxHoldSec: 4, holdTimeoutManaRefundPercent: 50, chargeSelfSlowPercent: 20,
       // 91차: 26.21 최대 85/161.5/238/314.5/391 + 추가 AD 136%(최소 50/95/140/185/230 + 80%의 1.7배). 예전 80~360 + 120%(V26.05).
-      damageMaxByLevel: [85, 161.5, 238, 314.5, 391], bonusAdRatioMax: 1.36,
+      // 112차: V26.21 10월 22일 핫픽스 - 최소 기본 피해 50~230 → 50~250 → 최대(×1.7) 85/170/255/340/425(위키 Template:Data Varus/Piercing Arrow).
+      damageMaxByLevel: [85, 170, 255, 340, 425], bonusAdRatioMax: 1.36,
       missileSpeed: 1900, width: 140, damageType: 'PHYSICAL', // 투사체 속도 1500 → 1900 (80차: PC 위키 Template:Data, 검색 요약 대조)
     },
     W: {
@@ -1424,7 +1433,8 @@ const CHAMPION_DATA = {
       cooldown: 40, range: 750, maxStacks: 3, stackDuration: 6,
       // 91차: 26.21 적중 시 4/10/16/22/28 + 추가 AD 20% + 주문력 30%(예전 4~40 + 주문력 25%).
       onHitDamageByLevel: [4, 10, 16, 22, 28], onHitBonusAdRatio: 0.2, onHitApRatio: 0.3,
-      detonatePercentMaxHpByLevel: [3, 3.5, 4, 4.5, 5], // 26.21에 중첩당 피해도 줄었다는 요약이 있으나 값을 확인 못 해 그대로
+      // 112차: V26.21 - 중첩당 최대 체력 3~5% → 2.5~4.5%, 주문력 100당 1.3% → 1.4%(위키 패치 기록·Template:Data Varus/Blighted Quiver).
+      detonatePercentMaxHpByLevel: [2.5, 3, 3.5, 4, 4.5], detonatePercentPer100Ap: 1.4,
       // 91차: 26.21 잃은 체력 6~14% → 6~10%, Q 충전 비례 증가 최대 50% → 70%, 재사용 대기시간 감소 중첩당 13% → 11%.
       qConsumeMissingHpPercentByLevel: [6, 7, 8, 9, 10], qConsumeMaxChargeMultiplier: 1.7,
       cdrPerStackPercent: 11, cdrMaxBonusPercentFromCharge: 70,
@@ -1503,9 +1513,9 @@ const CHAMPION_DATA = {
       desc: '애쉬의 기본 공격은 대상을 둔화시킨다. 치명타는 추가 피해 대신 훨씬 강한 둔화를 적용한다(1초에 걸쳐 원래 세기로 감쇠).',
       // PC 위키 Frost Shot: 2초간 20~30%(레벨 비례) 둔화, 치명타는 둔화 2배(40~60%)로 시작해 첫 1초에 걸쳐
       // 원래 세기로 감소. 치명타는 추가 피해가 없고, 대신 평타가 치명타 확률 비례 추가 피해(0~100%, 무한의
-      // 대검 +0~30%)를 준다. 레벨 사이 곡선은 공개돼 있지 않아 선형 보간(slowCurveGuessed).
+      // 대검 +0~30%)를 준다. [교차 검증] 둔화 "20 to 30"은 위키 pplevel 공식(1→18 레벨 선형) - 112차: 추정 표시 해제.
       // 예전 5/15/25/35%·1초·Q 활성 중 +20%(현재 판에서 삭제됨)는 옛 값.
-      slowPercentAtLevel1: 20, slowPercentAtLevel18: 30, slowCurveGuessed: true,
+      slowPercentAtLevel1: 20, slowPercentAtLevel18: 30,
       slowDurationSec: 2.0, critSlowMultiplier: 2, critDecaySec: 1.0,
       critChanceBonusDamageRatio: 1.0, critChanceBonusDamageRatioIE: 0.3,
       // 매 기본 공격마다 짧은(1초) 시야를 대상 방향으로 부여 - 공식 설명

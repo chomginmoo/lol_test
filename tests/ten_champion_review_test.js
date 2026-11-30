@@ -199,7 +199,7 @@ function clearPlaced() { stubs.placedDummies.length = 0; }
   assert(near(s1, 400) && c.shield < 400, '세트 W 보호막: 0.75초 동안 그대로, 이후 감소');
   c.champLevel = 18; c._sett.qUsesRemaining = 0; clearPlaced(); const t3 = makeEnemy(0, 1); const b3 = t3.hp;
   c._settOnBasicAttackHit(t3, 'RIGHT');
-  assert(near(b3 - t3.hp, 100), '세트 패시브: 18레벨 오른손 추가 피해 100(PC 위키 5~100)');
+  assert(near(b3 - t3.hp, 90), '세트 패시브: 18레벨 오른손 추가 피해 90(위키 공식 5 + (90-5)/17×(레벨-1) - 112차: 100은 20레벨 값)');
 }
 // --- 모데카이저 ---
 {
@@ -332,7 +332,7 @@ function clearPlaced() { stubs.placedDummies.length = 0; }
 }
 // --- 6차: 남은 미확인 항목 재확인 ---
 {
-  assert(CHAMPION_DATA.nautilus.passive.bonusDamageAtLevel18 === 128 && CHAMPION_DATA.nautilus.passive.sameTargetCooldownSec === 6, '노틸러스 패시브: 14~128, 같은 대상 6초(91차, 위키 현행)');
+  assert(CHAMPION_DATA.nautilus.passive.bonusDamageAtLevel18 === 116 && CHAMPION_DATA.nautilus.passive.sameTargetCooldownSec === 6, '노틸러스 패시브: 14~116(18레벨 - 위키 공식 14 + (116-14)/17×(레벨-1), 112차), 같은 대상 6초');
   assert(CHAMPION_DATA.leesin.R.collisionAirborneSec === 1 && !CHAMPION_DATA.leesin.R.collisionAirborneGuessed, '리 신 R: 충돌 공중에 뜸 1초 확정');
   assert(!CHAMPION_DATA.yasuo.passive.flowBreakpointsGuessed, '야스오 기류 구간 1/7/13 확정');
   const dm = CHAMPION_DATA.darius.passive.empoweredAdByLevel;
