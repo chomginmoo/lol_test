@@ -349,7 +349,7 @@ const cam = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0
   const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/lolvfx/data/chogath_skin0.json'), 'utf8'));
   const sys = Object.values(d.vfx).filter((v) => v.__type === 'VfxSystemDefinitionData');
   assert(sys.filter((v) => !v.authored).length === 7 && sys.some((v) => v.particleName === 'Chogath_Base_Q_cas'), '초가스: 원작 정의 7개(Q_cas, E_mis~mis6)');
-  for (const n of ['Chogath_Base_Q_Ally_team', 'Chogath_Base_W_cas', 'Chogath_Base_W_tar', 'Chogath_Base_E_Cas', 'Chogath_Base_E_tar', 'Chogath_Base_E_mis_child', 'Chogath_Base_E_mis_trail', 'Chogath_Base_R_mis', 'Chogath_Base_R_tar', 'Chogath_Base_P_heal'])
+  for (const n of ['Chogath_Base_Q_Ally_team', 'Chogath_Base_W_cas', 'Chogath_Base_W_tar', 'Chogath_Base_E_Cas', 'Chogath_Base_E_tar', 'Chogath_Base_E_mis_child', 'Chogath_Base_R_mis', 'Chogath_Base_R_tar', 'Chogath_Base_P_heal'])
     assert(sys.some((v) => v.particleName === n && v.authored), `초가스 직접 쓴 정의: ${n}`);
   const tex = new Set(JSON.stringify(d.vfx).match(/"ASSETS\/[^"]+\.(tex|dds)"/gi) || []);
   const missing = [...tex].map((t) => 'assets/lolvfx/' + t.slice(1, -1).toLowerCase().replace(/\.(tex|dds)$/, '.png')).filter((f) => !fs.existsSync(path.join(ROOT, f)));

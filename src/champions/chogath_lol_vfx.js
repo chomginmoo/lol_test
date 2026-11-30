@@ -50,6 +50,7 @@ function chogathLolFx(c, name, at = 'unit', opts = {}) {
     const target = tgt ? () => { const p = tgt.isVector3 ? tgt : getWorldPosition(tgt); return p ? p.clone() : null; } : undefined;
     const s = lolVfx.spawn(name, { attach, position, quaternion, target, visible, groundY: c.root.position.y });
     if (s && opts.stopAfter > 0) c._champTimeout(() => s.stop(false), opts.stopAfter * 1000);
+    if (s && opts.key) { const m = c._chogathLolKeyed || (c._chogathLolKeyed = {}); if (m[opts.key] && m[opts.key] !== s) m[opts.key].stop(false); m[opts.key] = s; } // 123차: 이름 붙인 이펙트(stop으로 끈다)
     return s;
   } catch (err) { console.error('[Chogath VFX] 이펙트 오류(무시):', name, err); return null; }
 }
@@ -60,6 +61,7 @@ const chogathLolFxNet = {
     if (!chogathLolVfxActive()) { chogathLolVfxLoad().then((ok) => { if (ok) chogathLolFx(c, name, at, opts); }); return null; } // 참가자 쪽은 처음 받을 때 데이터를 읽는다
     return chogathLolFx(c, name, at, opts) ? true : null;
   },
+  stop(c, key, hard = false) { const m = c && c._chogathLolKeyed; if (!m || !m[key]) return; m[key].stop(!!hard); m[key] = null; }, // 123차: E 켠 동안의 보라 기운
 };
 // 원작 형식 이펙트를 냈으면 true(예전 vfx.spawn은 건너뛴다)
 function chogathLolPlay(c, name, at, opts) {
@@ -68,6 +70,7 @@ function chogathLolPlay(c, name, at, opts) {
   chogathLolFxNet.play(c, name, at, opts || {}); // 인자를 비워 두면 연출 복제가 보내지 않았다(E 활성화·패시브)
   return true;
 }
+function chogathLolStop(c, key, hard) { if (chogathLolVfxActive() && c && c._chogathLolKeyed && c._chogathLolKeyed[key]) chogathLolFxNet.stop(c, key, !!hard); }
 // E 가시 크기 단계(원작 Chogath_E_mis, _mis2~_mis6): 포식으로 커진 정도(0~100%)를 6단계로
 function chogathLolEMisName(c) {
   const size = typeof chogathFeastBonus === 'function' ? chogathFeastBonus(c).sizePercent / 100 : 0;

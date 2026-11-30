@@ -1,5 +1,6 @@
 // 113차: 원작 형식 이펙트(chogath_lol_vfx.js) - 그 파일이 없어도(테스트 등) 스킬은 그대로 돈다
 function _choLolPlay(c, name, at, opts) { return typeof chogathLolPlay === 'function' ? chogathLolPlay(c, name, at, opts) : false; }
+function _choLolStop(c, key, hard) { if (typeof chogathLolStop === 'function') chogathLolStop(c, key, hard); }
 function _choLolOn() { return typeof chogathLolVfxActive === 'function' && chogathLolVfxActive(); }
 // Extracted from CharacterController: _chogathOnKill
 CharacterController.prototype._chogathOnKill = function(target) { 
@@ -138,7 +139,8 @@ CharacterController.prototype._chogathCastE = function(free) {
     if (isCrowdControlled(this)) return;
     if (!this._payCost('E', free)) return;
     this._chogath.eChargesRemaining = this._champData().E.charges;
-    if (!_choLolPlay(this, 'Chogath_Base_E_Cas', 'unit')) vfx.spawn('e', this.root.position.clone()); // 113차: 몸을 감싸는 보랏빛(공식 영상)
+    if (!_choLolPlay(this, 'Chogath_Base_E_Cas', 'unit')) vfx.spawn('e', this.root.position.clone());
+    else _choLolPlay(this, 'Chogath_Base_E_Cas_Spikes', 'unit', { key: 'ebuf' }); // 123차: 가시가 남은 동안 몸 둘레의 보라 기운(공식 영상) // 113차: 몸을 감싸는 보랏빛(공식 영상)
     debugSkillHit("Cho'Gath E (활성화)", this, { charges: this._chogath.eChargesRemaining });
   
 };
@@ -177,9 +179,7 @@ CharacterController.prototype._chogathEOnHit = function(target) {
       const eDir = new THREE.Vector3(tp.x - o.x, 0, tp.z - o.z);
       const ePath = { position: o, dir: eDir.lengthSq() > 1e-8 ? eDir : null, length: lolRangeToWorld(e.rangeMax || 650), speed: lolRangeToWorld(e.vfxSpeed || 2000) };
       _choLolPlay(this, (typeof chogathLolEMisName === 'function' ? chogathLolEMisName(this) : 'Chogath_Base_E_mis'), 'path', ePath);
-      // 114차: 대상 뒤쪽으로 남는 짙은 보라 연기 줄기(공식 영상) - 대상 자리에서 시작해 남은 사거리만큼
-      const toT = Math.hypot(tp.x - o.x, tp.z - o.z);
-      _choLolPlay(this, 'Chogath_Base_E_mis_trail', 'path', Object.assign({}, ePath, { position: tp, length: Math.max(lolRangeToWorld(100), ePath.length - toT) }));
+      // 123차: 114차의 대상 뒤 보라 연기 줄기는 공식 영상보다 진해 뺐다(원작 가시 정의의 연기만 쓴다)
       _choLolPlay(this, 'Chogath_Base_E_tar', 'unit', { unit: target });
     }
     for (const unit of targets) {
@@ -192,6 +192,7 @@ CharacterController.prototype._chogathEOnHit = function(target) {
       if (wouldKill) this._chogathOnKill(unit);
     }
     this._chogath.eChargesRemaining -= 1;
+    if (this._chogath.eChargesRemaining <= 0) _choLolStop(this, 'ebuf'); // 123차: 가시를 다 쓰면 보라 기운을 끈다
     debugSkillHit("Cho'Gath E (가시)", target, { chargesLeft: this._chogath.eChargesRemaining, count: targets.length });
   
 };
@@ -266,6 +267,7 @@ CharacterController.prototype._tickSizeScale = function(dt) {
   // 83차: 크기 적용은 공용 setUnitSizeMod(model_scale.js)로 - 다른 크기 효과(강철심장 등)와 더해진다.
   if (this.championId !== 'chogath') return;
   if (typeof chogathLolVfxLoad === 'function') chogathLolVfxLoad(); // 113차: 원작 형식 이펙트 데이터를 미리 읽어 둔다(한 번만)
+  if (this._chogathLolKeyed && this._chogathLolKeyed.ebuf && (!(this.hp > 0) || !(this._chogath && this._chogath.eChargesRemaining > 0))) _choLolStop(this, 'ebuf'); // 123차: 죽거나 가시가 없으면 보라 기운을 끈다
   const target = typeof chogathFeastBonus === 'function' ? 1 + chogathFeastBonus(this).sizePercent / 100 : 1;
   const cur = (this._sizeMods && this._sizeMods.chogathFeast) || 1;
   if (Math.abs(target - cur) < 1e-4) return;
