@@ -163,7 +163,7 @@ CharacterController.prototype._masteryiMarkAlphaTarget = function(alpha, unit) {
 // Extracted from CharacterController: _masteryiCalcAlphaStrikeDamage
 CharacterController.prototype._masteryiCalcAlphaStrikeDamage = function(alpha, hitIndex) {
     const q = alpha.q, lvl = alpha.lvl;
-    // PC 위키(Template:Data Master Yi/Alpha Strike): 20~100 + "총" 공격력 70%(예전엔 추가
+    // PC 위키(Template:Data Master Yi/Alpha Strike): 20~100 + "총" 공격력 60%(V26.23 - 예전 70%)(예전엔 추가
     // 공격력에 곱했다). 몬스터에게는 추가 물리 피해 60~160. 같은 대상 반복 타격은 25%.
     let base = skillVal(q.baseDamageByLevel, lvl) + q.adRatio * this.stats.attackDamage;
     if (alpha.currentTarget && alpha.currentTarget.isMonster) base += skillVal(q.monsterBonusDamageByLevel, lvl);

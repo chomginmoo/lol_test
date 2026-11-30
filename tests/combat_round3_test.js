@@ -182,10 +182,10 @@ stubs.scene = { add() {}, remove() {} };
   const alpha = { q: CHAMPION_DATA.masteryi.Q, lvl: 1, alreadyHitCount: new Map(), maxHits: 4 };
   const t = makeEnemy(0, 1);
   alpha.currentTarget = t;
-  assert(near(c._masteryiCalcAlphaStrikeDamage(alpha, 0), 20 + 0.7 * 100), '마스터 이 Q: 20 + 총 공격력 70%');
-  assert(near(c._masteryiCalcAlphaStrikeCritDamage(alpha, 0), (20 + 70) * 1.75), '마스터 이 Q 치명타: 일반 치명타 배율(1.75)');
+  assert(near(c._masteryiCalcAlphaStrikeDamage(alpha, 0), 20 + 0.6 * 100), '마스터 이 Q: 20 + 총 공격력 60%(V26.23)');
+  assert(near(c._masteryiCalcAlphaStrikeCritDamage(alpha, 0), (20 + 60) * 1.75), '마스터 이 Q 치명타: 일반 치명타 배율(1.75)');
   alpha.currentTarget = makeEnemy(0, 1, { isMonster: true, isChampion: false });
-  assert(near(c._masteryiCalcAlphaStrikeDamage(alpha, 0), 20 + 70 + 60), '마스터 이 Q: 몬스터 추가 피해 60(1랭크)');
+  assert(near(c._masteryiCalcAlphaStrikeDamage(alpha, 0), 20 + 60 + 60), '마스터 이 Q: 몬스터 추가 피해 60(1랭크)');
 }
 // --- 마스터 이 W: 초당 2연속 공격 중첩, 피해 감소 0.5초 잔존 ---
 {

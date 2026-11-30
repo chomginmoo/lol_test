@@ -360,6 +360,7 @@ CharacterController.prototype._ezrealTickRTravel = function(dt) {
   const r = this._champData().R;
   const lvl = Math.max(1, this.skillLevels.R || 1);
   const baseDmg = skillVal(r.damageByLevel, lvl) + (r.bonusAdRatio || 0) * this._getBonusAD() + (r.apRatio || 0) * (this.stats.abilityPower || 0);
+  const minionDmg = r.minionDamageByLevel ? skillVal(r.minionDamageByLevel, lvl) + (r.minionBonusAdRatio || 0) * this._getBonusAD() + (r.minionApRatio || 0) * (this.stats.abilityPower || 0) : null;
   for (const u of getAllEnemyUnits()) {
     if (!u || u.hp <= 0 || travel.hitSet.has(u)) continue;
     if (isInSweptCircle(u, segFrom, travel.pos, travel.halfWidth)) {
@@ -374,7 +375,7 @@ CharacterController.prototype._ezrealTickRTravel = function(dt) {
       // 감소된 피해를 주고 포탑/억제기/넥서스는 챔피언과 동일하게 정상
       // 피해를 받아야 하므로, 이 뷰어에 별도 몬스터 시스템이 없는 만큼
       // isMinion만으로 판정한다.
-      if (u.isMinion) dmg *= (r.minionDamageMultiplier != null ? r.minionDamageMultiplier : 1);
+      if (u.isMinion) dmg = minionDmg != null ? minionDmg : dmg * (r.minionDamageMultiplier != null ? r.minionDamageMultiplier : 1); // 111차: 위키의 미니언 전용 피해
       applyDamage(u, { isUltimate: true, rawDamage: dmg, damageType: r.damageType === 'MAGICAL' ? DAMAGE_TYPE.MAGICAL : DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, source: this });
       vfx.spawn('hit', getWorldPosition(u)?.clone() || u.mesh.position.clone());
       debugSkillHit('Ezreal R', u, { dmg: dmg.toFixed(1) });

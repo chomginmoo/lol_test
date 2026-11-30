@@ -69,7 +69,7 @@ const startServer = require('./server.js');
     const out = { calibration: cal, ad: c.stats.attackDamage };
     for (const lvl of [1, 5]) {
       const alpha = { q: c._champData().Q, lvl, currentTarget: d };
-      out['Q' + lvl + '_calc'] = { first: +c._masteryiCalcAlphaStrikeDamage(alpha, 0).toFixed(2), repeat: +c._masteryiCalcAlphaStrikeDamage(alpha, 1).toFixed(2), expectFirst: +([20, 40, 60, 80, 100][lvl - 1] + 0.7 * c.stats.attackDamage).toFixed(2) };
+      out['Q' + lvl + '_calc'] = { first: +c._masteryiCalcAlphaStrikeDamage(alpha, 0).toFixed(2), repeat: +c._masteryiCalcAlphaStrikeDamage(alpha, 1).toFixed(2), expectFirst: +([20, 40, 60, 80, 100][lvl - 1] + 0.6 * c.stats.attackDamage).toFixed(2) };
     }
     // 일격필살 중 우주류 검술 적중 효과(75%) - 분류 확인: 스킬 피해 증폭(쇼진 20%)에 영향을 받으면 스킬로 분류된 것
     c.skillLevels.E = 1; E.applyStatus(c, { id: 'masteryiE', type: 'MASTERYI_E', duration: 30, value: 1 });
