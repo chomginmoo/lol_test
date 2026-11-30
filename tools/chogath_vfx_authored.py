@@ -52,7 +52,7 @@ SYSTEMS = [
            scale0=A([0.0, 0.5, 1.0], [[0.6, 1, 0.3], [1, 1, 1], [1.05, 1, 1.1]]), Color=A([0.0, 0.1, 0.5, 1.0], [[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 0.7], [1, 1, 1, 0]]), pass_=3),
         em('decal', 'Chogath_Base_W_GroundDecalFinal', prim='mesh:chogath_w_cone', isLocalOrientation=1, life=1.3, blend=1, birthColor=[0.45, 0.05, 0.2, 0.75],
            Color=A([0.0, 0.15, 0.5, 1.0], [[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 0.7], [1, 1, 1, 0]]), pass_=-3),
-        em('glow', 'Chogath_Base_Z_Glow', isLocalOrientation=1, life=0.55, EmitterPosition=[0, 90, 330], birthScale0=[380, 300, 0], birthColor=[1.0, 0.2, 0.8, 0.75],
+        em('glow', 'Chogath_Base_Z_Glow', isLocalOrientation=1, life=0.55, EmitterPosition=[0, 80, 470], birthScale0=[430, 330, 0], birthColor=[1.5, 0.25, 1.1, 0.9],
            Color=fade(1, 0.15, 0.4)),
         em('rings', 'Chogath_Base_W_Cas_SoundRingWhite', single=False, rate=22, lifetime=0.35, isLocalOrientation=1, life=0.4, bindWeight=0,
            EmitterPosition=[0, 160, 90], birthVelocity=[0, -150, 1500], birthScale0=[60, 60, 0], scale0=A([0.0, 1.0], [[1, 1, 1], [4.5, 4.5, 1]]),
@@ -85,6 +85,13 @@ SYSTEMS = [
         em('glow', 'Chogath_Base_Z_Glow', life=0.35, EmitterPosition=[0, 90, 0], birthScale0=[150, 150, 0], birthColor=[1.6, 0.25, 0.8, 1.0], Color=fade(1, 0.05, 0.4)),
         em('flash', 'Chogath_Base_Flash', life=0.3, EmitterPosition=[0, 90, 0], birthScale0=[150, 150, 0], birthColor=[1.5, 0.35, 0.8, 1.0],
            scale0=A([0.0, 1.0], [[0.7, 0.7, 1], [1.2, 1.2, 1]]), Color=fade(1, 0.05, 0.4)),
+    ]),
+    # 114차: E 가시가 대상을 지나 나아간 자리의 짙은 보라 연기 줄기(공식 영상: 대상 뒤쪽으로 약 0.3초 남는다). 원작 E_mis의 연기(DUST_Nebula_Smoke)는
+    #   붙은 대상을 따라가며(bindWeight 0.1) 옅어, 영상의 진한 줄기가 나오지 않았다 - 원작 정의는 그대로 두고 이 줄기를 더한다.
+    system('Chogath_Base_E_mis_trail', [
+        em('smoke', 'Rakan_Skin01_Spirit_Explosion', single=False, rate=180.0, lifetime=0.3, life=R(0.45, 0.7, 1.0), bindWeight=0, blend=1, EmitterPosition=[0, 40, 0],
+           SpawnShape=box(45, 25, 45), birthScale0=R([85, 85, 0], 0.7, 1.2), birthRotation0=R([360, 0, 0], 0, 1), scale0=A([0.0, 1.0], [[0.8, 0.8, 1], [1.3, 1.3, 1]]),
+           birthColor=[0.42, 0.1, 0.8, 0.85], Color=fade(1, 0.1, 0.45), pass_=-1),
     ]),
     # E 가시 뼈마다 생기는 자식 이펙트(원작 이름 Chogath_E_mis_child - 정의 미공개): 가시 끝의 짙은 보라 연기
     system('Chogath_Base_E_mis_child', [
@@ -128,7 +135,7 @@ SYSTEMS = [
 EXTRA_ALIASES = {
     'Chogath_Q_Ally_team': 'Chogath_Base_Q_Ally_team', 'Chogath_Q_Enemy_team': 'Chogath_Base_Q_Ally_team',
     'Chogath_W_cas': 'Chogath_Base_W_cas', 'Chogath_W_tar': 'Chogath_Base_W_tar',
-    'Chogath_E_Cas': 'Chogath_Base_E_Cas', 'Chogath_E_tar': 'Chogath_Base_E_tar', 'Chogath_E_mis_child': 'Chogath_Base_E_mis_child',
+    'Chogath_E_Cas': 'Chogath_Base_E_Cas', 'Chogath_E_tar': 'Chogath_Base_E_tar', 'Chogath_E_mis_child': 'Chogath_Base_E_mis_child', 'Chogath_E_mis_trail': 'Chogath_Base_E_mis_trail',
     'Chogath_R_mis': 'Chogath_Base_R_mis', 'Chogath_R_tar': 'Chogath_Base_R_tar', 'Chogath_P_heal': 'Chogath_Base_P_heal',
 }
 

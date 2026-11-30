@@ -336,12 +336,20 @@ const cam = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0
   mgr.preloadTextures(['T1', '없는것']);
   assert(got.length === 3, `텍스처 미리 받기: 정의 안의 텍스처 경로를 모두 받는다(${got.join(',')})`);
 }
+// 114차: 초가스 W 부채꼴 판은 바깥쪽(반지름 60~90%)이 진하다(공식 영상) / E 가시는 굵게 근사
+{
+  const fan = C.lolVfxMeshShape('chogath_w_fan.scb'), W = fan.cols + 1, mid = Math.floor(fan.cols / 2);
+  const aAt = (row) => fan.alpha[row * W + mid];
+  assert(aAt(Math.round(fan.rows * 0.72)) > aAt(1) * 3 && aAt(Math.round(fan.rows * 0.72)) > aAt(fan.rows) , 'W 부채꼴: 반지름 72% 근처가 초가스 앞·끝보다 진하다');
+  const e = C.lolVfxMeshShape('Chogath_Base_E_Mis_SpikeSingle_MESH.skn'), xs = e.pos.map((v) => v[0]);
+  assert(Math.max(...xs) - Math.min(...xs) > 30, 'E 가시: 폭을 넓혀 근사(원작 묶인 자세 폭 12 × 3.2)');
+}
 // 113차: 초가스 이펙트 데이터 - 원작 정의 7개 + 직접 쓴 정의, 쓰는 텍스처가 모두 저장소에 있다
 {
   const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/lolvfx/data/chogath_skin0.json'), 'utf8'));
   const sys = Object.values(d.vfx).filter((v) => v.__type === 'VfxSystemDefinitionData');
   assert(sys.filter((v) => !v.authored).length === 7 && sys.some((v) => v.particleName === 'Chogath_Base_Q_cas'), '초가스: 원작 정의 7개(Q_cas, E_mis~mis6)');
-  for (const n of ['Chogath_Base_Q_Ally_team', 'Chogath_Base_W_cas', 'Chogath_Base_W_tar', 'Chogath_Base_E_Cas', 'Chogath_Base_E_tar', 'Chogath_Base_E_mis_child', 'Chogath_Base_R_mis', 'Chogath_Base_R_tar', 'Chogath_Base_P_heal'])
+  for (const n of ['Chogath_Base_Q_Ally_team', 'Chogath_Base_W_cas', 'Chogath_Base_W_tar', 'Chogath_Base_E_Cas', 'Chogath_Base_E_tar', 'Chogath_Base_E_mis_child', 'Chogath_Base_E_mis_trail', 'Chogath_Base_R_mis', 'Chogath_Base_R_tar', 'Chogath_Base_P_heal'])
     assert(sys.some((v) => v.particleName === n && v.authored), `초가스 직접 쓴 정의: ${n}`);
   const tex = new Set(JSON.stringify(d.vfx).match(/"ASSETS\/[^"]+\.(tex|dds)"/gi) || []);
   const missing = [...tex].map((t) => 'assets/lolvfx/' + t.slice(1, -1).toLowerCase().replace(/\.(tex|dds)$/, '.png')).filter((f) => !fs.existsSync(path.join(ROOT, f)));

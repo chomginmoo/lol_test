@@ -168,14 +168,16 @@ const LOL_VFX_MESH_SHAPES = {
   chogath_base_q_spikes01: () => lolMeshFromData('chogath_base_q_spikes01_skinned'), // 같은 가시 고리의 .scb(표면에서 조각이 생긴다 - emissionMeshName)
   chogath_base_q_spikes02: () => lolMeshFromData('chogath_base_q_spikes01_skinned', [0.6, 0.8, 0.6], 15), // 안쪽 작은 가시(.scb 미공개 - 바깥 고리를 줄여 근사)
   // E 가시: 묶인 자세는 똑바로 선 모양이다. 뼈 애니메이션이 없어 공식 영상처럼 진행 방향(+Z)으로 55° 기울여 둔다
-  chogath_base_e_mis_spikesingle_mesh: () => lolMeshFromData('chogath_base_e_mis_spikesingle_mesh', [1.6, 1, 1.6], 0, 55), // E 가시 하나
-  chogath_base_e_mis_spiketripple_mesh: () => lolMeshFromData('chogath_base_e_mis_spiketripple_mesh', [1, 1, 1], 0, 55), // E 가시 세 개
+  // 114차: 공식 영상의 가시는 우리 것보다 굵다(뼈 애니메이션이 가시를 벌려 세우는 것으로 보인다) - 폭 2배·길이 1.3배로 근사
+  chogath_base_e_mis_spikesingle_mesh: () => lolMeshFromData('chogath_base_e_mis_spikesingle_mesh', [3.2, 1.3, 3.2], 0, 55), // E 가시 하나
+  chogath_base_e_mis_spiketripple_mesh: () => lolMeshFromData('chogath_base_e_mis_spiketripple_mesh', [1.5, 1.3, 2], 0, 55), // E 가시 세 개
   // 113차: 초가스 W 부채꼴 판(직접 쓴 정의용 - 원작 메시 이름이 아님): 초가스 발밑(z 0)에서 앞으로 700, 폭 ±400(사거리 650·60°를 덮는다)
   chogath_w_cone: () => lolMeshPlane(400, 700, 0),
   // W 부채꼴 안을 채우는 판: 60°·반지름 650(위키), 가장자리로 갈수록 흐려진다(꼭짓점 알파). u = 각도 방향, v = 초가스 → 끝
-  chogath_w_fan: () => _lolMeshGrid(8, 24, (a, b) => {
-    const ang = (-30 + 60 * a) * _lolDeg, r = 30 + 620 * b;
-    return { p: [Math.sin(ang) * r, 0, Math.cos(ang) * r], uv: [a, b], a: Math.pow(Math.sin(a * Math.PI), 0.7) * Math.min(1, b * 4) * (1 - b * b) };
+  // 114차: 공식 영상은 분홍 음파가 초가스 앞보다 부채꼴 바깥쪽(대상이 있는 쪽, 반지름의 60~90%)에 진하게 몰려 있다 → 알파를 그쪽에 둔다
+  chogath_w_fan: () => _lolMeshGrid(10, 24, (a, b) => {
+    const ang = (-30 + 60 * a) * _lolDeg, r = 30 + 620 * b, radial = Math.exp(-Math.pow((b - 0.72) / 0.28, 2));
+    return { p: [Math.sin(ang) * r, 0, Math.cos(ang) * r], uv: [a, b], a: Math.pow(Math.sin(a * Math.PI), 0.6) * (0.15 + 0.85 * radial) };
   }),
 };
 const _lolMeshCache = new Map();

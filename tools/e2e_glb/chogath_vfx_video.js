@@ -63,7 +63,7 @@ const SKILLS = (process.argv[3] || 'IDLE,Q,W,E,R').split(',');
         c.selectTarget ? c.selectTarget(d) : (c.currentTarget = d); c.castAbility('R', d.root.position.clone()); d.hp = 1;
       }
     }, sk);
-    await page.waitForTimeout(sk === 'E' ? 4500 : sk === 'IDLE' ? 1500 : 3000);
+    await page.waitForTimeout(sk === 'E' ? 6500 : sk === 'IDLE' ? 1500 : 3000);
   }
   const video = page.video();
   await ctx.close();

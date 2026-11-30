@@ -175,7 +175,11 @@ CharacterController.prototype._chogathEOnHit = function(target) {
     // 113차: 원작 가시(Chogath_Base_E_mis, 크기 단계별) - 초가스에서 대상 쪽 직선(사거리 650)을 따라 나아간다. 대상에는 분홍 번쩍임.
     if (_choLolOn()) {
       const eDir = new THREE.Vector3(tp.x - o.x, 0, tp.z - o.z);
-      _choLolPlay(this, (typeof chogathLolEMisName === 'function' ? chogathLolEMisName(this) : 'Chogath_Base_E_mis'), 'path', { position: o, dir: eDir.lengthSq() > 1e-8 ? eDir : null, length: lolRangeToWorld(e.rangeMax || 650), speed: lolRangeToWorld(e.vfxSpeed || 2000) });
+      const ePath = { position: o, dir: eDir.lengthSq() > 1e-8 ? eDir : null, length: lolRangeToWorld(e.rangeMax || 650), speed: lolRangeToWorld(e.vfxSpeed || 2000) };
+      _choLolPlay(this, (typeof chogathLolEMisName === 'function' ? chogathLolEMisName(this) : 'Chogath_Base_E_mis'), 'path', ePath);
+      // 114차: 대상 뒤쪽으로 남는 짙은 보라 연기 줄기(공식 영상) - 대상 자리에서 시작해 남은 사거리만큼
+      const toT = Math.hypot(tp.x - o.x, tp.z - o.z);
+      _choLolPlay(this, 'Chogath_Base_E_mis_trail', 'path', Object.assign({}, ePath, { position: tp, length: Math.max(lolRangeToWorld(100), ePath.length - toT) }));
       _choLolPlay(this, 'Chogath_Base_E_tar', 'unit', { unit: target });
     }
     for (const unit of targets) {
