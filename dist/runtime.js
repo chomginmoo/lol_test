@@ -2505,7 +2505,7 @@ const CHAMPION_DATA = {
     },
     E: {
       name: '광란의 도발', cooldown: 12, mana: 50, range: 325,
-      tauntDurationByLevel: [1.2, 1.4, 1.6, 1.8, 2.0], // 추정(25.12에서 없어진 공속 버프 지속시간과 같은 값)
+      tauntDurationByLevel: [1.2, 1.4, 1.6, 1.8, 2.0], // 위키 Template:Data Rammus/Frenzying Taunt(1.2~2초) - 111차: "추정" 표시를 지웠다
     },
     R: {
       name: '지진 폭격', cooldown: [120, 105, 90], mana: 100, damageType: 'MAGICAL',
@@ -2540,7 +2540,7 @@ const CHAMPION_DATA = {
     W: {
       // 사거리 1150 → 1175 (78차: PC 위키 Template:Data, 검색 요약 대조)
       name: '프리즘 보호막', cooldown: [12, 11.5, 11, 10.5, 10], mana: [60, 65, 70, 75, 80], range: 1175, width: 220, missileSpeed: 2400, castTimeSec: 0.25,
-      shieldByLevel: [40, 55, 70, 85, 100], shieldApRatio: 0.35, shieldDurationSec: 2.5, // 나갈 때·돌아올 때 각각 보호막(같은 양) - 폭은 추정(위키 반경 110)
+      shieldByLevel: [40, 55, 70, 85, 100], shieldApRatio: 0.4, /* 111차: 위키 V26.23 주문력 35% → 40% */ shieldDurationSec: 2.5, // 나갈 때·돌아올 때 각각 보호막(같은 양) - 폭은 추정(위키 반경 110)
     },
     E: {
       name: '광휘의 특이점', cooldown: [10, 9.5, 9, 8.5, 8], mana: [70, 80, 90, 100, 110], range: 1100, radius: 310, missileSpeed: 1200, castTimeSec: 0.25,
@@ -2570,9 +2570,9 @@ const CHAMPION_DATA = {
     },
     Q: {
       name: '일격필살', cooldown: [20, 19.5, 19, 18.5, 18], manaByLevel: [50, 55, 60, 65, 70], range: 600,
-      // PC 위키 Template:Data Master Yi/Alpha Strike: 20~100 + 총 공격력 70%, 몬스터 추가 60~160
+      // PC 위키 Template:Data Master Yi/Alpha Strike: 20~100 + 총 공격력 60%(111차: V26.23에서 70% → 60%, 한 대상 최대 105%), 몬스터 추가 60~160
       // (V25.16), 치명타는 일반 치명타 배율(V25.16에 치명타 추가 피해 계수 75%→100%).
-      baseDamageByLevel: [20, 40, 60, 80, 100], adRatio: 0.7,
+      baseDamageByLevel: [20, 40, 60, 80, 100], adRatio: 0.6,
       monsterBonusDamageByLevel: [60, 85, 110, 135, 160],
       extraHitPercent: 25, hitCount: 4, hitIntervalSec: 0.2, basicAttackCdrSec: 1,
       damageType: 'PHYSICAL',
@@ -3025,7 +3025,8 @@ const CHAMPION_DATA = {
       // (+0.90 주문력) - 이 피해는 폭발(detonate) 시에만 들어간다.
       // DetonationTimeout(표식 지속시간)=4.
       cooldown: 8, mana: 50, range: 1200, width: 160, missileSpeed: 1700, // 45차: PC 위키 폭 160·속도 1700(예전 폭 60·속도 2200은 근거 없음)
-      damageByLevel: [80, 135, 190, 245, 300], bonusAdRatio: 1.0, apRatio: 0.9,
+      // 111차: 위키 Template:Data Ezreal/Essence Flux(V26.23) - 80~300 + 추가 공격력 115% + 주문력 100%(예전 100%·90%).
+      damageByLevel: [80, 135, 190, 245, 300], bonusAdRatio: 1.15, apRatio: 1.0,
       markDuration: 4, manaRefundOnDetonate: 60,
       damageType: 'MAGICAL',
     },
@@ -3049,7 +3050,7 @@ const CHAMPION_DATA = {
     },
     R: {
       name: '정조준 사격',
-      desc: '집중 시전 후 맵을 가로지르는 광선을 발사해 그 경로에 있는 모든 적에게 물리 피해를 입힌다. 한 번에 여러 적을 맞힐수록 대상별 피해가 감소하며, 미니언/몬스터에게는 피해가 크게 감소한다.',
+      desc: '집중 시전 후 맵을 가로지르는 광선을 발사해 그 경로에 있는 모든 적에게 마법 피해를 입힌다. 미니언·일반 몬스터는 따로 정해진 낮은 피해를 받는다.', // 111차: 예전 설명(물리 피해·여러 명 맞히면 감소)은 코드·위키와 달랐다
       // EzrealR 그대로: cooldownTime(index1~3)=[120,105,90](랭크 3개뿐),
       // manaValues(index0~2)=[100,100,100], castRange=25000(사실상 맵
       // 전역 - Location 타겟이라 실제로는 이 값 자체가 "제한 없음"에 가까운
@@ -3065,7 +3066,10 @@ const CHAMPION_DATA = {
       // PC 위키: 폭 320, 미니언/일반 몬스터 50% 피해. 예전 "대상마다 10%씩 감소(최소 30%)·미니언 40%"는
       // PC 판에 없는 규칙이라 제거.
       cooldown: [120, 105, 90], mana: 100, range: 25000, width: 320, castTime: 1,
-      damageByLevel: [350, 550, 750], bonusAdRatio: 1.0, apRatio: 1.1,
+      // 111차: 위키 Template:Data Ezreal/Trueshot Barrage(V26.23) - 350/600/850 + 추가 공격력 110% + 주문력 120%(예전 350/550/750·100%·110%).
+      // 미니언·일반 몬스터는 따로 정해진 피해 150/225/300 + 추가 공격력 100% + 주문력 110%(위키 Modified Damage) - 예전 "챔피언 피해의 50%"를 대신한다.
+      damageByLevel: [350, 600, 850], bonusAdRatio: 1.1, apRatio: 1.2,
+      minionDamageByLevel: [150, 225, 300], minionBonusAdRatio: 1.0, minionApRatio: 1.1,
       // 정정: 나무위키 능력치 표/본문 모두 "마법 피해"로 명시한다
       // ("이즈리얼이 거대한 에너지파를 발사하여 마법 피해를 입힙니다").
       // 이전 값(PHYSICAL)은 잘못된 데이터였다.
@@ -22453,7 +22457,7 @@ CharacterController.prototype._masteryiMarkAlphaTarget = function(alpha, unit) {
 // Extracted from CharacterController: _masteryiCalcAlphaStrikeDamage
 CharacterController.prototype._masteryiCalcAlphaStrikeDamage = function(alpha, hitIndex) {
     const q = alpha.q, lvl = alpha.lvl;
-    // PC 위키(Template:Data Master Yi/Alpha Strike): 20~100 + "총" 공격력 70%(예전엔 추가
+    // PC 위키(Template:Data Master Yi/Alpha Strike): 20~100 + "총" 공격력 60%(V26.23 - 예전 70%)(예전엔 추가
     // 공격력에 곱했다). 몬스터에게는 추가 물리 피해 60~160. 같은 대상 반복 타격은 25%.
     let base = skillVal(q.baseDamageByLevel, lvl) + q.adRatio * this.stats.attackDamage;
     if (alpha.currentTarget && alpha.currentTarget.isMonster) base += skillVal(q.monsterBonusDamageByLevel, lvl);
@@ -25086,6 +25090,7 @@ CharacterController.prototype._ezrealTickRTravel = function(dt) {
   const r = this._champData().R;
   const lvl = Math.max(1, this.skillLevels.R || 1);
   const baseDmg = skillVal(r.damageByLevel, lvl) + (r.bonusAdRatio || 0) * this._getBonusAD() + (r.apRatio || 0) * (this.stats.abilityPower || 0);
+  const minionDmg = r.minionDamageByLevel ? skillVal(r.minionDamageByLevel, lvl) + (r.minionBonusAdRatio || 0) * this._getBonusAD() + (r.minionApRatio || 0) * (this.stats.abilityPower || 0) : null;
   for (const u of getAllEnemyUnits()) {
     if (!u || u.hp <= 0 || travel.hitSet.has(u)) continue;
     if (isInSweptCircle(u, segFrom, travel.pos, travel.halfWidth)) {
@@ -25100,7 +25105,7 @@ CharacterController.prototype._ezrealTickRTravel = function(dt) {
       // 감소된 피해를 주고 포탑/억제기/넥서스는 챔피언과 동일하게 정상
       // 피해를 받아야 하므로, 이 뷰어에 별도 몬스터 시스템이 없는 만큼
       // isMinion만으로 판정한다.
-      if (u.isMinion) dmg *= (r.minionDamageMultiplier != null ? r.minionDamageMultiplier : 1);
+      if (u.isMinion) dmg = minionDmg != null ? minionDmg : dmg * (r.minionDamageMultiplier != null ? r.minionDamageMultiplier : 1); // 111차: 위키의 미니언 전용 피해
       applyDamage(u, { isUltimate: true, rawDamage: dmg, damageType: r.damageType === 'MAGICAL' ? DAMAGE_TYPE.MAGICAL : DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, source: this });
       vfx.spawn('hit', getWorldPosition(u)?.clone() || u.mesh.position.clone());
       debugSkillHit('Ezreal R', u, { dmg: dmg.toFixed(1) });
