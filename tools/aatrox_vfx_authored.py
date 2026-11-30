@@ -46,12 +46,15 @@ def q_indicator(n, mesh):
 
 
 def q_trail(n, reach, scale=1.0):
-    """휘두르기 궤적: 아트록스 등 뒤 위에서 앞 땅(reach)까지 내려치는 주황 호(공식 영상)"""
+    """휘두르기 궤적: 아트록스 등 뒤 위에서 앞 땅(reach)까지 내려치는 호. 122차: 공식 영상의 검기는 몸통이 검붉은 색이고
+    앞쪽 가장자리만 얇게 주황빛이 돈다(예전엔 주황 몸통에 노르스름한 심이라 노랗게 보였다)."""
     return system(f'Aatrox_Base_Q_Trail_0{n}', [
-        em('arc', 'Aatrox_Base_E_Temp_Trail', prim='mesh:aatrox_q_arc', isLocalOrientation=1, life=0.3, birthScale0=[scale, 1.0, reach / 400.0],
-           birthColor=[1.0, 0.45, 0.1, 1.0], Color=A([0.0, 0.15, 1.0], [[1, 1, 1, 0.2], [1, 1, 1, 1], [1, 1, 1, 0]]), pass_=4),
-        em('arc_core', 'Aatrox_Base_E_Temp_Trail', prim='mesh:aatrox_q_arc', isLocalOrientation=1, life=0.22, birthScale0=[scale * 0.5, 0.98, reach / 400.0 * 0.98],
-           birthColor=[1.0, 0.9, 0.6, 1.0], Color=A([0.0, 0.2, 1.0], [[1, 1, 1, 0.2], [1, 1, 1, 1], [1, 1, 1, 0]]), pass_=5),
+        em('arc', 'Aatrox_Base_E_Temp_Trail', prim='mesh:aatrox_q_arc', isLocalOrientation=1, life=0.32, blend=1, birthScale0=[scale, 1.0, reach / 400.0],
+           birthColor=[0.42, 0.02, 0.03, 0.95], Color=A([0.0, 0.12, 1.0], [[1, 1, 1, 0.3], [1, 1, 1, 1], [1, 1, 1, 0]]), pass_=4),  # 검붉은 몸통(알파로 덮는다)
+        em('arc_glow', 'Aatrox_Base_E_Temp_Trail', prim='mesh:aatrox_q_arc', isLocalOrientation=1, life=0.26, birthScale0=[scale * 0.9, 1.0, reach / 400.0],
+           birthColor=[0.75, 0.05, 0.03, 1.0], Color=A([0.0, 0.12, 1.0], [[1, 1, 1, 0.3], [1, 1, 1, 0.8], [1, 1, 1, 0]]), pass_=5),  # 붉은 빛(더하기)
+        em('arc_edge', 'Aatrox_Base_E_Temp_Trail', prim='mesh:aatrox_q_arc', isLocalOrientation=1, life=0.16, birthScale0=[scale * 0.25, 1.01, reach / 400.0 * 1.01],
+           birthColor=[0.9, 0.3, 0.05, 1.0], Color=A([0.0, 0.2, 1.0], [[1, 1, 1, 0.3], [1, 1, 1, 0.7], [1, 1, 1, 0]]), pass_=6),  # 앞 가장자리의 얇은 주황(짧게)
     ])
 
 
