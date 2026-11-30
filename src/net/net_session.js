@@ -665,7 +665,9 @@ function _netHiddenFrom(u, team) {
 }
 function _netHiddenFromGuest(u) { return _netHiddenFrom(u, 'RED'); }
 // 100차: 챔피언 내부 상태(재시전 창·충전·중첩·표식·아이템 재사용 대기 등) - 참가자 화면의 조준·스킬 칸·표식이 방장과 같게.
-const NET_CHAMP_STATE_KEY = /^_(ahri|ashe|chogath|darius|ezreal|garen\w*|leesin|lux|masteryi|morde|nautilus|nilah|rammus\w*|renekton|sett|shen|gwen|aatrox|varus|vex|yasuo\w*|yone|summonerMark|itemActiveCooldownUntil|rune)$/;
+// 110차: subStates(스킬 하위 상태 - 끝나는 시각)도 보낸다. 참가자 예측이 대기·걷기 동작을 고를 때 쓰는데(_idleClips·_moveClips), 예전엔 오지 않아
+// 아트록스 R 변신 중에도 참가자 화면의 내 챔피언이 평소 대기·달리기 동작을 했다(요네 Q·가렌 Q 등 하위 상태 이동 동작도 같다).
+const NET_CHAMP_STATE_KEY = /^(?:_(ahri|ashe|chogath|darius|ezreal|garen\w*|leesin|lux|masteryi|morde|nautilus|nilah|rammus\w*|renekton|sett|shen|gwen|aatrox|varus|vex|yasuo\w*|yone|summonerMark|itemActiveCooldownUntil|rune)|subStates)$/;
 function _netChampState(st, c) {
   const out = {}; let any = false;
   if (!st.csSent) st.csSent = new Map();
@@ -679,7 +681,7 @@ function _netChampState(st, c) {
   return any ? out : null;
 }
 // 참가자: 받은 내부 상태를 내 챔피언에 넣는다. 시각 값(…At·…Until·…Expires)은 방장 시계 → 내 시계로 옮긴다.
-const _NET_TIME_KEY = /(At|Until|Expires|ExpiresAt)$/;
+const _NET_TIME_KEY = /(At|Until|Expires|ExpiresAt)$|^subStates$/; // subStates 안의 값은 모두 끝나는 시각
 // 평범한 객체({})인가 - 클래스 인스턴스·Map·three.js 객체는 아니다(다른 실행 환경에서 만든 {}도 맞게)
 function _netIsPlain(x) { if (!x || typeof x !== 'object' || Array.isArray(x)) return false; const p = Object.getPrototypeOf(x); return p === null || p === Object.prototype || (p.constructor && p.constructor.name === 'Object' && Object.getPrototypeOf(p) === null); }
 function _netTimeShift(v, key, off, inTime) {

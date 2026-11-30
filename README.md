@@ -2745,3 +2745,15 @@ PC 위키 Minion 기준이다(검색 요약 대조).
 - 날개는 평소 동작에서 접혀 늘어져 있고(원작 기본 모습), R 변신(Spell4)에서 펼쳐져 R 대기·달리기·평타 동작을 그대로 따른다 - GLB 동작이 움직이므로 코드는 필요 없다.
 - 108차의 대체 날개(뼈를 이어 만든 막)는 지웠다.
 - **점검:** `qa_aatrox`, `champ_motion_check aatrox` 통과, 바닥 맞춤 변화 없음, 앞·뒤 근접 화면으로 날개 확인.
+
+## 110차: 그웬·아트록스 점검 - 온라인 참가자 화면의 변신 동작 수정
+- **수치 대조(리그 오브 레전드 위키):** 기본 능력치(Module:ChampionData - 그웬 V26.16, 아트록스 V26.19)와 스킬 수치(Template:Data Gwen/*·Aatrox/*)가 모두 맞다.
+  - 위키 스킬 틀에 없는 아트록스 W 둔화 25~35%·R 받는 회복 +50~100%는 위키 패치 기록(Aatrox/Patch history)의 마지막 변경값과 맞는다.
+- **고친 것 - 온라인에서 아트록스 R 변신 동작:** 참가자가 아트록스로 R을 쓰면 방장 쪽은 변신했는데 참가자 화면의 내 챔피언은 평소 대기·달리기 동작을 했다.
+  참가자 예측은 대기·걷기 동작을 스킬 하위 상태(`subStates`)로 고르는데, 이 값이 참가자에게 오지 않았다 → 챔피언 내부 상태와 함께 보낸다(끝나는 시각은 참가자 시계로 바꿔서).
+  하위 상태로 이동 동작이 바뀌는 다른 챔피언(요네 Q·가렌 Q 등)도 같이 맞는다.
+- **새 점검:** `tools/e2e_glb/qa_gwen_aatrox_online.js`(`CHAMP=gwen|aatrox`) - 참가자가 그웬·아트록스로 스킬을 쓰면 방장이 판정하고 상태·메시가 참가자에게 오는지.
+  - 그웬: Q 피해, W 안개 상태·메시 복제·안개 밖 가렌이 그웬을 못 노림, R 1·2번째 시전 피해·둔화·재시전 횟수.
+  - 아트록스: Q 1타 피해·다음 단계, W 사슬 피해·둔화·사슬 메시, R 변신(참가자 화면 Idle_Ult_Base)·크기 +5%.
+- **점검 결과:** 단위 테스트 전체, `qa_gwen`, `qa_aatrox`, `qa_skills_check gwen aatrox`, `champ_motion_check gwen aatrox`, `qa_champ_switch`, `qa_enemy_bot`, `qa_bot_sweep`, `library_check`, `minion_ai_check`, `qa_shen`, `keys_check`, `spells_check`, 온라인 점검(`qa_online_check`·`qa_online_feel`·`qa_online_lagcomp`·`qa_online_ping`·`qa_shen_online`) 통과.
+  - `qa_aatrox`(Q 연속 시전·R 이동 속도 감소)·`qa_enemy_bot`·`qa_online_check`·`qa_online_lagcomp`는 브라우저 3개를 동시에 돌리면 프레임이 느려져 가끔 실패하고, 하나씩 돌리면 통과한다(시간에 민감한 점검 - 게임 문제 아님).
