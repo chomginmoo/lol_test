@@ -1,3 +1,6 @@
+// 113차: 원작 형식 이펙트(chogath_lol_vfx.js) - 그 파일이 없어도(테스트 등) 스킬은 그대로 돈다
+function _choLolPlay(c, name, at, opts) { return typeof chogathLolPlay === 'function' ? chogathLolPlay(c, name, at, opts) : false; }
+function _choLolOn() { return typeof chogathLolVfxActive === 'function' && chogathLolVfxActive(); }
 // Extracted from CharacterController: _chogathOnKill
 CharacterController.prototype._chogathOnKill = function(target) { 
     const cd = this._champData(); if (!cd) return;
@@ -8,6 +11,7 @@ CharacterController.prototype._chogathOnKill = function(target) {
     this.hp = Math.min(this.maxHp, this.hp + heal * getHealReceivedMultiplier(this));
     this.mp = Math.min(this.maxMp, this.mp + mana);
     updateBars(this);
+    _choLolPlay(this, 'Chogath_Base_P_heal', 'unit'); // 113차: 처치하면 몸에서 초록 불꽃(공식 영상)
     debugSkillHit("Cho'Gath passive (육식)", target, { heal: Math.round(heal), mana: Math.round(mana) });
   
 };
@@ -30,7 +34,7 @@ CharacterController.prototype._chogathCastQ = function(mouseWorldPoint, free) {
     if (rawDist > 1e-4) dir.normalize(); else dir.set(0, 0, 1);
     this.faceDirectionInstant(dir); // 31차: 지정 지점을 바라보고 시전(예전엔 몸을 돌리지 않았다)
     const impactPoint = origin.clone().addScaledVector(dir, Math.min(rawDist, lolRangeToWorld(q.range)));
-    vfx.spawn('q', origin);
+    if (!_choLolOn()) vfx.spawn('q', origin); // 113차: 원작 형식 이펙트를 쓰면 시전 순간의 예전 이펙트(하늘색 폭발)는 내지 않는다
     const actionSafety = this._champTimeout(() => {
       if (this.championId !== 'chogath' || this.currentActionKey !== 'chogathQ') return;
       console.warn('[ACTION SAFETY] chogath Q stale lock cleared');
@@ -44,6 +48,7 @@ CharacterController.prototype._chogathCastQ = function(mouseWorldPoint, free) {
       // 정확한 파열 폭발 반경이 기획안에 없어(사거리 950은 "시전 가능
       // 거리") 근접 판정 반경(200)으로 근사한다 - 섹션 18 원칙에 따라
       // 새 피해 수치를 만들지는 않았고, 오직 판정 반경만 근사치다.
+      _choLolPlay(this, 'Chogath_Base_Q_cas', 'fixed', { position: impactPoint, dir }); // 113차: 원작 분출(가시 고리·주황 섬광·보라 연기)
       const hits = findEnemiesInRadius(impactPoint, q.radius || 250); // PC 위키: 반경 250(예전 200)
       if (hits.length) {
         for (const h of hits) {
@@ -63,6 +68,8 @@ CharacterController.prototype._chogathCastQ = function(mouseWorldPoint, free) {
     // 파열 예고(원작): 시전이 끝나면 착탄 지점(반경 250)에 균열이 보였다가 0.627초 뒤 터진다. PC 위키: 이 연출은
     // 덤불·전장의 안개 안에서도 보인다 → 시야와 무관하게 모두에게 보인다(visibility 'always').
     this._champTimeout(() => {
+      // 113차: 원작 형식 예고 원(파랑-보라 얇은 원 - 공식 영상). 못 읽었으면 예전 예고(보라 균열)
+      if (_choLolPlay(this, 'Chogath_Base_Q_Ally_team', 'fixed', { position: impactPoint })) return;
       if (typeof skillTelegraphs !== 'undefined') skillTelegraphs.spawn({ shape: 'circle', center: impactPoint, radius: q.radius || 250, duration: q.impactDelay, color: 0xb04dff, team: this.team, owner: this, visibility: 'always', texture: 'base_cracks_gradient.png', opacity: 0.75, pulse: true });
     }, q.castTime * 1000);
     void t; // 폭발은 시전자가 움직여도 일어난다 - 행동 타이머(_actionTimers)에 넣지 않아 이동으로 취소되지 않게 한다
@@ -100,7 +107,10 @@ CharacterController.prototype._chogathCastW = function(free, mouseWorldPoint = n
       const aim = new THREE.Vector3().subVectors(mouseWorldPoint, this.root.position).setY(0);
       if (aim.lengthSq() > 1e-6) { forward = aim.normalize(); this.faceDirectionInstant(forward); }
     }
-    vfx.spawn('w', this.root.position.clone());
+    if (!_choLolOn()) vfx.spawn('w', this.root.position.clone());
+    // 113차: 원작 형식 음파 - 공식 영상에서 초가스가 몸을 젖힌 뒤(시전 시작 약 0.25초) 입에서 불꽃이 터지며 부채꼴을 휩쓴다
+    const wFx = this._champTimeout(() => { _choLolPlay(this, 'Chogath_Base_W_cas', 'fixed', { position: this.root.position, dir: forward }); }, (w.castTime || 0.5) * 500);
+    this._actionTimers.push(wFx);
     const t = this._champTimeout(() => {
       const hits = findEnemiesInRadius(this.root.position, w.range, { forward, maxAngleDeg: w.coneAngleDeg / 2 });
       if (hits.length) {
@@ -109,6 +119,7 @@ CharacterController.prototype._chogathCastW = function(free, mouseWorldPoint = n
           const hpB = h.unit.hp, flB = isFlooredTrainingDummy(h.unit);
           const dealt = applyDamage(h.unit, { rawDamage: dmg, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this }) || 0;
           const wouldKill = !flB && hpB > 0 && hpB <= dealt;
+          _choLolPlay(this, 'Chogath_Base_W_tar', 'unit', { unit: h.unit });
           applyStatus(h.unit, { id: 'chogathW_silence', type: 'SILENCE', duration: skillVal(w.silenceDurationByLevel, lvl), value: 1 });
           if (wouldKill) this._chogathOnKill(h.unit);
         }
@@ -127,7 +138,7 @@ CharacterController.prototype._chogathCastE = function(free) {
     if (isCrowdControlled(this)) return;
     if (!this._payCost('E', free)) return;
     this._chogath.eChargesRemaining = this._champData().E.charges;
-    vfx.spawn('e', this.root.position.clone());
+    if (!_choLolPlay(this, 'Chogath_Base_E_Cas', 'unit')) vfx.spawn('e', this.root.position.clone()); // 113차: 몸을 감싸는 보랏빛(공식 영상)
     debugSkillHit("Cho'Gath E (활성화)", this, { charges: this._chogath.eChargesRemaining });
   
 };
@@ -160,6 +171,12 @@ CharacterController.prototype._chogathEOnHit = function(target) {
       const size = chogathFeastBonus(this).sizePercent / 100; // 0~1
       const width = steps[Math.min(steps.length - 1, Math.floor(size * (steps.length - 1) + 1e-9))];
       for (const u of findEnemiesInLine(o, dir, e.rangeMax, width)) if (u !== target && !u.isTurret && !u.isStructure) targets.push(u);
+    }
+    // 113차: 원작 가시(Chogath_Base_E_mis, 크기 단계별) - 초가스에서 대상 쪽 직선(사거리 650)을 따라 나아간다. 대상에는 분홍 번쩍임.
+    if (_choLolOn()) {
+      const eDir = new THREE.Vector3(tp.x - o.x, 0, tp.z - o.z);
+      _choLolPlay(this, (typeof chogathLolEMisName === 'function' ? chogathLolEMisName(this) : 'Chogath_Base_E_mis'), 'path', { position: o, dir: eDir.lengthSq() > 1e-8 ? eDir : null, length: lolRangeToWorld(e.rangeMax || 650), speed: lolRangeToWorld(e.vfxSpeed || 2000) });
+      _choLolPlay(this, 'Chogath_Base_E_tar', 'unit', { unit: target });
     }
     for (const unit of targets) {
       const dmg = skillVal(e.perHitDamageByLevel, lvl) + e.apRatio * this.stats.abilityPower
@@ -226,7 +243,12 @@ CharacterController.prototype._chogathCastR = function(free) {
     const t = this._champTimeout(() => {
       if (this.currentActionKey !== 'chogathR') return;
       this.currentActionKey = null; this.currentPhase = null;
-      if (target && target.hp > 0) { vfx.spawn('r', this.root.position.clone()); this._chogathROnHit(target); }
+      if (target && target.hp > 0) {
+        // 113차: 원작 형식 - 초가스→대상 보라 줄, 대상에 큰 분홍 섬광과 물어뜯기(공식 영상). 못 읽었으면 예전 폭발
+        if (_choLolPlay(this, 'Chogath_Base_R_tar', 'fixed', { position: getWorldPosition(target) || target.mesh.position })) _choLolPlay(this, 'Chogath_Base_R_mis', 'unit', { target }); // 대상 자리에 둔다(처치되면 대상 몸이 숨어 따라 붙은 이펙트도 숨었다)
+        else vfx.spawn('r', this.root.position.clone());
+        this._chogathROnHit(target);
+      }
       this._resumeAfterAction();
     }, (r.castTime || 0.25) * 1000);
     this._actionTimers.push(t);
@@ -239,6 +261,7 @@ CharacterController.prototype._chogathCastR = function(free) {
 CharacterController.prototype._tickSizeScale = function(dt) {
   // 83차: 크기 적용은 공용 setUnitSizeMod(model_scale.js)로 - 다른 크기 효과(강철심장 등)와 더해진다.
   if (this.championId !== 'chogath') return;
+  if (typeof chogathLolVfxLoad === 'function') chogathLolVfxLoad(); // 113차: 원작 형식 이펙트 데이터를 미리 읽어 둔다(한 번만)
   const target = typeof chogathFeastBonus === 'function' ? 1 + chogathFeastBonus(this).sizePercent / 100 : 1;
   const cur = (this._sizeMods && this._sizeMods.chogathFeast) || 1;
   if (Math.abs(target - cur) < 1e-4) return;

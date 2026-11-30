@@ -7724,6 +7724,15 @@ function lolVfxFrame(em, ageSec, birthFrameRateMul, sharedRand) {
   return start + (Math.floor(f) % n + n) % n;
 }
 
+/* ===== src/vfx/lol_vfx_mesh_data.js ===== */
+// 113차: tools/obj_to_lol_mesh.py가 만든 파일 - 원작 이펙트 메시(CommunityDragon OBJ, 묶인 자세). 손으로 고치지 않는다.
+// 형식: [꼭짓점 수, 위치 x,y,z(×10 정수)..., uv u,v(×1000 정수, OBJ의 v를 그대로)..., 삼각형 꼭짓점 번호...]
+const LOL_VFX_MESH_DATA = {
+  chogath_base_q_spikes01_skinned: [264,660,-36,-619,675,-43,-677,702,28,-658,701,21,-704,655,28,-704,616,-36,-662,649,38,-652,611,-26,-614,664,78,-667,722,67,-676,722,57,-725,673,67,-725,684,115,-742,662,143,-665,740,115,-687,742,87,-745,705,154,-775,789,99,-791,809,226,-811,720,254,-782,694,186,-697,772,154,-708,780,254,-722,801,379,-804,729,389,-784,725,385,-728,710,254,-712,782,389,-732,747,516,-749,696,514,-737,698,507,-700,734,514,-698,649,658,-651,901,-51,35,958,-59,-2,964,35,38,1000,27,-2,964,35,-41,901,-51,-39,919,50,-2,860,-36,-2,942,103,-2,994,89,41,1032,74,-2,994,89,-44,1016,153,-50,939,190,-2,1016,153,46,1063,115,-2,1057,205,-60,988,248,-2,1057,205,56,1135,131,-2,1165,301,-2,1074,340,-53,1012,339,-2,1074,340,50,1154,507,-2,1083,521,-47,1036,515,-2,1083,521,44,1069,691,-2,1021,688,-35,994,679,-2,1021,688,32,918,882,-2,619,-36,660,677,-43,675,658,28,702,704,21,701,704,28,655,662,-36,616,652,38,649,614,-26,611,667,78,664,676,67,722,725,57,722,725,67,673,742,115,684,665,143,662,687,115,740,745,87,742,775,154,705,791,99,789,811,226,809,782,254,720,697,186,694,708,154,772,722,254,780,804,379,801,784,389,729,728,385,725,712,254,710,732,389,782,749,516,747,737,514,696,700,507,698,698,514,734,651,658,649,-35,-51,901,2,-59,958,-38,35,964,2,27,1000,41,35,964,39,-51,901,2,50,919,2,-36,860,2,103,942,-41,89,994,2,74,1032,44,89,994,50,153,1016,2,190,939,-46,153,1016,2,115,1063,60,205,1057,2,248,988,-56,205,1057,2,131,1135,2,301,1165,53,340,1074,2,339,1012,-50,340,1074,2,507,1154,47,521,1083,2,515,1036,-44,521,1083,2,691,1069,35,688,1021,2,679,994,-32,688,1021,2,882,918,-660,-36,619,-675,-43,677,-702,28,658,-701,21,704,-655,28,704,-616,-36,662,-649,38,652,-611,-26,614,-664,78,667,-722,67,676,-722,57,725,-673,67,725,-684,115,742,-662,143,665,-740,115,687,-742,87,745,-705,154,775,-789,99,791,-809,226,811,-720,254,782,-694,186,697,-772,154,708,-780,254,722,-801,379,804,-729,389,784,-725,385,728,-710,254,712,-782,389,732,-747,516,749,-696,514,737,-698,507,700,-734,514,698,-649,658,651,-901,-51,-35,-958,-59,2,-964,35,-38,-1000,27,2,-964,35,41,-901,-51,39,-919,50,2,-860,-36,2,-942,103,2,-994,89,-41,-1032,74,2,-994,89,44,-1016,153,50,-939,190,2,-1016,153,-46,-1063,115,2,-1057,205,60,-988,248,2,-1057,205,-56,-1135,131,2,-1165,301,2,-1074,340,53,-1012,339,2,-1074,340,-50,-1154,507,2,-1083,521,47,-1036,515,2,-1083,521,-44,-1069,691,2,-1021,688,35,-994,679,2,-1021,688,-32,-918,882,2,-619,-36,-660,-677,-43,-675,-658,28,-702,-704,21,-701,-704,28,-655,-662,-36,-616,-652,38,-649,-614,-26,-611,-667,78,-664,-676,67,-722,-725,57,-722,-725,67,-673,-742,115,-684,-665,143,-662,-687,115,-740,-745,87,-742,-775,154,-705,-791,99,-789,-811,226,-809,-782,254,-720,-697,186,-694,-708,154,-772,-722,254,-780,-804,379,-801,-784,389,-729,-728,385,-725,-712,254,-710,-732,389,-782,-749,516,-747,-737,514,-696,-700,507,-698,-698,514,-734,-651,658,-649,35,-51,-901,-2,-59,-958,38,35,-964,-2,27,-1000,-41,35,-964,-39,-51,-901,-2,50,-919,-2,-36,-860,-2,103,-942,41,89,-994,-2,74,-1032,-44,89,-994,-50,153,-1016,-2,190,-939,46,153,-1016,-2,115,-1063,-60,205,-1057,-2,248,-988,56,205,-1057,-2,131,-1135,-2,301,-1165,-53,340,-1074,-2,339,-1012,50,340,-1074,-2,507,-1154,-47,521,-1083,-2,515,-1036,44,521,-1083,-2,691,-1069,-35,688,-1021,-2,679,-994,32,688,-1021,-2,882,-918,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,948,798,985,618,878,577,777,674,858,719,878,577,972,399,889,384,834,390,805,577,889,384,874,203,817,206,785,215,817,206,697,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,777,674,858,719,948,798,985,618,878,577,805,577,878,577,972,399,889,384,834,390,889,384,874,203,817,206,785,215,817,206,697,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,948,798,985,618,878,577,777,674,858,719,878,577,972,399,889,384,834,390,805,577,889,384,874,203,817,206,785,215,817,206,697,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,777,674,858,719,948,798,985,618,878,577,805,577,878,577,972,399,889,384,834,390,889,384,874,203,817,206,785,215,817,206,697,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,948,798,985,618,878,577,777,674,858,719,878,577,972,399,889,384,834,390,805,577,889,384,874,203,817,206,785,215,817,206,697,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,777,674,858,719,948,798,985,618,878,577,805,577,878,577,972,399,889,384,834,390,889,384,874,203,817,206,785,215,817,206,697,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,948,798,985,618,878,577,777,674,858,719,878,577,972,399,889,384,834,390,805,577,889,384,874,203,817,206,785,215,817,206,697,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,777,674,858,719,948,798,985,618,878,577,805,577,878,577,972,399,889,384,834,390,889,384,874,203,817,206,785,215,817,206,697,0,0,1,2,2,1,3,1,4,3,5,4,1,5,6,4,7,6,5,7,0,6,6,0,2,6,2,8,8,2,9,2,3,9,9,3,10,3,11,10,4,11,3,4,8,11,6,8,4,11,8,12,12,8,13,13,8,14,14,8,9,9,10,14,14,10,15,10,12,15,11,12,10,12,16,15,15,16,17,17,16,18,18,16,19,20,19,16,12,20,16,13,20,12,14,20,13,21,20,14,14,15,21,21,15,17,18,21,17,22,21,18,23,22,18,18,19,23,23,19,24,19,25,24,26,25,19,26,19,20,20,22,26,21,22,20,22,25,26,27,25,22,27,22,23,23,28,27,23,24,28,28,24,29,25,29,24,30,29,25,30,25,31,31,25,27,27,28,31,31,28,32,28,29,32,30,32,29,32,30,31,33,34,35,35,34,36,34,37,36,38,37,34,38,39,37,40,39,38,40,33,39,39,33,35,39,35,41,41,35,42,35,36,42,42,36,43,36,44,43,37,44,36,37,41,44,39,41,37,44,41,45,45,41,46,46,41,47,47,41,42,47,42,48,48,42,43,43,44,48,48,44,45,45,49,48,45,50,49,46,50,45,47,50,46,51,50,47,47,48,51,51,48,52,48,49,52,52,49,53,53,49,54,50,54,49,55,54,50,50,56,55,51,56,50,56,51,53,53,51,52,57,56,53,53,54,57,57,54,58,54,59,58,55,59,54,56,59,55,60,59,56,60,56,57,57,61,60,57,58,61,61,58,62,59,62,58,63,62,59,63,59,64,64,59,60,60,61,64,64,61,65,61,62,65,63,65,62,65,63,64,66,67,68,68,67,69,67,70,69,71,70,67,71,72,70,73,72,71,73,66,72,72,66,68,72,68,74,74,68,75,68,69,75,75,69,76,69,77,76,70,77,69,70,74,77,72,74,70,77,74,78,78,74,79,79,74,80,80,74,75,75,76,80,80,76,81,76,78,81,77,78,76,78,82,81,81,82,83,83,82,84,84,82,85,86,85,82,78,86,82,79,86,78,80,86,79,87,86,80,80,81,87,87,81,83,84,87,83,88,87,84,89,88,84,84,85,89,89,85,90,85,91,90,92,91,85,92,85,86,86,88,92,87,88,86,88,91,92,93,91,88,93,88,89,89,94,93,89,90,94,94,90,95,91,95,90,96,95,91,96,91,97,97,91,93,93,94,97,97,94,98,94,95,98,96,98,95,98,96,97,99,100,101,101,100,102,100,103,102,104,103,100,104,105,103,106,105,104,106,99,105,105,99,101,105,101,107,107,101,108,101,102,108,108,102,109,102,110,109,103,110,102,103,107,110,105,107,103,110,107,111,111,107,112,112,107,113,113,107,108,113,108,114,114,108,109,109,110,114,114,110,111,111,115,114,111,116,115,112,116,111,113,116,112,117,116,113,113,114,117,117,114,118,114,115,118,118,115,119,119,115,120,116,120,115,121,120,116,116,122,121,117,122,116,122,117,119,119,117,118,123,122,119,119,120,123,123,120,124,120,125,124,121,125,120,122,125,121,126,125,122,126,122,123,123,127,126,123,124,127,127,124,128,125,128,124,129,128,125,129,125,130,130,125,126,126,127,130,130,127,131,127,128,131,129,131,128,131,129,130,132,133,134,134,133,135,133,136,135,137,136,133,137,138,136,139,138,137,139,132,138,138,132,134,138,134,140,140,134,141,134,135,141,141,135,142,135,143,142,136,143,135,136,140,143,138,140,136,143,140,144,144,140,145,145,140,146,146,140,141,141,142,146,146,142,147,142,144,147,143,144,142,144,148,147,147,148,149,149,148,150,150,148,151,152,151,148,144,152,148,145,152,144,146,152,145,153,152,146,146,147,153,153,147,149,150,153,149,154,153,150,155,154,150,150,151,155,155,151,156,151,157,156,158,157,151,158,151,152,152,154,158,153,154,152,154,157,158,159,157,154,159,154,155,155,160,159,155,156,160,160,156,161,157,161,156,162,161,157,162,157,163,163,157,159,159,160,163,163,160,164,160,161,164,162,164,161,164,162,163,165,166,167,167,166,168,166,169,168,170,169,166,170,171,169,172,171,170,172,165,171,171,165,167,171,167,173,173,167,174,167,168,174,174,168,175,168,176,175,169,176,168,169,173,176,171,173,169,176,173,177,177,173,178,178,173,179,179,173,174,179,174,180,180,174,175,175,176,180,180,176,177,177,181,180,177,182,181,178,182,177,179,182,178,183,182,179,179,180,183,183,180,184,180,181,184,184,181,185,185,181,186,182,186,181,187,186,182,182,188,187,183,188,182,188,183,185,185,183,184,189,188,185,185,186,189,189,186,190,186,191,190,187,191,186,188,191,187,192,191,188,192,188,189,189,193,192,189,190,193,193,190,194,191,194,190,195,194,191,195,191,196,196,191,192,192,193,196,196,193,197,193,194,197,195,197,194,197,195,196,198,199,200,200,199,201,199,202,201,203,202,199,203,204,202,205,204,203,205,198,204,204,198,200,204,200,206,206,200,207,200,201,207,207,201,208,201,209,208,202,209,201,202,206,209,204,206,202,209,206,210,210,206,211,211,206,212,212,206,207,207,208,212,212,208,213,208,210,213,209,210,208,210,214,213,213,214,215,215,214,216,216,214,217,218,217,214,210,218,214,211,218,210,212,218,211,219,218,212,212,213,219,219,213,215,216,219,215,220,219,216,221,220,216,216,217,221,221,217,222,217,223,222,224,223,217,224,217,218,218,220,224,219,220,218,220,223,224,225,223,220,225,220,221,221,226,225,221,222,226,226,222,227,223,227,222,228,227,223,228,223,229,229,223,225,225,226,229,229,226,230,226,227,230,228,230,227,230,228,229,231,232,233,233,232,234,232,235,234,236,235,232,236,237,235,238,237,236,238,231,237,237,231,233,237,233,239,239,233,240,233,234,240,240,234,241,234,242,241,235,242,234,235,239,242,237,239,235,242,239,243,243,239,244,244,239,245,245,239,240,245,240,246,246,240,241,241,242,246,246,242,243,243,247,246,243,248,247,244,248,243,245,248,244,249,248,245,245,246,249,249,246,250,246,247,250,250,247,251,251,247,252,248,252,247,253,252,248,248,254,253,249,254,248,254,249,251,251,249,250,255,254,251,251,252,255,255,252,256,252,257,256,253,257,252,254,257,253,258,257,254,258,254,255,255,259,258,255,256,259,259,256,260,257,260,256,261,260,257,261,257,262,262,257,258,258,259,262,262,259,263,259,260,263,261,263,260,263,261,262],
+  chogath_base_e_mis_spikesingle_mesh: [33,12,-635,2,0,-633,-17,29,-522,-4,0,-522,-30,-29,-522,-4,-12,-635,2,0,-521,30,0,-633,17,0,-447,47,42,-444,-7,0,-450,-47,-42,-444,-7,-48,-349,-12,0,-368,72,48,-349,-12,0,-359,-72,-58,-249,13,0,-267,93,58,-249,13,0,-264,-93,0,-92,-79,-52,-66,19,0,-93,79,52,-66,19,0,196,-59,-45,219,12,0,209,59,45,219,12,0,432,-38,-33,438,10,0,433,38,33,438,10,0,635,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,777,674,858,719,948,798,985,618,878,577,805,577,878,577,972,399,889,384,834,390,889,384,874,203,817,206,785,215,817,206,697,0,0,1,2,2,1,3,1,4,3,5,4,1,5,6,4,7,6,5,7,0,6,6,0,2,6,2,8,8,2,9,2,3,9,9,3,10,3,11,10,4,11,3,4,8,11,6,8,4,11,8,12,12,8,13,13,8,14,14,8,9,14,9,15,15,9,10,10,11,15,15,11,12,12,16,15,12,17,16,13,17,12,14,17,13,18,17,14,14,15,18,18,15,19,15,16,19,19,16,20,20,16,21,17,21,16,22,21,17,17,23,22,18,23,17,23,18,20,20,18,19,24,23,20,20,21,24,24,21,25,21,26,25,22,26,21,23,26,22,27,26,23,27,23,24,24,28,27,24,25,28,28,25,29,26,29,25,30,29,26,30,26,31,31,26,27,27,28,31,31,28,32,28,29,32,30,32,29,32,30,31],
+  chogath_base_e_mis_spiketripple_mesh: [99,12,-742,965,0,-740,946,29,-629,959,0,-629,932,-29,-629,959,-12,-742,965,0,-628,993,0,-740,979,0,-554,1010,42,-551,956,0,-558,916,-42,-551,956,-48,-456,951,0,-476,1035,48,-456,951,0,-467,891,-58,-356,976,0,-374,1056,58,-356,976,0,-371,869,0,-199,884,-52,-173,981,0,-200,1042,52,-173,981,0,89,904,-45,112,975,0,102,1022,45,112,975,0,325,925,-33,331,973,0,326,1001,33,331,973,0,527,963,-842,-551,-472,-819,-549,-473,-845,-438,-454,-807,-438,-466,-816,-438,-504,-830,-551,-493,-860,-437,-497,-848,-549,-490,-875,-363,-505,-849,-360,-441,-793,-367,-458,-807,-360,-515,-800,-265,-517,-896,-285,-517,-847,-265,-434,-771,-275,-445,-816,-165,-538,-915,-183,-528,-874,-165,-438,-753,-180,-435,-766,-8,-442,-824,18,-535,-902,-9,-521,-876,18,-446,-783,280,-452,-821,303,-527,-885,293,-511,-867,303,-448,-801,516,-462,-826,522,-515,-867,517,-501,-859,522,-458,-834,718,-481,830,-338,-493,819,-336,-473,816,-225,-504,807,-225,-466,845,-225,-454,842,-338,-472,860,-224,-497,848,-336,-490,875,-150,-505,807,-147,-515,793,-153,-458,849,-147,-441,847,-52,-434,896,-71,-517,800,-52,-517,771,-62,-445,874,48,-438,915,30,-528,816,48,-538,753,33,-435,766,205,-442,876,231,-446,902,204,-521,824,231,-535,783,493,-452,867,516,-448,885,506,-511,821,516,-527,801,729,-462,859,735,-458,867,730,-501,826,735,-515,834,932,-481,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,777,674,858,719,948,798,985,618,878,577,805,577,878,577,972,399,889,384,834,390,889,384,874,203,817,206,785,215,817,206,697,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,777,674,858,719,948,798,985,618,878,577,805,577,878,577,972,399,889,384,834,390,889,384,874,203,817,206,785,215,817,206,697,0,673,991,740,1000,747,900,789,908,747,900,673,991,694,884,625,975,721,827,783,843,827,858,783,843,809,774,719,735,809,774,864,815,858,719,777,674,858,719,948,798,985,618,878,577,805,577,878,577,972,399,889,384,834,390,889,384,874,203,817,206,785,215,817,206,697,0,0,1,2,2,1,3,1,4,3,5,4,1,5,6,4,7,6,5,7,0,6,6,0,2,6,2,8,8,2,9,2,3,9,9,3,10,3,11,10,4,11,3,4,8,11,6,8,4,11,8,12,12,8,13,13,8,14,14,8,9,14,9,15,15,9,10,10,11,15,15,11,12,12,16,15,12,17,16,13,17,12,14,17,13,18,17,14,14,15,18,18,15,19,15,16,19,19,16,20,20,16,21,17,21,16,22,21,17,17,23,22,18,23,17,23,18,20,20,18,19,24,23,20,20,21,24,24,21,25,21,26,25,22,26,21,23,26,22,27,26,23,27,23,24,24,28,27,24,25,28,28,25,29,26,29,25,30,29,26,30,26,31,31,26,27,27,28,31,31,28,32,28,29,32,30,32,29,32,30,31,33,34,35,35,34,36,34,37,36,38,37,34,38,39,37,40,39,38,40,33,39,39,33,35,39,35,41,41,35,42,35,36,42,42,36,43,36,44,43,37,44,36,37,41,44,39,41,37,44,41,45,45,41,46,46,41,47,47,41,42,47,42,48,48,42,43,43,44,48,48,44,45,45,49,48,45,50,49,46,50,45,47,50,46,51,50,47,47,48,51,51,48,52,48,49,52,52,49,53,53,49,54,50,54,49,55,54,50,50,56,55,51,56,50,56,51,53,53,51,52,57,56,53,53,54,57,57,54,58,54,59,58,55,59,54,56,59,55,60,59,56,60,56,57,57,61,60,57,58,61,61,58,62,59,62,58,63,62,59,63,59,64,64,59,60,60,61,64,64,61,65,61,62,65,63,65,62,65,63,64,66,67,68,68,67,69,67,70,69,71,70,67,71,72,70,73,72,71,73,66,72,72,66,68,72,68,74,74,68,75,68,69,75,75,69,76,69,77,76,70,77,69,70,74,77,72,74,70,77,74,78,78,74,79,79,74,80,80,74,75,80,75,81,81,75,76,76,77,81,81,77,78,78,82,81,78,83,82,79,83,78,80,83,79,84,83,80,80,81,84,84,81,85,81,82,85,85,82,86,86,82,87,83,87,82,88,87,83,83,89,88,84,89,83,89,84,86,86,84,85,90,89,86,86,87,90,90,87,91,87,92,91,88,92,87,89,92,88,93,92,89,93,89,90,90,94,93,90,91,94,94,91,95,92,95,91,96,95,92,96,92,97,97,92,93,93,94,97,97,94,98,94,95,98,96,98,95,98,96,97],
+};
+
 /* ===== src/vfx/lol_vfx_meshes.js ===== */
 /* lol_vfx_meshes.js — 107차: 메시 입자(VfxPrimitiveMesh)의 근사 모양
  * 원작 메시(.scb)는 CommunityDragon 등 공개 자료에 없다(텍스처·정의만 공개). 그래서 메시 이름마다 모양을 만들어 둔다.
@@ -7817,6 +7826,20 @@ function lolMeshShenSword(sign = 1, axis = 'y', hiltOnly = false, k = 1) {
   return { parts, closed: true };
 }
 
+
+// 113차: 원작 메시(CommunityDragon OBJ → lol_vfx_mesh_data.js)를 삼각형 모양으로. k=[x,y,z] 배율, rotY=Y축 회전(도)
+function lolMeshFromData(name, k = [1, 1, 1], rotY = 0, rotX = 0) { // rotX: X축으로 먼저 기울임(도, +는 위쪽(+Y)을 앞(+Z)으로)
+  const d = typeof LOL_VFX_MESH_DATA !== 'undefined' && LOL_VFX_MESH_DATA[name]; if (!d) return null;
+  const n = d[0], c = Math.cos(rotY * _lolDeg), sn = Math.sin(rotY * _lolDeg), cx = Math.cos(rotX * _lolDeg), sx = Math.sin(rotX * _lolDeg), pos = [], uv = [];
+  for (let i = 0; i < n; i++) {
+    const x = d[1 + i * 3] / 10 * k[0], y0 = d[2 + i * 3] / 10 * k[1], z0 = d[3 + i * 3] / 10 * k[2];
+    const y = y0 * cx - z0 * sx, z = y0 * sx + z0 * cx;
+    pos.push([x * c + z * sn, y, -x * sn + z * c]);
+    uv.push([d[1 + n * 3 + i * 2] / 1000, d[2 + n * 3 + i * 2] / 1000]);
+  }
+  return { pos, uv, idx: d.slice(1 + n * 5), original: true };
+}
+
 // 원작 메시 이름(파일 이름, 소문자) → 근사 모양
 const LOL_VFX_MESH_SHAPES = {
   nilah_skin01_flatplane: () => lolMeshPlane(100, 100),
@@ -7876,11 +7899,25 @@ const LOL_VFX_MESH_SHAPES = {
     const ang = a * Math.PI * 2;
     return { p: [Math.sin(ang) * 60, 40 * (1 - b), Math.cos(ang) * 60], uv: [a * 2, b], a: Math.sin(b * Math.PI) };
   }),
+  // 113차: 초가스 - 원작 메시(OBJ로 공개된 .skn, 묶인 자세). 뼈 애니메이션(.anm)은 공개되지 않았다.
+  chogath_base_q_spikes01_skinned: () => lolMeshFromData('chogath_base_q_spikes01_skinned'), // Q 바깥 가시 고리(반지름 117, 높이 88)
+  chogath_base_q_spikes01: () => lolMeshFromData('chogath_base_q_spikes01_skinned'), // 같은 가시 고리의 .scb(표면에서 조각이 생긴다 - emissionMeshName)
+  chogath_base_q_spikes02: () => lolMeshFromData('chogath_base_q_spikes01_skinned', [0.6, 0.8, 0.6], 15), // 안쪽 작은 가시(.scb 미공개 - 바깥 고리를 줄여 근사)
+  // E 가시: 묶인 자세는 똑바로 선 모양이다. 뼈 애니메이션이 없어 공식 영상처럼 진행 방향(+Z)으로 55° 기울여 둔다
+  chogath_base_e_mis_spikesingle_mesh: () => lolMeshFromData('chogath_base_e_mis_spikesingle_mesh', [1.6, 1, 1.6], 0, 55), // E 가시 하나
+  chogath_base_e_mis_spiketripple_mesh: () => lolMeshFromData('chogath_base_e_mis_spiketripple_mesh', [1, 1, 1], 0, 55), // E 가시 세 개
+  // 113차: 초가스 W 부채꼴 판(직접 쓴 정의용 - 원작 메시 이름이 아님): 초가스 발밑(z 0)에서 앞으로 700, 폭 ±400(사거리 650·60°를 덮는다)
+  chogath_w_cone: () => lolMeshPlane(400, 700, 0),
+  // W 부채꼴 안을 채우는 판: 60°·반지름 650(위키), 가장자리로 갈수록 흐려진다(꼭짓점 알파). u = 각도 방향, v = 초가스 → 끝
+  chogath_w_fan: () => _lolMeshGrid(8, 24, (a, b) => {
+    const ang = (-30 + 60 * a) * _lolDeg, r = 30 + 620 * b;
+    return { p: [Math.sin(ang) * r, 0, Math.cos(ang) * r], uv: [a, b], a: Math.pow(Math.sin(a * Math.PI), 0.7) * Math.min(1, b * 4) * (1 - b * b) };
+  }),
 };
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
   if (!path) return null;
-  const key = String(path).replace(/\\/g, '/').split('/').pop().toLowerCase().replace(/\.(scb|sco)$/, '');
+  const key = String(path).replace(/\\/g, '/').split('/').pop().toLowerCase().replace(/\.(scb|sco|skn)$/, '');
   if (_lolMeshCache.has(key)) return _lolMeshCache.get(key);
   const f = LOL_VFX_MESH_SHAPES[key], shape = f ? f() : null;
   _lolMeshCache.set(key, shape);
@@ -7928,7 +7965,7 @@ function lolVfxCoverage(sys, registry) {
       const e = raw;
       const p = e.primitive && e.primitive.__type;
       if (p === 'VfxPrimitiveAttachedMesh') missing.add('VfxPrimitiveAttachedMesh(붙은 모델을 넘겨야 그린다 - attachModel)');
-      if (p === 'VfxPrimitiveMesh') { const md = e.primitive.mMesh || {}, nm = md.mSimpleMeshName || md.mMeshName || ''; if (typeof lolVfxMeshShape !== 'function' || !lolVfxMeshShape(nm)) missing.add(`${p}(메시 입자)`); else missing.add('메시 입자 모양 근사(원작 .scb 미공개)'); }
+      if (p === 'VfxPrimitiveMesh') { const md = e.primitive.mMesh || {}, nm = md.mSimpleMeshName || md.mMeshName || ''; const ms = typeof lolVfxMeshShape === 'function' ? lolVfxMeshShape(nm) : null; if (!ms) missing.add(`${p}(메시 입자)`); else if (!ms.original) missing.add('메시 입자 모양 근사(원작 .scb 미공개)'); if (ms && md.mAnimationName) missing.add('메시 뼈 애니메이션(.anm 미공개 - 묶인 자세로 그림)'); }
       if (p === 'VfxPrimitiveCameraSegmentBeam') missing.add('VfxPrimitiveCameraSegmentBeam');
       if (p === 'VfxPrimitivePlanarProjection') missing.add('VfxPrimitivePlanarProjection(원작 기하가 문서에 없어 바닥 판으로 근사)');
       if (p === 'VfxPrimitiveBeam' && e.primitive.mMesh && e.primitive.mMesh.mMeshName) missing.add('VfxPrimitiveBeam의 mMesh');
@@ -7937,7 +7974,7 @@ function lolVfxCoverage(sys, registry) {
       if (e.softParticleParams) missing.add('softParticleParams(소프트 파티클)');
       if (e.CustomMaterial) missing.add('CustomMaterial');
       if (e.Linger) missing.add('Linger 대체값');
-      if (e.emissionMeshName) missing.add('emissionMeshName(메시 표면 생성)');
+      if (e.emissionMeshName && !(typeof lolVfxMeshShape === 'function' && lolVfxMeshShape(e.emissionMeshName) && lolVfxMeshShape(e.emissionMeshName).idx)) missing.add('emissionMeshName(메시 표면 생성)');
       if (e.emissionSurfaceDefinition) missing.add('emissionSurfaceDefinition(스킨 표면 생성)');
       if (e.FlexShapeDefinition) missing.add('FlexShapeDefinition(붙은 대상 크기 배율)');
       if (e.uvMode && e.uvMode !== 0) missing.add(`uvMode ${e.uvMode}`);
@@ -8234,6 +8271,16 @@ class LolVfxEmitter {
     if (e.flexParticleLifetime) { const fv = this.flex(e.flexParticleLifetime); life = (life + fv * lolVfxSample(e.flexParticleLifetime.mValue, phase, null, 0)) * (1 + fv); }
     if (e.doesParticleLifetimeScale) life *= sys.opts.lifetimeScale || 1;
     const shape = lolVfxSampleShape(e.SpawnShape, phase, Math.random);
+    // 113차: 메시 표면에서 생성(emissionMeshName) - 메시 모양이 있으면 삼각형 하나를 골라 그 안의 한 점(× emissionMeshScale)을 생성 위치에 더한다
+    if (e.emissionMeshName && typeof lolVfxMeshShape === 'function') {
+      const ms = lolVfxMeshShape(e.emissionMeshName);
+      if (ms && ms.idx && ms.idx.length >= 3) {
+        const t = Math.floor(Math.random() * (ms.idx.length / 3)) * 3, a = ms.pos[ms.idx[t]], b = ms.pos[ms.idx[t + 1]], c = ms.pos[ms.idx[t + 2]];
+        let u = Math.random(), v = Math.random(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+        const k = e.emissionMeshScale ?? 1;
+        shape.offset = lolV.add(shape.offset, [0, 1, 2].map((j) => (a[j] + (b[j] - a[j]) * u + (c[j] - a[j]) * v) * k));
+      }
+    }
     const sysScale = sys.scale;
     const ols = e.offsetLifetimeScaling || [0, 0, 0];
     if (e.SpawnShape && (ols[0] || ols[1] || ols[2])) {
@@ -8436,6 +8483,13 @@ class LolVfxEmitter {
     const ex = this.extraOf(p);
     for (const sh of this.meshShape.parts || [this.meshShape]) { // 111차: 여러 조각으로 된 모양(쉔 검: 날·코등이·손잡이·머리)
     const W = sh.cols + 1, pts = sh.pos.map(xf), uvs = sh.uv.map((q) => this.uvTransform(p, q, sysT)), uv2 = this.tm ? sh.uv.map((q) => this.uv2Transform(p, q, sysT)) : null;
+    if (sh.idx) { // 113차: 원작 메시(삼각형 목록) - 삼각형마다 마지막 꼭짓점을 겹친 쿼드 하나
+      for (let t = 0; t + 2 < sh.idx.length; t += 3) {
+        const i = [sh.idx[t], sh.idx[t + 1], sh.idx[t + 2], sh.idx[t + 2]];
+        this.batch.quad(i.map((k) => pts[k]), i.map((k) => uvs[k]), [p.color], cell, lk, uv2 ? i.map((k) => uv2[k]) : null, ex);
+      }
+      continue;
+    }
     // 112차: 가장자리 빛(fresnel) - 모양이 법선(nrm)과 fresnel 지수를 가지면, 화면을 비스듬히 보는 곳일수록 진하게(공 모양 W 돔·R 보호막의 윤곽)
     let fr = null;
     if (sh.nrm && sh.fresnel && cam) {
@@ -8671,6 +8725,16 @@ class LolVfxManager {
   }
   register(parsedOrText) { const p = typeof parsedOrText === 'string' || !parsedOrText.entries ? lolBinParse(parsedOrText) : parsedOrText; Object.assign(this.registry, lolBinCollectVfxSystems(p)); return p; }
   find(name) { return this.registry[name] || null; }
+  // 113차: 정의가 쓰는 텍스처(.tex/.dds 경로 문자열 전부)를 미리 받아 둔다 - 처음 쓰는 순간에 받기 시작하면 받는 동안 이펙트가 안 보였다(초가스 R 첫 시전)
+  preloadTextures(names) {
+    const seen = new Set(), walk = (o, d) => {
+      if (!o || d > 12) return;
+      if (typeof o === 'string') { if (/\.(tex|dds)$/i.test(o)) this.textures.get(o); return; }
+      if (typeof o !== 'object' || seen.has(o)) return; seen.add(o);
+      for (const v of Array.isArray(o) ? o : Object.values(o)) walk(v, d + 1);
+    };
+    for (const n of names) walk(this.find(n), 0);
+  }
   toLol(v) { return [-v.x / this.unit, v.y / this.unit, v.z / this.unit]; }
   fromLol(a) { return new THREE.Vector3(-a[0] * this.unit, a[1] * this.unit, a[2] * this.unit); }
   rotToLol(q) { const m = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q)).elements; // 열 우선
@@ -23462,6 +23526,9 @@ CharacterController.prototype._masteryiCastR = function(free) {
 
 
 /* ===== src/champions/chogath.js ===== */
+// 113차: 원작 형식 이펙트(chogath_lol_vfx.js) - 그 파일이 없어도(테스트 등) 스킬은 그대로 돈다
+function _choLolPlay(c, name, at, opts) { return typeof chogathLolPlay === 'function' ? chogathLolPlay(c, name, at, opts) : false; }
+function _choLolOn() { return typeof chogathLolVfxActive === 'function' && chogathLolVfxActive(); }
 // Extracted from CharacterController: _chogathOnKill
 CharacterController.prototype._chogathOnKill = function(target) { 
     const cd = this._champData(); if (!cd) return;
@@ -23472,6 +23539,7 @@ CharacterController.prototype._chogathOnKill = function(target) {
     this.hp = Math.min(this.maxHp, this.hp + heal * getHealReceivedMultiplier(this));
     this.mp = Math.min(this.maxMp, this.mp + mana);
     updateBars(this);
+    _choLolPlay(this, 'Chogath_Base_P_heal', 'unit'); // 113차: 처치하면 몸에서 초록 불꽃(공식 영상)
     debugSkillHit("Cho'Gath passive (육식)", target, { heal: Math.round(heal), mana: Math.round(mana) });
   
 };
@@ -23494,7 +23562,7 @@ CharacterController.prototype._chogathCastQ = function(mouseWorldPoint, free) {
     if (rawDist > 1e-4) dir.normalize(); else dir.set(0, 0, 1);
     this.faceDirectionInstant(dir); // 31차: 지정 지점을 바라보고 시전(예전엔 몸을 돌리지 않았다)
     const impactPoint = origin.clone().addScaledVector(dir, Math.min(rawDist, lolRangeToWorld(q.range)));
-    vfx.spawn('q', origin);
+    if (!_choLolOn()) vfx.spawn('q', origin); // 113차: 원작 형식 이펙트를 쓰면 시전 순간의 예전 이펙트(하늘색 폭발)는 내지 않는다
     const actionSafety = this._champTimeout(() => {
       if (this.championId !== 'chogath' || this.currentActionKey !== 'chogathQ') return;
       console.warn('[ACTION SAFETY] chogath Q stale lock cleared');
@@ -23508,6 +23576,7 @@ CharacterController.prototype._chogathCastQ = function(mouseWorldPoint, free) {
       // 정확한 파열 폭발 반경이 기획안에 없어(사거리 950은 "시전 가능
       // 거리") 근접 판정 반경(200)으로 근사한다 - 섹션 18 원칙에 따라
       // 새 피해 수치를 만들지는 않았고, 오직 판정 반경만 근사치다.
+      _choLolPlay(this, 'Chogath_Base_Q_cas', 'fixed', { position: impactPoint, dir }); // 113차: 원작 분출(가시 고리·주황 섬광·보라 연기)
       const hits = findEnemiesInRadius(impactPoint, q.radius || 250); // PC 위키: 반경 250(예전 200)
       if (hits.length) {
         for (const h of hits) {
@@ -23527,6 +23596,8 @@ CharacterController.prototype._chogathCastQ = function(mouseWorldPoint, free) {
     // 파열 예고(원작): 시전이 끝나면 착탄 지점(반경 250)에 균열이 보였다가 0.627초 뒤 터진다. PC 위키: 이 연출은
     // 덤불·전장의 안개 안에서도 보인다 → 시야와 무관하게 모두에게 보인다(visibility 'always').
     this._champTimeout(() => {
+      // 113차: 원작 형식 예고 원(파랑-보라 얇은 원 - 공식 영상). 못 읽었으면 예전 예고(보라 균열)
+      if (_choLolPlay(this, 'Chogath_Base_Q_Ally_team', 'fixed', { position: impactPoint })) return;
       if (typeof skillTelegraphs !== 'undefined') skillTelegraphs.spawn({ shape: 'circle', center: impactPoint, radius: q.radius || 250, duration: q.impactDelay, color: 0xb04dff, team: this.team, owner: this, visibility: 'always', texture: 'base_cracks_gradient.png', opacity: 0.75, pulse: true });
     }, q.castTime * 1000);
     void t; // 폭발은 시전자가 움직여도 일어난다 - 행동 타이머(_actionTimers)에 넣지 않아 이동으로 취소되지 않게 한다
@@ -23564,7 +23635,10 @@ CharacterController.prototype._chogathCastW = function(free, mouseWorldPoint = n
       const aim = new THREE.Vector3().subVectors(mouseWorldPoint, this.root.position).setY(0);
       if (aim.lengthSq() > 1e-6) { forward = aim.normalize(); this.faceDirectionInstant(forward); }
     }
-    vfx.spawn('w', this.root.position.clone());
+    if (!_choLolOn()) vfx.spawn('w', this.root.position.clone());
+    // 113차: 원작 형식 음파 - 공식 영상에서 초가스가 몸을 젖힌 뒤(시전 시작 약 0.25초) 입에서 불꽃이 터지며 부채꼴을 휩쓴다
+    const wFx = this._champTimeout(() => { _choLolPlay(this, 'Chogath_Base_W_cas', 'fixed', { position: this.root.position, dir: forward }); }, (w.castTime || 0.5) * 500);
+    this._actionTimers.push(wFx);
     const t = this._champTimeout(() => {
       const hits = findEnemiesInRadius(this.root.position, w.range, { forward, maxAngleDeg: w.coneAngleDeg / 2 });
       if (hits.length) {
@@ -23573,6 +23647,7 @@ CharacterController.prototype._chogathCastW = function(free, mouseWorldPoint = n
           const hpB = h.unit.hp, flB = isFlooredTrainingDummy(h.unit);
           const dealt = applyDamage(h.unit, { rawDamage: dmg, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this }) || 0;
           const wouldKill = !flB && hpB > 0 && hpB <= dealt;
+          _choLolPlay(this, 'Chogath_Base_W_tar', 'unit', { unit: h.unit });
           applyStatus(h.unit, { id: 'chogathW_silence', type: 'SILENCE', duration: skillVal(w.silenceDurationByLevel, lvl), value: 1 });
           if (wouldKill) this._chogathOnKill(h.unit);
         }
@@ -23591,7 +23666,7 @@ CharacterController.prototype._chogathCastE = function(free) {
     if (isCrowdControlled(this)) return;
     if (!this._payCost('E', free)) return;
     this._chogath.eChargesRemaining = this._champData().E.charges;
-    vfx.spawn('e', this.root.position.clone());
+    if (!_choLolPlay(this, 'Chogath_Base_E_Cas', 'unit')) vfx.spawn('e', this.root.position.clone()); // 113차: 몸을 감싸는 보랏빛(공식 영상)
     debugSkillHit("Cho'Gath E (활성화)", this, { charges: this._chogath.eChargesRemaining });
   
 };
@@ -23624,6 +23699,12 @@ CharacterController.prototype._chogathEOnHit = function(target) {
       const size = chogathFeastBonus(this).sizePercent / 100; // 0~1
       const width = steps[Math.min(steps.length - 1, Math.floor(size * (steps.length - 1) + 1e-9))];
       for (const u of findEnemiesInLine(o, dir, e.rangeMax, width)) if (u !== target && !u.isTurret && !u.isStructure) targets.push(u);
+    }
+    // 113차: 원작 가시(Chogath_Base_E_mis, 크기 단계별) - 초가스에서 대상 쪽 직선(사거리 650)을 따라 나아간다. 대상에는 분홍 번쩍임.
+    if (_choLolOn()) {
+      const eDir = new THREE.Vector3(tp.x - o.x, 0, tp.z - o.z);
+      _choLolPlay(this, (typeof chogathLolEMisName === 'function' ? chogathLolEMisName(this) : 'Chogath_Base_E_mis'), 'path', { position: o, dir: eDir.lengthSq() > 1e-8 ? eDir : null, length: lolRangeToWorld(e.rangeMax || 650), speed: lolRangeToWorld(e.vfxSpeed || 2000) });
+      _choLolPlay(this, 'Chogath_Base_E_tar', 'unit', { unit: target });
     }
     for (const unit of targets) {
       const dmg = skillVal(e.perHitDamageByLevel, lvl) + e.apRatio * this.stats.abilityPower
@@ -23690,7 +23771,12 @@ CharacterController.prototype._chogathCastR = function(free) {
     const t = this._champTimeout(() => {
       if (this.currentActionKey !== 'chogathR') return;
       this.currentActionKey = null; this.currentPhase = null;
-      if (target && target.hp > 0) { vfx.spawn('r', this.root.position.clone()); this._chogathROnHit(target); }
+      if (target && target.hp > 0) {
+        // 113차: 원작 형식 - 초가스→대상 보라 줄, 대상에 큰 분홍 섬광과 물어뜯기(공식 영상). 못 읽었으면 예전 폭발
+        if (_choLolPlay(this, 'Chogath_Base_R_tar', 'fixed', { position: getWorldPosition(target) || target.mesh.position })) _choLolPlay(this, 'Chogath_Base_R_mis', 'unit', { target }); // 대상 자리에 둔다(처치되면 대상 몸이 숨어 따라 붙은 이펙트도 숨었다)
+        else vfx.spawn('r', this.root.position.clone());
+        this._chogathROnHit(target);
+      }
       this._resumeAfterAction();
     }, (r.castTime || 0.25) * 1000);
     this._actionTimers.push(t);
@@ -23703,12 +23789,92 @@ CharacterController.prototype._chogathCastR = function(free) {
 CharacterController.prototype._tickSizeScale = function(dt) {
   // 83차: 크기 적용은 공용 setUnitSizeMod(model_scale.js)로 - 다른 크기 효과(강철심장 등)와 더해진다.
   if (this.championId !== 'chogath') return;
+  if (typeof chogathLolVfxLoad === 'function') chogathLolVfxLoad(); // 113차: 원작 형식 이펙트 데이터를 미리 읽어 둔다(한 번만)
   const target = typeof chogathFeastBonus === 'function' ? 1 + chogathFeastBonus(this).sizePercent / 100 : 1;
   const cur = (this._sizeMods && this._sizeMods.chogathFeast) || 1;
   if (Math.abs(target - cur) < 1e-4) return;
   const next = Math.abs(target - cur) < 1e-3 ? target : cur + (target - cur) * Math.min(1, (dt || 0) * 8);
   setUnitSizeMod(this, 'chogathFeast', next);
 };
+
+/* ===== src/champions/chogath_lol_vfx.js ===== */
+/* chogath_lol_vfx.js — 113차: 초가스 스킬 이펙트를 원작 형식(VfxSystemDefinitionData)으로 재생한다
+ * 데이터: assets/lolvfx/data/chogath_skin0.json (tools/chogath_vfx_authored.py)
+ *   - 원작 정의 7개(CommunityDragon skins/skin0.bin): Q 파열 분출 Chogath_Base_Q_cas, E 가시 Chogath_Base_E_mis(_mis2~6: 크기 단계)
+ *     가시 메시는 CommunityDragon OBJ(묶인 자세)를 그대로 쓴다(src/vfx/lol_vfx_mesh_data.js).
+ *   - 직접 쓴 정의("authored": 1): 원작 정의가 공개되지 않은 Q 예고 원, W 음파·적중, E 활성화·적중, R 포식, 패시브 회복.
+ *     원작 이름과 원작 텍스처(skins/base/particles)를 쓰고, 모양·크기·시간·색은 공식 스킬 영상을 보고 정했다.
+ * 온라인: chogathLolFxNet.play를 연출 함수 복제(net_session.js NET_FX_METHODS)로 보내 참가자 화면에서도 같은 이펙트를 낸다.
+ * 원작 데이터를 못 읽으면(파일로 열기·네트워크 오류) 예전 단순 이펙트(vfx.spawn)가 그대로 나온다.
+ */
+const CHOGATH_LOL_VFX_URL = 'assets/lolvfx/data/chogath_skin0.json';
+const chogathLolVfx = { state: 'idle', promise: null, disabled: false };
+function chogathLolVfxActive() { return chogathLolVfx.state === 'ready' && !chogathLolVfx.disabled && typeof lolVfx !== 'undefined' && !!lolVfx; }
+function chogathLolVfxLoad() {
+  if (chogathLolVfx.promise) return chogathLolVfx.promise;
+  if (typeof fetch !== 'function' || typeof lolVfx === 'undefined' || !lolVfx) return Promise.resolve(false);
+  chogathLolVfx.state = 'loading';
+  chogathLolVfx.promise = fetch(CHOGATH_LOL_VFX_URL).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((d) => {
+    lolVfx.register(JSON.stringify(d.vfx));
+    if (typeof lolVfx.preloadTextures === 'function') lolVfx.preloadTextures(Object.keys(d.vfx)); // 처음 쓸 때 텍스처를 받느라 이펙트가 늦게 보이지 않게
+    chogathLolVfx.state = 'ready';
+    console.log('[Chogath VFX] 원작 형식 이펙트 정의를 읽었다:', Object.keys(d.vfx).length);
+    return true;
+  }).catch((err) => { chogathLolVfx.state = 'failed'; console.warn('[Chogath VFX] 이펙트 정의를 못 읽어 예전 이펙트를 쓴다:', err && err.message); return false; });
+  return chogathLolVfx.promise;
+}
+if (typeof window !== 'undefined') { window.chogathLolVfxActive = chogathLolVfxActive; window.chogathLolVfxLoad = chogathLolVfxLoad; } // 점검 도구용
+const _chogathLolUp = new THREE.Vector3(0, 0, 1);
+function _chogathLolDirQuat(dir, fallback) {
+  const d = dir ? dir.clone().setY(0) : null;
+  return d && d.lengthSq() > 1e-8 ? new THREE.Quaternion().setFromUnitVectors(_chogathLolUp, d.normalize()) : (fallback ? fallback.clone() : new THREE.Quaternion());
+}
+// 이펙트 하나. at: 'unit'(opts.unit 또는 초가스를 따라감) | 'fixed'(opts.position 자리, opts.dir 방향) | 'path'(opts.position에서 opts.dir로 opts.speed 속도로 opts.length만큼 이동 - E 가시)
+function chogathLolFx(c, name, at = 'unit', opts = {}) {
+  if (!chogathLolVfxActive() || !c || !c.root) return null;
+  try {
+    let attach = null, position, quaternion, visible = null;
+    const u = opts.unit || c;
+    if (at === 'unit') {
+      attach = () => { const p = getWorldPosition(u) || c.root.position; return { position: p, quaternion: (u.root || u.mesh || c.root).quaternion }; };
+      visible = () => !(u.root && u.root.visible === false) && !(u.mesh && u.mesh.visible === false);
+    } else if (at === 'path') {
+      const start = (opts.position || c.root.position).clone(), q = _chogathLolDirQuat(opts.dir, c.root.quaternion), d = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      const speed = opts.speed || lolRangeToWorld(2000), len = opts.length || lolRangeToWorld(650), t0 = performance.now(), p = new THREE.Vector3();
+      attach = () => ({ position: p.copy(start).addScaledVector(d, Math.min(len, speed * (performance.now() - t0) / 1000)), quaternion: q });
+    } else {
+      position = (opts.position || c.root.position).clone();
+      quaternion = _chogathLolDirQuat(opts.dir, c.root.quaternion);
+    }
+    const tgt = opts.target;
+    const target = tgt ? () => { const p = tgt.isVector3 ? tgt : getWorldPosition(tgt); return p ? p.clone() : null; } : undefined;
+    const s = lolVfx.spawn(name, { attach, position, quaternion, target, visible, groundY: c.root.position.y });
+    if (s && opts.stopAfter > 0) c._champTimeout(() => s.stop(false), opts.stopAfter * 1000);
+    return s;
+  } catch (err) { console.error('[Chogath VFX] 이펙트 오류(무시):', name, err); return null; }
+}
+// 연출 함수 복제로 참가자 화면에서도 같은 이펙트를 낸다. 인자는 유닛·Vector3·숫자·문자만.
+const chogathLolFxNet = {
+  play(c, name, at, opts = {}) {
+    if (!c) return null;
+    if (!chogathLolVfxActive()) { chogathLolVfxLoad().then((ok) => { if (ok) chogathLolFx(c, name, at, opts); }); return null; } // 참가자 쪽은 처음 받을 때 데이터를 읽는다
+    return chogathLolFx(c, name, at, opts) ? true : null;
+  },
+};
+// 원작 형식 이펙트를 냈으면 true(예전 vfx.spawn은 건너뛴다)
+function chogathLolPlay(c, name, at, opts) {
+  chogathLolVfxLoad();
+  if (!chogathLolVfxActive()) return false;
+  chogathLolFxNet.play(c, name, at, opts || {}); // 인자를 비워 두면 연출 복제가 보내지 않았다(E 활성화·패시브)
+  return true;
+}
+// E 가시 크기 단계(원작 Chogath_E_mis, _mis2~_mis6): 포식으로 커진 정도(0~100%)를 6단계로
+function chogathLolEMisName(c) {
+  const size = typeof chogathFeastBonus === 'function' ? chogathFeastBonus(c).sizePercent / 100 : 0;
+  const step = Math.max(0, Math.min(5, Math.round(size * 5)));
+  return step === 0 ? 'Chogath_Base_E_mis' : 'Chogath_Base_E_mis' + (step + 1);
+}
+if (typeof window !== 'undefined') window.chogathLolFx = chogathLolFx; // 점검 도구용(이펙트 하나만 띄워 보기)
 
 /* ===== src/champions/leesin.js ===== */
 // ---------------- 리 신 애니메이션 공용 헬퍼 ----------------
@@ -43184,8 +43350,8 @@ function _netDeser(v) {
 // 복제하는 연출 함수(객체 이름, 메서드 이름). 반환값(나중에 지울 손잡이)은 참가자 쪽에서는 쓰지 않는다 - 수명대로 사라진다.
 const NET_FX_METHODS = [['vfx', 'spawn'], ['vfx', 'groundShockwave'], ['vfx', 'groundShapeFlash'], ['skillTelegraphs', 'spawn'], ['skillTelegraphs', 'clearOwner'],
   ['nilahVfx2', 'playQ'], ['nilahVfx2', 'playW'], ['nilahVfx2', 'playE'], ['nilahVfx2', 'playR'], ['nilahVfx2', 'playWLoL'], ['nilahVfx2', 'playELoL'], ['nilahVfx2', 'playRLoL'],
-  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop']]; // 111차: 쉔 원작 형식 이펙트
-function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null }; }
+  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play']]; // 111차: 쉔, 113차: 초가스 원작 형식 이펙트
+function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null }; }
 function _netFxInstall(st) {
   if (st.fxRestore) return;
   const objs = _netFxTargets();

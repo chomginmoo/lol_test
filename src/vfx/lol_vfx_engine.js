@@ -38,7 +38,7 @@ function lolVfxCoverage(sys, registry) {
       const e = raw;
       const p = e.primitive && e.primitive.__type;
       if (p === 'VfxPrimitiveAttachedMesh') missing.add('VfxPrimitiveAttachedMesh(붙은 모델을 넘겨야 그린다 - attachModel)');
-      if (p === 'VfxPrimitiveMesh') { const md = e.primitive.mMesh || {}, nm = md.mSimpleMeshName || md.mMeshName || ''; if (typeof lolVfxMeshShape !== 'function' || !lolVfxMeshShape(nm)) missing.add(`${p}(메시 입자)`); else missing.add('메시 입자 모양 근사(원작 .scb 미공개)'); }
+      if (p === 'VfxPrimitiveMesh') { const md = e.primitive.mMesh || {}, nm = md.mSimpleMeshName || md.mMeshName || ''; const ms = typeof lolVfxMeshShape === 'function' ? lolVfxMeshShape(nm) : null; if (!ms) missing.add(`${p}(메시 입자)`); else if (!ms.original) missing.add('메시 입자 모양 근사(원작 .scb 미공개)'); if (ms && md.mAnimationName) missing.add('메시 뼈 애니메이션(.anm 미공개 - 묶인 자세로 그림)'); }
       if (p === 'VfxPrimitiveCameraSegmentBeam') missing.add('VfxPrimitiveCameraSegmentBeam');
       if (p === 'VfxPrimitivePlanarProjection') missing.add('VfxPrimitivePlanarProjection(원작 기하가 문서에 없어 바닥 판으로 근사)');
       if (p === 'VfxPrimitiveBeam' && e.primitive.mMesh && e.primitive.mMesh.mMeshName) missing.add('VfxPrimitiveBeam의 mMesh');
@@ -47,7 +47,7 @@ function lolVfxCoverage(sys, registry) {
       if (e.softParticleParams) missing.add('softParticleParams(소프트 파티클)');
       if (e.CustomMaterial) missing.add('CustomMaterial');
       if (e.Linger) missing.add('Linger 대체값');
-      if (e.emissionMeshName) missing.add('emissionMeshName(메시 표면 생성)');
+      if (e.emissionMeshName && !(typeof lolVfxMeshShape === 'function' && lolVfxMeshShape(e.emissionMeshName) && lolVfxMeshShape(e.emissionMeshName).idx)) missing.add('emissionMeshName(메시 표면 생성)');
       if (e.emissionSurfaceDefinition) missing.add('emissionSurfaceDefinition(스킨 표면 생성)');
       if (e.FlexShapeDefinition) missing.add('FlexShapeDefinition(붙은 대상 크기 배율)');
       if (e.uvMode && e.uvMode !== 0) missing.add(`uvMode ${e.uvMode}`);
@@ -344,6 +344,16 @@ class LolVfxEmitter {
     if (e.flexParticleLifetime) { const fv = this.flex(e.flexParticleLifetime); life = (life + fv * lolVfxSample(e.flexParticleLifetime.mValue, phase, null, 0)) * (1 + fv); }
     if (e.doesParticleLifetimeScale) life *= sys.opts.lifetimeScale || 1;
     const shape = lolVfxSampleShape(e.SpawnShape, phase, Math.random);
+    // 113차: 메시 표면에서 생성(emissionMeshName) - 메시 모양이 있으면 삼각형 하나를 골라 그 안의 한 점(× emissionMeshScale)을 생성 위치에 더한다
+    if (e.emissionMeshName && typeof lolVfxMeshShape === 'function') {
+      const ms = lolVfxMeshShape(e.emissionMeshName);
+      if (ms && ms.idx && ms.idx.length >= 3) {
+        const t = Math.floor(Math.random() * (ms.idx.length / 3)) * 3, a = ms.pos[ms.idx[t]], b = ms.pos[ms.idx[t + 1]], c = ms.pos[ms.idx[t + 2]];
+        let u = Math.random(), v = Math.random(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+        const k = e.emissionMeshScale ?? 1;
+        shape.offset = lolV.add(shape.offset, [0, 1, 2].map((j) => (a[j] + (b[j] - a[j]) * u + (c[j] - a[j]) * v) * k));
+      }
+    }
     const sysScale = sys.scale;
     const ols = e.offsetLifetimeScaling || [0, 0, 0];
     if (e.SpawnShape && (ols[0] || ols[1] || ols[2])) {
@@ -546,6 +556,13 @@ class LolVfxEmitter {
     const ex = this.extraOf(p);
     for (const sh of this.meshShape.parts || [this.meshShape]) { // 111차: 여러 조각으로 된 모양(쉔 검: 날·코등이·손잡이·머리)
     const W = sh.cols + 1, pts = sh.pos.map(xf), uvs = sh.uv.map((q) => this.uvTransform(p, q, sysT)), uv2 = this.tm ? sh.uv.map((q) => this.uv2Transform(p, q, sysT)) : null;
+    if (sh.idx) { // 113차: 원작 메시(삼각형 목록) - 삼각형마다 마지막 꼭짓점을 겹친 쿼드 하나
+      for (let t = 0; t + 2 < sh.idx.length; t += 3) {
+        const i = [sh.idx[t], sh.idx[t + 1], sh.idx[t + 2], sh.idx[t + 2]];
+        this.batch.quad(i.map((k) => pts[k]), i.map((k) => uvs[k]), [p.color], cell, lk, uv2 ? i.map((k) => uv2[k]) : null, ex);
+      }
+      continue;
+    }
     // 112차: 가장자리 빛(fresnel) - 모양이 법선(nrm)과 fresnel 지수를 가지면, 화면을 비스듬히 보는 곳일수록 진하게(공 모양 W 돔·R 보호막의 윤곽)
     let fr = null;
     if (sh.nrm && sh.fresnel && cam) {
@@ -781,6 +798,16 @@ class LolVfxManager {
   }
   register(parsedOrText) { const p = typeof parsedOrText === 'string' || !parsedOrText.entries ? lolBinParse(parsedOrText) : parsedOrText; Object.assign(this.registry, lolBinCollectVfxSystems(p)); return p; }
   find(name) { return this.registry[name] || null; }
+  // 113차: 정의가 쓰는 텍스처(.tex/.dds 경로 문자열 전부)를 미리 받아 둔다 - 처음 쓰는 순간에 받기 시작하면 받는 동안 이펙트가 안 보였다(초가스 R 첫 시전)
+  preloadTextures(names) {
+    const seen = new Set(), walk = (o, d) => {
+      if (!o || d > 12) return;
+      if (typeof o === 'string') { if (/\.(tex|dds)$/i.test(o)) this.textures.get(o); return; }
+      if (typeof o !== 'object' || seen.has(o)) return; seen.add(o);
+      for (const v of Array.isArray(o) ? o : Object.values(o)) walk(v, d + 1);
+    };
+    for (const n of names) walk(this.find(n), 0);
+  }
   toLol(v) { return [-v.x / this.unit, v.y / this.unit, v.z / this.unit]; }
   fromLol(a) { return new THREE.Vector3(-a[0] * this.unit, a[1] * this.unit, a[2] * this.unit); }
   rotToLol(q) { const m = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q)).elements; // 열 우선

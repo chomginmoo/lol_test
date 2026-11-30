@@ -27,7 +27,7 @@ const THREE = { Vector3, Group, BufferAttribute, BufferGeometry, Mesh, ShaderMat
   ZeroFactor: 0, OneFactor: 1, OneMinusSrcColorFactor: 'omsc', OneMinusSrcAlphaFactor: 'omsa', OneMinusDstAlphaFactor: 'omda', DstAlphaFactor: 'da' };
 
 const ctx = vm.createContext({ console, Math, THREE, lolRangeToWorld: (x) => x * 0.01 });
-const src = ['src/vfx/lol_vfx_defaults.js', 'src/vfx/lol_vfx_bin_text.js', 'src/vfx/lol_vfx_values.js', 'src/vfx/lol_vfx_meshes.js', 'src/vfx/lol_vfx_engine.js', 'src/vfx/lol_vfx_attached.js']
+const src = ['src/vfx/lol_vfx_defaults.js', 'src/vfx/lol_vfx_bin_text.js', 'src/vfx/lol_vfx_values.js', 'src/vfx/lol_vfx_mesh_data.js', 'src/vfx/lol_vfx_meshes.js', 'src/vfx/lol_vfx_engine.js', 'src/vfx/lol_vfx_attached.js']
   .map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
 vm.runInContext(src + `
 this.lolBinParse = lolBinParse; this.lolBinCollectVfxSystems = lolBinCollectVfxSystems; this.lolVfxSample = lolVfxSample; this.lolVfxIntegrate = lolVfxIntegrate;
@@ -309,6 +309,46 @@ const cam = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0
   assert(p && near(p.world[0], s.pos[0], 1e-6), `태어난 단계: 입자 = 대상 자리(${p && p.world[0].toFixed(1)} vs ${s.pos[0].toFixed(1)})`);
   at.x = 5; mgr.update(1 / 30, cam);
   assert(near(p.world[0], s.pos[0], 1e-6), `다음 단계도 대상과 같이 움직인다(${p.world[0].toFixed(1)} vs ${s.pos[0].toFixed(1)})`);
+}
+// 113차: 원작 메시(초가스 가시 - CommunityDragon OBJ) - 삼각형 하나가 쿼드 하나, 메시 표면 생성, 텍스처 미리 받기
+{
+  const sh = C.lolVfxMeshShape('ASSETS/Characters/Chogath/skins/base/Particles/Chogath_Base_Q_Spikes01_Skinned.skn');
+  assert(sh && sh.original && sh.idx.length === 480 * 3 && sh.pos.length === 264, '초가스 Q 가시 고리: 원작 메시(꼭짓점 264, 삼각형 480)');
+  const xs = sh.pos.map((v) => v[0]), ys = sh.pos.map((v) => v[1]);
+  assert(near(Math.max(...xs), 117, 1) && near(Math.min(...ys), -6, 1) && near(Math.max(...ys), 88, 1), '가시 고리 크기: 반지름 117, 높이 -6~88(× 배율 2·2.5 → 반지름 234 = Q 반경 250 안)');
+  assert(C.lolVfxMeshShape('Chogath_Base_Q_Spikes01.scb') && C.lolVfxMeshShape('Chogath_Base_Q_Spikes02.scb'), '.scb 이름(표면 생성용·안쪽 가시)도 모양이 있다');
+  const mgr = makeMgr();
+  const def = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', isSingleParticle: 1, rate: { constantValue: 1 }, particleLifetime: { constantValue: -1 },
+    primitive: { __type: 'VfxPrimitiveMesh', mMesh: { mMeshName: 'ASSETS/Characters/Chogath/skins/base/Particles/Chogath_Base_Q_Spikes01_Skinned.skn' } } }] };
+  const s = mgr.spawn(def, { position: new Vector3(0, 0, 0) });
+  mgr.update(1 / 30, cam);
+  assert(s.emitters[0].batch.count === 480, `삼각형 메시: 삼각형마다 쿼드 하나(${s.emitters[0].batch.count})`);
+  const def2 = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', rate: { constantValue: 300 }, particleLifetime: { constantValue: 1 },
+    emissionMeshName: 'ASSETS/Characters/Chogath/skins/base/Particles/Chogath_Base_Q_Spikes01.scb', emissionMeshScale: 2, primitive: { __type: 'VfxPrimitiveCameraQuad' } }] };
+  const s2 = mgr.spawn(def2, { position: new Vector3(0, 0, 0) });
+  mgr.update(1 / 10, cam);
+  const far = s2.emitters[0].particles.filter((p) => Math.hypot(p.local[0], p.local[2]) > 100).length;
+  assert(s2.emitters[0].particles.length > 10 && far > s2.emitters[0].particles.length * 0.5, `메시 표면 생성: 가시 고리(×2 = 반지름 234) 위에 생긴다(${far}/${s2.emitters[0].particles.length}개가 100 밖)`);
+  assert(C.lolVfxCoverage(def, null).some((m) => /\.anm/.test(m)) === false && !C.lolVfxCoverage(def2, null).some((m) => /emissionMeshName/.test(m)), '원작 메시·표면 생성은 "재현 못 함" 목록에 없다');
+  const got = [];
+  mgr.textures.get = (p) => { got.push(p); return null; };
+  mgr.registry.T1 = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ texture: 'A/x.tex', textureMult: { textureMult: 'A/y.tex' }, alphaErosionDefinition: { erosionMapName: 'A/z.dds' } }] };
+  mgr.preloadTextures(['T1', '없는것']);
+  assert(got.length === 3, `텍스처 미리 받기: 정의 안의 텍스처 경로를 모두 받는다(${got.join(',')})`);
+}
+// 113차: 초가스 이펙트 데이터 - 원작 정의 7개 + 직접 쓴 정의, 쓰는 텍스처가 모두 저장소에 있다
+{
+  const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/lolvfx/data/chogath_skin0.json'), 'utf8'));
+  const sys = Object.values(d.vfx).filter((v) => v.__type === 'VfxSystemDefinitionData');
+  assert(sys.filter((v) => !v.authored).length === 7 && sys.some((v) => v.particleName === 'Chogath_Base_Q_cas'), '초가스: 원작 정의 7개(Q_cas, E_mis~mis6)');
+  for (const n of ['Chogath_Base_Q_Ally_team', 'Chogath_Base_W_cas', 'Chogath_Base_W_tar', 'Chogath_Base_E_Cas', 'Chogath_Base_E_tar', 'Chogath_Base_E_mis_child', 'Chogath_Base_R_mis', 'Chogath_Base_R_tar', 'Chogath_Base_P_heal'])
+    assert(sys.some((v) => v.particleName === n && v.authored), `초가스 직접 쓴 정의: ${n}`);
+  const tex = new Set(JSON.stringify(d.vfx).match(/"ASSETS\/[^"]+\.(tex|dds)"/gi) || []);
+  const missing = [...tex].map((t) => 'assets/lolvfx/' + t.slice(1, -1).toLowerCase().replace(/\.(tex|dds)$/, '.png')).filter((f) => !fs.existsSync(path.join(ROOT, f)));
+  assert(tex.size > 20 && missing.length === 0, `초가스 텍스처 ${tex.size}개가 모두 있다${missing.length ? ' - 없음: ' + missing.join(',') : ''}`);
+  const reg = new C.LolVfxManager(new Group(), { unitScale: 0.01 }); reg.register(JSON.stringify(d.vfx));
+  const miss = new Set(); for (const v of sys) for (const m of C.lolVfxCoverage(v, reg.registry)) miss.add(m);
+  assert(![...miss].some((m) => /자식 이펙트 정의 없음|메시 입자\)/.test(m)), `초가스 정의: 빠진 자식 정의·모양 없는 메시가 없다(남은 근사: ${[...miss].join(' / ')})`);
 }
 // 107차: 해시 이름 모양({ee39916f})의 emitOffset은 생성 위치 이동
 {

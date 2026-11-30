@@ -90,6 +90,20 @@ function lolMeshShenSword(sign = 1, axis = 'y', hiltOnly = false, k = 1) {
   return { parts, closed: true };
 }
 
+
+// 113차: 원작 메시(CommunityDragon OBJ → lol_vfx_mesh_data.js)를 삼각형 모양으로. k=[x,y,z] 배율, rotY=Y축 회전(도)
+function lolMeshFromData(name, k = [1, 1, 1], rotY = 0, rotX = 0) { // rotX: X축으로 먼저 기울임(도, +는 위쪽(+Y)을 앞(+Z)으로)
+  const d = typeof LOL_VFX_MESH_DATA !== 'undefined' && LOL_VFX_MESH_DATA[name]; if (!d) return null;
+  const n = d[0], c = Math.cos(rotY * _lolDeg), sn = Math.sin(rotY * _lolDeg), cx = Math.cos(rotX * _lolDeg), sx = Math.sin(rotX * _lolDeg), pos = [], uv = [];
+  for (let i = 0; i < n; i++) {
+    const x = d[1 + i * 3] / 10 * k[0], y0 = d[2 + i * 3] / 10 * k[1], z0 = d[3 + i * 3] / 10 * k[2];
+    const y = y0 * cx - z0 * sx, z = y0 * sx + z0 * cx;
+    pos.push([x * c + z * sn, y, -x * sn + z * c]);
+    uv.push([d[1 + n * 3 + i * 2] / 1000, d[2 + n * 3 + i * 2] / 1000]);
+  }
+  return { pos, uv, idx: d.slice(1 + n * 5), original: true };
+}
+
 // 원작 메시 이름(파일 이름, 소문자) → 근사 모양
 const LOL_VFX_MESH_SHAPES = {
   nilah_skin01_flatplane: () => lolMeshPlane(100, 100),
@@ -149,11 +163,25 @@ const LOL_VFX_MESH_SHAPES = {
     const ang = a * Math.PI * 2;
     return { p: [Math.sin(ang) * 60, 40 * (1 - b), Math.cos(ang) * 60], uv: [a * 2, b], a: Math.sin(b * Math.PI) };
   }),
+  // 113차: 초가스 - 원작 메시(OBJ로 공개된 .skn, 묶인 자세). 뼈 애니메이션(.anm)은 공개되지 않았다.
+  chogath_base_q_spikes01_skinned: () => lolMeshFromData('chogath_base_q_spikes01_skinned'), // Q 바깥 가시 고리(반지름 117, 높이 88)
+  chogath_base_q_spikes01: () => lolMeshFromData('chogath_base_q_spikes01_skinned'), // 같은 가시 고리의 .scb(표면에서 조각이 생긴다 - emissionMeshName)
+  chogath_base_q_spikes02: () => lolMeshFromData('chogath_base_q_spikes01_skinned', [0.6, 0.8, 0.6], 15), // 안쪽 작은 가시(.scb 미공개 - 바깥 고리를 줄여 근사)
+  // E 가시: 묶인 자세는 똑바로 선 모양이다. 뼈 애니메이션이 없어 공식 영상처럼 진행 방향(+Z)으로 55° 기울여 둔다
+  chogath_base_e_mis_spikesingle_mesh: () => lolMeshFromData('chogath_base_e_mis_spikesingle_mesh', [1.6, 1, 1.6], 0, 55), // E 가시 하나
+  chogath_base_e_mis_spiketripple_mesh: () => lolMeshFromData('chogath_base_e_mis_spiketripple_mesh', [1, 1, 1], 0, 55), // E 가시 세 개
+  // 113차: 초가스 W 부채꼴 판(직접 쓴 정의용 - 원작 메시 이름이 아님): 초가스 발밑(z 0)에서 앞으로 700, 폭 ±400(사거리 650·60°를 덮는다)
+  chogath_w_cone: () => lolMeshPlane(400, 700, 0),
+  // W 부채꼴 안을 채우는 판: 60°·반지름 650(위키), 가장자리로 갈수록 흐려진다(꼭짓점 알파). u = 각도 방향, v = 초가스 → 끝
+  chogath_w_fan: () => _lolMeshGrid(8, 24, (a, b) => {
+    const ang = (-30 + 60 * a) * _lolDeg, r = 30 + 620 * b;
+    return { p: [Math.sin(ang) * r, 0, Math.cos(ang) * r], uv: [a, b], a: Math.pow(Math.sin(a * Math.PI), 0.7) * Math.min(1, b * 4) * (1 - b * b) };
+  }),
 };
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
   if (!path) return null;
-  const key = String(path).replace(/\\/g, '/').split('/').pop().toLowerCase().replace(/\.(scb|sco)$/, '');
+  const key = String(path).replace(/\\/g, '/').split('/').pop().toLowerCase().replace(/\.(scb|sco|skn)$/, '');
   if (_lolMeshCache.has(key)) return _lolMeshCache.get(key);
   const f = LOL_VFX_MESH_SHAPES[key], shape = f ? f() : null;
   _lolMeshCache.set(key, shape);
