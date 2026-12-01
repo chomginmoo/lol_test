@@ -56,7 +56,7 @@ const OUT = process.argv[2] || 'ornn_check';
   await reset(400);
   await page.evaluate(() => { const L = window.__e2e.lolRangeToWorld, T = window.__e2e.THREE; window.controller.castAbility('Q', new T.Vector3(0, 0, L(750))); });
   await page.waitForTimeout(550); await shot('1_q');
-  await page.waitForTimeout(400); out.Q = await info(); await shot('1_q_pillar');
+  await page.waitForTimeout(1700); out.Q = await info(); await shot('1_q_pillar'); // 127차: 기둥은 균열 끝에서 1.25초 뒤
   // E - 기둥에 부딪혀 충격파(대상은 기둥 옆)
   await page.evaluate(() => { const L = window.__e2e.lolRangeToWorld, b = window.__bot; b.root.position.set(L(200), 0, L(600)); b.hp = b.maxHp; b.statusEffects = []; window.__clips.length = 0;
     const c = window.controller; c.root.position.set(0, c.root.position.y, 0); c.cooldowns.E = 0; c.mp = c.maxMp; c.castAbility('E', new window.__e2e.THREE.Vector3(0, 0, L(750))); });

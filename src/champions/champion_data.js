@@ -1007,6 +1007,7 @@ const CHAMPION_DATA = {
       range: 750, missileSpeed: 1800, width: 130, castTimeSec: 0.3, // 항상 끝까지 간다(게임 데이터 mProjectTargetToCastRange)
       damageByLevel: [20, 45, 70, 95, 120], adRatio: 1.1, slowPercent: 40, slowDurationSec: 2,
       pillarDurationSec: 4, pillarRadius: 100, // [추정] 기둥 반경은 게임 데이터에서 찾지 못했다
+      pillarDelaySec: 1.25, // 127차: 균열이 끝에 닿고 기둥이 솟기까지(그동안 용암 표식) - 공식 스킬 영상(ability_0516_Q1)에서 잰 값
       damageType: 'PHYSICAL',
     },
     W: {

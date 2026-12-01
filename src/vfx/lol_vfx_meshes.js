@@ -108,8 +108,56 @@ function lolMeshFromData(name, k = [1, 1, 1], rotY = 0, rotX = 0) { // rotX: X�
 // 120차: 아트록스 바닥 판(z0 → z1, 폭 ±hx). farBottom: 텍스처 아래쪽이 먼 끝
 function _aatroxPlane(hx, z0, z1, farBottom) { return _lolMeshGrid(1, 1, (a, b) => ({ p: [-hx + 2 * hx * a, 0, z0 + (z1 - z0) * b], uv: [a, farBottom ? b : 1 - b] })); }
 
+
+// 127차: 오른 메시 근사. 원작 .scb는 공개되지 않았다(숫양 정령 .skn만 OBJ로 공개 - lol_vfx_mesh_data.js).
+// 기둥(ornn_base_q_pillar): 원작 텍스처 ornn_base_q_pillar_tx.png는 불투명한 바위 판 4장 아틀라스다 - 판마다 텍스처의 윤곽(픽셀 좌표,
+// 512×512)을 그대로 다각형으로 잘라 기둥 둘레 4방향에 피라미드처럼 기울여 세운다(꼭대기 = 판의 뾰족한 끝).
+const _ORNN_MESH_PILLAR_PANELS = [ // [꼭대기 x, 위 y, 아래 y, 윤곽...]
+  [210, 2, 218, [[195, 8], [225, 2], [232, 40], [265, 45], [305, 190], [150, 218], [0, 180], [100, 35], [185, 35]]],
+  [420, 5, 182, [[408, 5], [432, 8], [440, 40], [478, 30], [500, 150], [410, 182], [325, 155], [345, 40], [405, 40]]],
+  [342, 180, 375, [[330, 180], [355, 182], [365, 210], [450, 215], [510, 330], [415, 375], [240, 345], [245, 225], [310, 210]]],
+  [172, 318, 505, [[160, 318], [185, 322], [185, 345], [280, 350], [315, 440], [140, 505], [5, 440], [90, 330], [150, 340]]],
+];
+function _ornnMeshPillar(H = 210, Rb = 42, k = 0.32) {
+  const pos = [], uv = [], idx = [];
+  _ORNN_MESH_PILLAR_PANELS.forEach(([tx, y0, y1, poly], n) => {
+    const ang = (n * 90 + 20) * _lolDeg, dx = Math.sin(ang), dz = Math.cos(ang), sx = Math.cos(ang), sz = -Math.sin(ang);
+    const base = pos.length, put = (px, py) => {
+      const t = Math.max(0, Math.min(1, (py - y0) / (y1 - y0))), w = (px - tx) * k, r = 8 + (Rb - 8) * t, y = H * (1 - t);
+      pos.push([dx * r + sx * w, y, dz * r + sz * w]); uv.push([px / 512, py / 512]);
+    };
+    const cx = poly.reduce((a, q) => a + q[0], 0) / poly.length, cy = poly.reduce((a, q) => a + q[1], 0) / poly.length;
+    put(cx, cy); for (const q of poly) put(q[0], q[1]);
+    for (let i = 0; i < poly.length; i++) idx.push(base, base + 1 + i, base + 1 + (i + 1) % poly.length);
+  });
+  return { pos, uv, idx };
+}
+// 반구(위가 막힌 그릇): 반지름 R, 높이 비율 hk - u = 둘레, v = 꼭대기 0 → 바닥 1
+const _ornnMeshDome = (R, hk = 1, segs = 32, rings = 10) => _lolMeshGrid(rings, segs, (a, b) => {
+  const th = a * Math.PI * 2, ph = b * Math.PI / 2;
+  return { p: [Math.sin(th) * Math.sin(ph) * R, Math.cos(ph) * R * hk, Math.cos(th) * Math.sin(ph) * R], uv: [a, b] };
+});
+// 울퉁불퉁한 돌덩이(작은 구를 찌그러뜨림) - 기둥이 부서질 때 조각(기둥 텍스처의 한 판 부분을 쓴다)
+const _ornnMeshRock = (R, seed) => _lolMeshGrid(6, 8, (a, b) => {
+  const th = a * Math.PI * 2, ph = b * Math.PI, j = 1 + 0.25 * Math.sin(th * 3 + seed) * Math.sin(ph * 2 + seed);
+  return { p: [Math.sin(th) * Math.sin(ph) * R * j, Math.cos(ph) * R * 0.8 * j + R * 0.5, Math.cos(th) * Math.sin(ph) * R * j], uv: [0.1 + 0.4 * a, 0.55 + 0.4 * b] };
+});
 // 원작 메시 이름(파일 이름, 소문자) → 근사 모양
 const LOL_VFX_MESH_SHAPES = {
+  // 127차: 오른(모양은 위 _ornn* 주석·영상 비교로 정함 - 원작 .scb 미공개)
+  ornn_base_r_ram1: () => lolMeshFromData('ornn_base_r_ram1'), // R 숫양 정령(원작 OBJ, 묶인 자세)
+  ornn_base_q_pillar: () => _ornnMeshPillar(),
+  ornn_base_z_lava_torus: () => lolMeshDisc(230, 40, 6, 'planar'), // Q 용암 웅덩이(기둥 발밑) - 납작한 원판
+  haga_halfsphere_01: () => _ornnMeshDome(60, 0.8), // Q 예고 용암 거품
+  ornn_base_e_charge: () => lolMeshShell(110), // E 돌진 앞 불꽃 껍질(앞 +Z)
+  ornn_base_e_dome: () => _ornnMeshDome(140, 0.15), // E 충격파·Q 적중 불꽃 돔 - 낮고 넓게(높이 비율 0.15: 공식 영상은 땅을 덮는 붉은 돔)
+  ornn_base_r_explosion_impact: () => lolMeshFrustum(15, 90, 70), // R 박치기 충격 원뿔
+  ornn_base_e_ivern_base_e_shared_aoering: () => lolMeshRing(500, 545, 64), // E 범위 고리(× 0.44 = 반경 약 230 - 공식 영상의 고리는 바닥 빛 가장자리와 같은 크기)
+  ornn_base_p_ore: () => _ornnMeshRock(30, 1),
+  ornn_base_q_cracks_path: () => lolMeshPlane(60, 120),
+  ornn_base_q_rock1: () => _ornnMeshRock(45, 0), ornn_base_q_rock2: () => _ornnMeshRock(38, 2), ornn_base_q_rock3: () => _ornnMeshRock(30, 4),
+  ornn_base_w_flamethrower_burst_curve: () => lolMeshBand(0, 260, -25, 25, 16),
+  ornn_base_w_flamethrower_burst_curve2: () => lolMeshBand(0, 260, -25, 25, 16),
   nilah_skin01_flatplane: () => lolMeshPlane(100, 100),
   nilah_base_flatplane: () => lolMeshPlane(100, 100),
   nilah_base_swipe2: () => lolMeshBand(15, 80, -180, 180, 48), // 한 바퀴 고리 - 원작 UV가 u 방향으로 흐르고(birthUvScrollRate)·uvScale 0.2로 한 바퀴에 늘이므로 360°여야 한다. R에서 ×5.5 = 반지름 440(R 범위 450)

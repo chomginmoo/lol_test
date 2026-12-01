@@ -201,7 +201,11 @@ function setEnemies(...us) { stubs.placedDummies.length = 0; stubs.placedDummies
   assert(near(dmg, 20 + 1.1 * 100), `Q: 1랭크 20 + 총 공격력 110% = 130 (실제 ${dmg})`);
   assert(getStatus(t, 'ornnQ_slow') && near(getStatus(t, 'ornnQ_slow').value, 0.4), 'Q: 40% 둔화');
   assert(far.hp === 3000, 'Q: 옆으로 300 떨어진 적은 맞지 않는다(폭 130)');
-  assert(c._ornnFx.qTravels.length === 0 && ornnPillars.length === 1, 'Q: 750을 다 가면 기둥');
+  assert(c._ornnFx.qTravels.length === 0 && ornnPillars.length === 0 && c._ornnFx.pendingPillars.length === 1, 'Q: 750을 다 가면 용암 표식(기둥은 아직)');
+  advance(1200); c._ornnUpdate(0.016);
+  assert(ornnPillars.length === 0, 'Q: 1.2초 뒤에도 기둥은 아직');
+  advance(100); c._ornnUpdate(0.016);
+  assert(ornnPillars.length === 1, 'Q: 1.25초 뒤 기둥(공식 영상에서 잰 지연)');
   const p = ornnPillars[0];
   assert(near(p.z, L(750), 1e-6) && ornnPillarAt(0, L(750)) === p, 'Q: 기둥은 균열 끝(750)');
   assert(ornnTerrainAt(new Vector3(0, 0, L(750)))?.kind === 'pillar', '기둥은 지형');
@@ -317,4 +321,26 @@ function setEnemies(...us) { stubs.placedDummies.length = 0; stubs.placedDummies
   assert(!!getStatus(t, 'ornnBrittle'), 'R 박치기: 다시 불안정');
   for (let i = 0; i < 500 && c._ornnFx.wave; i++) c._ornnTickR(0.02);
   assert(!c._ornnFx.wave && !c._ornn.r, 'R: 정령이 길을 다 가면 정리');
+}
+// 127차: 원작 형식 이펙트 데이터 - ornn.js가 부르는 이름이 모두 데이터에 있고, 메시 모양이 모두 등록돼 있다
+{
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/lolvfx/data/ornn_skin0.json'), 'utf8')).vfx;
+  const systems = Object.values(data).filter((v) => v.__type === 'VfxSystemDefinitionData');
+  assert(systems.length === 39, `오른 원작 정의 39개 (실제 ${systems.length})`);
+  const names = new Set(systems.map((s) => s.particleName));
+  const src = fs.readFileSync(path.join(ROOT, 'src/champions/ornn.js'), 'utf8');
+  const used = [...new Set([...src.matchAll(/'(Ornn_Base_[A-Za-z0-9_]+)'/g)].map((m) => m[1]))];
+  const missing = used.filter((n) => !names.has(n));
+  assert(used.length >= 25 && missing.length === 0, `ornn.js가 부르는 이펙트 ${used.length}개가 모두 데이터에 있다 (없음: ${missing.join(',')})`);
+  const mctx = vm.createContext({});
+  vm.runInContext(['src/vfx/lol_vfx_mesh_data.js', 'src/vfx/lol_vfx_meshes.js'].map(read).join('\n') + '\nthis.shape = lolVfxMeshShape;', mctx);
+  const meshes = new Set();
+  for (const s of systems) for (const e of (s.complexEmitterDefinitionData || [])) { const m = e.primitive && e.primitive.mMesh; const n = m && (m.mSimpleMeshName || m.mMeshName); if (n) meshes.add(n); }
+  const noShape = [...meshes].filter((n) => !mctx.shape(n));
+  assert(meshes.size >= 14 && noShape.length === 0, `메시 ${meshes.size}개 모두 모양이 있다 (없음: ${noShape.join(',')})`);
+  assert(mctx.shape('ASSETS/x/Ornn_Base_R_ram1.skn').original === true, '숫양 정령은 원작 메시(OBJ)');
+  const nm = fs.readFileSync(path.join(ROOT, 'src/net/net_session.js'), 'utf8');
+  assert(nm.includes("['ornnLolFxNet', 'play']") && nm.includes("['ornnLolFxNet', 'stop']") && nm.includes('ornnLolFxNet: typeof ornnLolFxNet'), '온라인: 오른 이펙트 복제 등록');
+  const quads = systems.flatMap((s) => (s.complexEmitterDefinitionData || []).filter((e) => (e.primitive || {}).__type === 'VfxPrimitiveArbitraryQuad'));
+  assert(Math.abs(quads.find((e) => e.emitterName === 'ice_cracks').birthScale0.constantValue[1] - 117.5) < 1e-6, '바닥 판 보정: 기둥 용암 고리 235 → 117.5(반)');
 }

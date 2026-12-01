@@ -24,10 +24,17 @@
      정령에 닿으면 정령이 오른의 방향으로 1650 속도로 다시 달린다(폭 400). 이때 처음 닿는 적 챔피언은 1초, 나머지는 0.5초
      공중에 뜸 + 같은 피해 + 다시 불안정. 재사용 대기시간은 정령이 처음 길을 다 가거나 박치기한 뒤부터 돈다.
    원작과 다른 점(명시): 기둥 반경·밀어내기 거리·정령 가속도·박치기 속도·두 번째 정령 거리는 게임 데이터에서 찾지 못해 추정
-   (champion_data.js "[추정]"). 기둥은 길 찾기 없이 겹친 유닛을 밖으로 밀어낸다. 이펙트는 단순한 도형(원작 이펙트는 다음 차수).
+   (champion_data.js "[추정]"). 기둥은 길 찾기 없이 겹친 유닛을 밖으로 밀어낸다.
+   이펙트(127차)는 ornn_lol_vfx.js(원작 정의 39개). 이 파일은 _ornnLolPlay·_ornnLolStop으로 부른다(못 읽으면 단순 도형).
    ============================================================ */
 
 /* ---------------- 공용 ---------------- */
+// 127차: 원작 형식 이펙트(ornn_lol_vfx.js) - 그 파일이 없어도(테스트 등) 스킬은 그대로 돈다. 못 읽으면 단순 도형.
+function _ornnLolPlay(c, name, at, opts) { return typeof ornnLolPlay === 'function' ? ornnLolPlay(c, name, at, opts) : false; }
+function _ornnLolStop(c, key, hard) { if (typeof ornnLolStop === 'function') ornnLolStop(c, key, hard); }
+function _ornnLolOn() { return typeof ornnLolVfxActive === 'function' && ornnLolVfxActive(); }
+let _ornnUnitSeq = 0;
+function _ornnUnitKey(u) { if (!u) return 'x'; if (!u._ornnFxId) u._ornnFxId = ++_ornnUnitSeq; return String(u._ornnFxId); }
 CharacterController.prototype._ornnIsAlive = function() {
   return this.hp > 0 && this.state !== STATE.DEAD && this.state !== STATE.RESPAWN;
 };
@@ -71,7 +78,7 @@ function _ornnDisposeObject(o) {
 
 /* ---------------- 용암 기둥(지형) ---------------- */
 const ornnPillars = []; // { x, z, r(월드), until(ms), bornAt, owner, mesh }
-if (typeof window !== 'undefined') window.ornnPillars = ornnPillars; // 점검 도구용
+if (typeof window !== 'undefined') window.ornnPillars = ornnPillars; // 점검 도구용(ornnSpawnPillar는 아래에서)
 function ornnPillarAt(x, z, padWorld = 0) {
   const now = performance.now();
   for (const p of ornnPillars) if (p.until > now && Math.hypot(x - p.x, z - p.z) < p.r + padWorld) return p;
@@ -98,8 +105,11 @@ function _ornnPillarMesh(rWorld) {
 }
 function ornnSpawnPillar(owner, pos, durationSec, radiusLol) {
   const now = performance.now(), r = lolRangeToWorld(radiusLol);
-  const p = { x: pos.x, z: pos.z, r, until: now + durationSec * 1000, bornAt: now, owner, mesh: null };
-  if (typeof scene !== 'undefined' && scene && typeof THREE !== 'undefined' && THREE.CylinderGeometry) {
+  const p = { x: pos.x, z: pos.z, r, until: now + durationSec * 1000, bornAt: now, owner, mesh: null, fxKey: null };
+  if (owner && _ornnLolOn()) { // 127차: 원작 기둥(Ornn_Base_Q_tar - 솟는 기둥·용암 고리·식는 빛)
+    p.fxKey = 'pillar' + (++_ornnUnitSeq);
+    _ornnLolPlay(owner, 'Ornn_Base_Q_tar', 'fixed', { position: new THREE.Vector3(pos.x, pos.y || 0, pos.z), key: p.fxKey });
+  } else if (typeof scene !== 'undefined' && scene && typeof THREE !== 'undefined' && THREE.CylinderGeometry) {
     p.mesh = _ornnPillarMesh(r);
     p.mesh.position.set(pos.x, (pos.y || 0), pos.z);
     p.mesh.scale.y = 0.01;
@@ -109,9 +119,15 @@ function ornnSpawnPillar(owner, pos, durationSec, radiusLol) {
   ornnPillars.push(p);
   return p;
 }
+if (typeof window !== 'undefined') window.ornnSpawnPillar = ornnSpawnPillar; // 점검 도구용
 function ornnRemovePillar(p) {
   const i = ornnPillars.indexOf(p);
   if (i >= 0) ornnPillars.splice(i, 1);
+  if (p && p.fxKey && p.owner) { // 127차: 원작 기둥을 끄고 부서지는 이펙트(Ornn_Base_Q_tar_despawn - 돌 조각)
+    _ornnLolStop(p.owner, p.fxKey, true);
+    _ornnLolPlay(p.owner, 'Ornn_Base_Q_tar_despawn', 'fixed', { position: new THREE.Vector3(p.x, p.owner.root ? p.owner.root.position.y : 0, p.z) });
+    p.fxKey = null;
+  }
   if (p && p.mesh) { _ornnDisposeObject(p.mesh); p.mesh = null; }
 }
 // 기둥 만료·솟아오르는 연출·겹친 유닛 밀어내기(오른마다 매 프레임 불러도 결과가 같다)
@@ -156,6 +172,11 @@ const ORNN_IMMOBILIZE_TYPES = new Set(['STUN', 'ROOT', 'KNOCKUP', 'SUPPRESSION',
 function ornnApplyBrittle(src, u, durationSec) {
   if (!src || !u || !(u.hp > 0) || u.isStructure) return;
   applyStatus(u, { id: 'ornnBrittle', type: 'BRITTLE', duration: durationSec, value: 1, source: src });
+  if (_ornnLolOn()) { // 127차: 머리 위 불안정 표식 + 몸에 금 간 빛(원작 Ornn_Base_W_Debuff_icon·_overlay)
+    const k = _ornnUnitKey(u);
+    _ornnLolPlay(src, 'Ornn_Base_W_Debuff_icon', 'unit', { unit: u, key: 'bri' + k, stopAfter: durationSec });
+    _ornnLolPlay(src, 'Ornn_Base_W_Debuff_overlay', 'model', { unit: u, key: 'bro' + k, stopAfter: durationSec });
+  }
 }
 function ornnIsBrittle(u) { return !!getStatus(u, 'ornnBrittle'); }
 // 공용 applyStatus() 앞에서: 불안정한 대상에게 이동 불가 효과가 걸리면 지속 시간 +30%, 오른 레벨 비례 최대 체력 % 마법 피해.
@@ -170,7 +191,13 @@ function ornnBrittleOnImmobilize(target, effect) {
     const pct = typeof src._ornnLevelLerp === 'function' ? src._ornnLevelLerp(b.maxHpPercentAt1, b.maxHpPercentAt18) : b.maxHpPercentAt1;
     const hit = () => applyDamage(target, { rawDamage: (target.maxHp || 0) * pct / 100, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: src });
     if (typeof src._asActor === 'function') src._asActor(hit); else hit();
-    _ornnHitFx(target, 0xffb020);
+    if (_ornnLolOn()) { // 127차: 불안정이 터짐(원작 Ornn_Base_W_Debuff_hit·_hit_avatar·_icon_outro)
+      const k = _ornnUnitKey(target);
+      _ornnLolStop(src, 'bri' + k, true); _ornnLolStop(src, 'bro' + k, true);
+      _ornnLolPlay(src, 'Ornn_Base_W_Debuff_hit', 'unit', { unit: target });
+      _ornnLolPlay(src, 'Ornn_Base_W_Debuff_hit_avatar', 'model', { unit: target });
+      _ornnLolPlay(src, 'Ornn_Base_W_Debuff_icon_outro', 'unit', { unit: target });
+    } else _ornnHitFx(target, 0xffb020);
     if (typeof debugSkillHit === 'function') debugSkillHit('Ornn 불안정(터짐)', target, { pct: Math.round(pct * 10) / 10 });
   }
   return { ...effect, duration: effect.duration * (1 + b.durationExtendPercent / 100) };
@@ -192,6 +219,7 @@ CharacterController.prototype._ornnOnBasicAttackHit = function(target) {
   if (typeof constrainUnitPosition === 'function') constrainUnitPosition(target, to);
   to.y = from.y;
   target._pullState = { from, to, duration: b.knockbackSec, elapsed: 0 }; // 강제 이동 = 공중에 뜸(tickPullEffects) → 불안정이 터진다
+  _ornnLolPlay(this, 'Ornn_Base_BA_Tar1', 'unit', { unit: target }); // 127차: 평타 적중 불꽃
   debugSkillHit('Ornn 불안정 평타(밀어내기)', target, {});
 };
 
@@ -208,6 +236,7 @@ CharacterController.prototype._ornnCastQ = function(mouseWorldPoint, free = fals
   this.currentActionKey = 'ornnQ'; this.currentPhase = 'STARTUP'; this.phaseCancelable = false;
   this.setState(STATE.Q_CAST);
   this.playFirstAvailable(['Spell1'], { loop: THREE.LoopOnce, fade: 0.06, clampWhenFinished: true });
+  if (_ornnLolPlay(this, 'Ornn_Base_Q_Cas', 'model', {})) _ornnLolPlay(this, 'Ornn_Base_Q_Cas_Hand', 'unit', {}); // 127차: 몸·손 불빛(원작 Spell1 이벤트)
   const fire = this._champTimeout(() => {
     if (this.currentActionKey !== 'ornnQ' || !this._ornnIsAlive()) return;
     this._ornnFireQ(dir, lvl);
@@ -225,7 +254,8 @@ CharacterController.prototype._ornnFireQ = function(dir, lvl) {
     if (ornnTerrainAt(origin.clone().addScaledVector(dir, lolRangeToWorld(k)))?.kind === 'map') { reach = Math.max(0, k - 10); break; }
   }
   const end = origin.clone().addScaledVector(dir, lolRangeToWorld(reach));
-  _ornnTelegraph(this, { shape: 'rect', center: origin, dir, length: reach, width: q.width, duration: reach / q.missileSpeed + 0.9, color: 0xff6a1a, texture: 'base_cracks_gradient.png' });
+  if (!_ornnLolPlay(this, 'Ornn_Base_Q_mis', 'path', { position: origin, dir, speed: lolRangeToWorld(q.missileSpeed), length: lolRangeToWorld(reach), key: 'qmis' + (++_ornnUnitSeq), stopAfter: reach / q.missileSpeed })) // 127차: 원작 균열
+    _ornnTelegraph(this, { shape: 'rect', center: origin, dir, length: reach, width: q.width, duration: reach / q.missileSpeed + 0.9, color: 0xff6a1a, texture: 'base_cracks_gradient.png' });
   this._ornnFx.qTravels.push({ origin, dir: dir.clone(), reach, traveled: 0, end, lvl, hit: new Set() });
 };
 CharacterController.prototype._ornnTickQ = function(dt) {
@@ -240,11 +270,12 @@ CharacterController.prototype._ornnTickQ = function(dt) {
       const raw = skillVal(q.damageByLevel, t.lvl) + q.adRatio * (this.stats.attackDamage || 0);
       applyDamage(u, { rawDamage: raw, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, isAoE: true, source: this });
       if (u.hp > 0) applyStatus(u, { id: 'ornnQ_slow', type: 'SLOW', duration: q.slowDurationSec, value: q.slowPercent / 100, source: this });
-      _ornnHitFx(u);
+      if (!_ornnLolPlay(this, 'Ornn_Base_Q_hit_tar', 'unit', { unit: u })) _ornnHitFx(u);
     }
-    if (t.traveled >= t.reach) { // 끝 - 용암 기둥
+    if (t.traveled >= t.reach) { // 끝 - 용암 표식, 잠시 뒤(공식 영상에서 잰 1.25초) 용암 기둥
       list.splice(list.indexOf(t), 1);
-      ornnSpawnPillar(this, t.end, q.pillarDurationSec, q.pillarRadius);
+      if (_ornnLolPlay(this, 'Ornn_Base_Q_Indicator', 'fixed', { position: t.end, dir: t.dir })) _ornnLolPlay(this, 'Ornn_Base_Q_ground', 'fixed', { position: t.end, dir: t.dir });
+      this._ornnFx.pendingPillars.push({ at: performance.now() + (q.pillarDelaySec || 0) * 1000, pos: t.end.clone() });
       if (!t.hit.size) debugSkillMiss('Ornn Q(용암 균열)', '맞은 대상 없음');
     }
   }
@@ -264,13 +295,17 @@ CharacterController.prototype._ornnCastW = function(mouseWorldPoint, free = fals
   this.setState(STATE.W_CAST);
   this.playFirstAvailable(['Spell2'], { loop: THREE.LoopOnce, fade: 0.06, clampWhenFinished: true });
   this._ornn.w = { dirX: dir.x, dirZ: dir.z, lvl: Math.max(1, this.skillLevels.W || 1), startAt: now, untilAt: now + w.durationSec * 1000, tick: 0 };
-  _ornnTelegraph(this, { shape: 'rect', center: this.root.position, dir, length: w.finalLength, width: w.width, duration: w.durationSec + 0.15, color: 0xff7a1a, follow: this });
+  if (_ornnLolPlay(this, 'Ornn_Base_W_Flamethrower_cas', 'follow', { dir: dir.clone().multiplyScalar(-1), key: 'wflame' })) { // 이 원작 정의는 -Z가 앞(입 쪽)이다 - 시전 방향의 반대로 넘겨야 불꽃이 앞으로 나간다(영상 비교) // 127차: 원작 불꽃(입·뿔 불길·몸 빛)
+    _ornnLolPlay(this, 'Ornn_Base_W_Cas_Mouth', 'unit', {});
+    _ornnLolPlay(this, 'Ornn_Base_W_buf', 'model', { key: 'wbuf' });
+    _ornnLolPlay(this, 'Ornn_Base_W_buf_head', 'unit', { key: 'wbufh' });
+  } else _ornnTelegraph(this, { shape: 'rect', center: this.root.position, dir, length: w.finalLength, width: w.width, duration: w.durationSec + 0.15, color: 0xff7a1a, follow: this });
   debugSkillHit('Ornn W(불꽃 풀무질)', this, {});
 };
 CharacterController.prototype._ornnTickW = function(dt) {
   const s = this._ornn, w = this._champData().W;
   if (!s.w) return;
-  if (!this._ornnIsAlive() || this.currentActionKey !== 'ornnW') { s.w = null; return; }
+  if (!this._ornnIsAlive() || this.currentActionKey !== 'ornnW') { s.w = null; _ornnLolStop(this, 'wflame'); _ornnLolStop(this, 'wbuf'); _ornnLolStop(this, 'wbufh'); return; }
   const now = performance.now(), dir = new THREE.Vector3(s.w.dirX, 0, s.w.dirZ);
   // 앞으로 걷는다(이동 속도 35% 감소 - 해석)
   const ms = getFinalMoveSpeed(this.stats) || 0; // 월드 단위/초
@@ -287,6 +322,7 @@ CharacterController.prototype._ornnTickW = function(dt) {
   }
   if (s.w.tick >= w.ticks) {
     s.w = null;
+    _ornnLolStop(this, 'wflame'); _ornnLolStop(this, 'wbuf'); _ornnLolStop(this, 'wbufh');
     this.currentActionKey = null; this.currentPhase = null; this.setState(STATE.IDLE); this._resumeAfterAction();
   }
 };
@@ -294,10 +330,12 @@ CharacterController.prototype._ornnWTick = function(dir, lvl, last) {
   const w = this._champData().W, origin = this.root.position.clone();
   const len = last ? w.finalLength : w.length, end = origin.clone().addScaledVector(dir, lolRangeToWorld(len));
   const pct = skillVal(w.maxHpPercentPerTickByLevel, lvl), min = skillVal(w.minDamagePerTickByLevel, lvl);
+  if (last) _ornnLolPlay(this, 'Ornn_Base_W_cas_burst', 'follow', { dir: dir.clone().multiplyScalar(-1) }); // 127차: 마지막 불꽃 터짐(원작 Spell2 이벤트)
   for (const u of getAllEnemyUnits()) {
     if (!this._ornnSpellTarget(u) || !_ornnSegmentHit(u, origin, end, w.width / 2)) continue;
     applyDamage(u, { rawDamage: Math.max(min, (u.maxHp || 0) * pct / 100), damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isAbility: true, isAoE: true, source: this });
-    if (last && u.hp > 0) { ornnApplyBrittle(this, u, w.brittleDurationSec); _ornnHitFx(u, 0xffb020); }
+    if (last || !(u._ornnWHitFxAt > performance.now())) { u._ornnWHitFxAt = performance.now() + 300; _ornnLolPlay(this, 'Ornn_Base_W_hit_tar', 'unit', { unit: u }); }
+    if (last && u.hp > 0) { ornnApplyBrittle(this, u, w.brittleDurationSec); if (!_ornnLolOn()) _ornnHitFx(u, 0xffb020); }
   }
 };
 
@@ -322,6 +360,10 @@ CharacterController.prototype._ornnCastE = function(mouseWorldPoint, free = fals
   this.currentActionKey = 'ornnE'; this.currentPhase = 'STARTUP'; this.phaseCancelable = false;
   this.setState(STATE.E_CAST);
   this.playFirstAvailable(['Spell3'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true });
+  { // 127차: 부딪힐 지형이 있으면 그 자리에 충격파 범위 고리(공식 영상 - 시전하는 동안 벽 쪽에 미리 나타난다)
+    const hp = this._ornnETerrainHit(this.root.position, dir);
+    if (hp.hitAt != null) _ornnLolPlay(this, 'Ornn_Base_E_Indicator_Red', 'fixed', { position: this.root.position.clone().addScaledVector(dir, lolRangeToWorld(hp.travel)), key: 'eind', stopAfter: e.castTimeSec + hp.travel / e.dashSpeed + 0.1 });
+  }
   const go = this._champTimeout(() => {
     if (this.currentActionKey !== 'ornnE' || !this._ornnIsAlive()) return;
     if (isCrowdControlled(this) || isRooted(this)) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); return; }
@@ -330,33 +372,40 @@ CharacterController.prototype._ornnCastE = function(mouseWorldPoint, free = fals
   this._actionTimers.push(go);
   debugSkillHit('Ornn E(화염 돌진)', this, {});
 };
-CharacterController.prototype._ornnStartEDash = function(dir, lvl) {
-  const e = this._champData().E, from = this.root.position.clone();
-  const pad = (this.pathingRadius ?? getCollisionRadius(this)) || 0;
-  // 지형을 미리 찾는다(돌진 길 + 끝에서 150까지)
+// 돌진 길(+ 끝에서 150)에서 처음 만나는 지형과 실제 돌진 거리(LoL)
+CharacterController.prototype._ornnETerrainHit = function(from, dir) {
+  const e = this._champData().E, pad = (this.pathingRadius ?? getCollisionRadius(this)) || 0;
   let hitAt = null, hitTerrain = null;
   for (let k = 10; k <= e.range + e.wallLeniency; k += 10) {
     const t = ornnTerrainAt(from.clone().addScaledVector(dir, lolRangeToWorld(k)), pad);
     if (t) { hitAt = k; hitTerrain = t; break; }
   }
-  const travel = hitAt != null ? Math.max(0, Math.min(e.range, hitAt - 10)) : e.range;
+  return { hitAt, hitTerrain, travel: hitAt != null ? Math.max(0, Math.min(e.range, hitAt - 10)) : e.range };
+};
+CharacterController.prototype._ornnStartEDash = function(dir, lvl) {
+  const e = this._champData().E, from = this.root.position.clone();
+  const { hitAt, hitTerrain, travel } = this._ornnETerrainHit(from, dir);
   const to = from.clone().addScaledVector(dir, lolRangeToWorld(travel));
   if (typeof constrainUnitPosition === 'function') constrainUnitPosition(this, to);
   to.y = from.y;
   this.currentPhase = 'ACTIVE';
   this.playFirstAvailable(['Spell3_Dash'], { loop: THREE.LoopRepeat, fade: 0.04 });
   const hit = new Set(), dmg = this._ornnEDamage(lvl);
-  _ornnTelegraph(this, { shape: 'rect', center: from, dir, length: Math.max(travel, 1), width: e.dashWidth, duration: 0.45, color: 0xff5a14 });
+  if (_ornnLolPlay(this, 'Ornn_Base_E_feet_spin', 'unit', { key: 'efeet' })) { // 127차: 발밑 불꽃 껍질·머리 빛·도착 표시(원작 Spell3_Dash 이벤트)
+    _ornnLolPlay(this, 'Ornn_Base_E_headglow', 'model', { key: 'eglow' });
+    _ornnLolPlay(this, 'Ornn_Base_E_destination_mark', 'fixed', { position: to, dir });
+  } else _ornnTelegraph(this, { shape: 'rect', center: from, dir, length: Math.max(travel, 1), width: e.dashWidth, duration: 0.45, color: 0xff5a14 });
   this._dashState = { from, to, duration: Math.max(0.05, travel / e.dashSpeed), elapsed: 0, faceDir: dir.clone(),
     onTick: (a, b) => {
       for (const u of getAllEnemyUnits()) {
         if (hit.has(u) || !this._ornnSpellTarget(u) || !_ornnSegmentHit(u, a, b, e.dashWidth / 2)) continue;
         hit.add(u);
         applyDamage(u, { rawDamage: dmg, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, isAoE: true, source: this });
-        _ornnHitFx(u);
+        if (!_ornnLolPlay(this, 'Ornn_Base_E_hit', 'unit', { unit: u })) _ornnHitFx(u);
       }
     },
     onArrive: () => {
+      _ornnLolStop(this, 'efeet'); _ornnLolStop(this, 'eglow'); _ornnLolStop(this, 'eind');
       if (hitTerrain && this._ornnIsAlive()) this._ornnEShockwave(hit, dmg, hitTerrain);
       if (this.currentActionKey === 'ornnE') {
         if (hitTerrain) this.playFirstAvailable(['Spell3_Hit'], { loop: THREE.LoopOnce, fade: 0.04, clampWhenFinished: true });
@@ -367,12 +416,13 @@ CharacterController.prototype._ornnStartEDash = function(dir, lvl) {
 CharacterController.prototype._ornnEShockwave = function(dashHit, dmg, terrain) {
   const e = this._champData().E, center = this.root.position.clone();
   if (terrain && terrain.kind === 'pillar') ornnRemovePillar(terrain.pillar); // 부딪힌 기둥은 부서진다
-  _ornnTelegraph(this, { shape: 'circle', center, radius: e.shockwaveRadius, duration: 0.5, color: 0xff6a1a, texture: 'base_cracks_gradient.png' });
+  if (!_ornnLolPlay(this, 'Ornn_Base_E_Explosion', 'fixed', { position: center, dir: new THREE.Vector3(0, 0, 1).applyQuaternion(this.root.quaternion) })) // 127차: 원작 충격파
+    _ornnTelegraph(this, { shape: 'circle', center, radius: e.shockwaveRadius, duration: 0.5, color: 0xff6a1a, texture: 'base_cracks_gradient.png' });
   for (const u of getAllEnemyUnits()) {
     if (!this._ornnSpellTarget(u) || !isInCircle(u, center, lolRangeToWorld(e.shockwaveRadius))) continue;
     if (!dashHit.has(u)) applyDamage(u, { rawDamage: dmg, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, isAoE: true, source: this });
     if (u.hp > 0) applyStatus(u, { id: 'ornnE_knockup', type: 'KNOCKUP', duration: e.knockupSec, value: 1, source: this });
-    _ornnHitFx(u);
+    if (!_ornnLolPlay(this, 'Ornn_Base_E_hit', 'unit', { unit: u })) _ornnHitFx(u);
   }
   debugSkillHit('Ornn E(화염 돌진) 충격파', this, { terrain: terrain ? terrain.kind : '' });
 };
@@ -397,6 +447,7 @@ CharacterController.prototype._ornnCastR = function(mouseWorldPoint, free = fals
   this.currentActionKey = 'ornnR'; this.currentPhase = 'STARTUP'; this.phaseCancelable = false;
   this.setState(STATE.R_CAST);
   this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.06, clampWhenFinished: true });
+  if (_ornnLolPlay(this, 'Ornn_Base_R_Cas', 'model', {})) _ornnLolPlay(this, 'Ornn_Base_R_Cas_Body', 'unit', {}); // 127차: 부르는 동안 몸 불빛
   this._ornn.r = { lvl, cdSec, recastable: false, windowUntil: 0, windowTotal: 0 };
   const fire = this._champTimeout(() => {
     if (!this._ornn || !this._ornn.r) return;
@@ -429,7 +480,9 @@ CharacterController.prototype._ornnSpawnWave = function(point, lvl) {
   d.normalize();
   const wave = { pos: point.clone(), dir: d, speed: r.speedStart, traveled: 0, max: skillVal(r.travelByLevel, lvl), phase: 1, width: r.width, lvl, hit: new Set(), firstChampHit: false, mesh: null };
   wave.pos.y = me.y;
-  if (typeof scene !== 'undefined' && scene && typeof THREE !== 'undefined' && THREE.DodecahedronGeometry) {
+  if (_ornnLolPlay(this, 'Ornn_Base_R_Wave_Mis', 'path', { position: wave.pos, dir: d, speed: lolRangeToWorld(r.speedStart), accel: lolRangeToWorld(r.accel), speedMax: lolRangeToWorld(r.speedMax), length: lolRangeToWorld(wave.max), key: 'rwave' })) {
+    _ornnLolPlay(this, 'Ornn_Base_R_indicator', 'fixed', { position: wave.pos, dir: d }); // 127차: 원작 숫양 정령 + 나온 자리 표식
+  } else if (typeof scene !== 'undefined' && scene && typeof THREE !== 'undefined' && THREE.DodecahedronGeometry) {
     wave.mesh = _ornnWaveMesh(r.width); scene.add(wave.mesh);
   }
   this._ornnFx.wave = wave;
@@ -461,6 +514,7 @@ CharacterController.prototype._ornnEndRWindow = function() {
 CharacterController.prototype._ornnRemoveWave = function() {
   const w = this._ornnFx.wave; if (!w) return;
   if (w.mesh) _ornnDisposeObject(w.mesh);
+  _ornnLolStop(this, 'rwave', true);
   this._ornnFx.wave = null;
   this._ornnEndRWindow();
   if (this._ornn) this._ornn.r = null;
@@ -498,7 +552,7 @@ CharacterController.prototype._ornnWaveHit = function(u, w) {
   if (!(u.hp > 0)) return;
   if (w.phase === 1) applyStatus(u, { id: 'ornnR_slow', type: 'SLOW', duration: r.slowDurationSec, value: skillVal(r.slowPercentByLevel, w.lvl) / 100, source: this });
   ornnApplyBrittle(this, u, r.brittleDurationSec);
-  _ornnHitFx(u, 0xff4a0a);
+  if (!_ornnLolPlay(this, 'Ornn_Base_R_hit_tar', 'unit', { unit: u })) _ornnHitFx(u, 0xff4a0a);
 };
 // 재시전 - 박치기 돌진. 정령에 닿으면 정령이 오른이 달리던 방향으로 다시 달린다.
 CharacterController.prototype._ornnRecastR = function(mouseWorldPoint) {
@@ -534,6 +588,11 @@ CharacterController.prototype._ornnRecastR = function(mouseWorldPoint) {
       w.phase = 2; w.dir = dir.clone(); w.speed = r.wave2Speed; w.width = r.wave2Width; w.traveled = 0; w.max = r.wave2Travel;
       w.hit = new Set(); w.firstChampHit = false;
       w.pos.set(b.x, w.pos.y, b.z);
+      if (_ornnLolOn()) { // 127차: 박치기 폭발 + 방향이 바뀐 정령(원작 Ornn_Base_R_explosion·_R_Wave_Mis2)
+        _ornnLolStop(this, 'rwave', true);
+        _ornnLolPlay(this, 'Ornn_Base_R_explosion', 'fixed', { position: w.pos.clone(), dir });
+        _ornnLolPlay(this, 'Ornn_Base_R_Wave_Mis2', 'path', { position: w.pos.clone(), dir, speed: lolRangeToWorld(r.wave2Speed), length: lolRangeToWorld(r.wave2Travel), key: 'rwave' });
+      }
       this._ornnEndRWindow();
       if (this._dashState) { this._dashState.to.copy(b); this._dashState.from.copy(b); this._dashState.elapsed = this._dashState.duration; }
       debugSkillHit('Ornn R(박치기) 정령 방향 바꿈', this, {});
@@ -544,7 +603,12 @@ CharacterController.prototype._ornnRecastR = function(mouseWorldPoint) {
 /* ---------------- 매 프레임 / 정리 ---------------- */
 CharacterController.prototype._ornnUpdate = function(dt) {
   if (this.championId !== 'ornn' || !this._ornn) return;
+  if (typeof ornnLolVfxLoad === 'function') ornnLolVfxLoad(); // 127차: 원작 형식 이펙트 데이터를 미리 읽어 둔다(한 번만)
   ornnTickPillars();
+  if (this._ornnFx.pendingPillars.length) { // 균열 끝 용암 표식 → 기둥
+    const now = performance.now(), q = this._champData().Q;
+    for (const pp of this._ornnFx.pendingPillars.slice()) if (now >= pp.at) { this._ornnFx.pendingPillars.splice(this._ornnFx.pendingPillars.indexOf(pp), 1); ornnSpawnPillar(this, pp.pos, q.pillarDurationSec, q.pillarRadius); }
+  }
   this._ornnTickW(dt);
   this._ornnTickQ(dt);
   this._ornnTickR(dt);
@@ -553,13 +617,16 @@ CharacterController.prototype._ornnOnDeath = function() {
   if (!this._ornn) return;
   this._ornn.w = null;
   this._ornnFx.qTravels = [];
+  for (const k of ['wflame', 'wbuf', 'wbufh', 'efeet', 'eglow', 'eind']) _ornnLolStop(this, k);
   if (this._ornn.r && !this._ornnFx.wave) { this._ornnEndRWindow(); this._ornn.r = null; } // 시전 도중 죽음
   else if (this._ornn.r) this._ornnEndRWindow(); // 이미 나온 정령은 마저 간다(재시전만 끝)
 };
 CharacterController.prototype._ornnReset = function() {
   const fx = this._ornnFx;
   if (fx && fx.wave && fx.wave.mesh) _ornnDisposeObject(fx.wave.mesh);
-  for (const p of ornnPillars.slice()) if (p.owner === this) ornnRemovePillar(p);
-  this._ornnFx = { qTravels: [], wave: null };
+  for (const p of ornnPillars.slice()) if (p.owner === this) { p.fxKey = null; ornnRemovePillar(p); }
+  for (const h of Object.values(this._ornnLolKeyed || {})) if (h) h.stop(true); // 127차: 남은 원작 형식 이펙트
+  this._ornnLolKeyed = {};
+  this._ornnFx = { qTravels: [], pendingPillars: [], wave: null };
   this._ornn = { w: null, r: null };
 };
