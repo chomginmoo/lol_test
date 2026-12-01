@@ -597,6 +597,88 @@
   @media (max-width:900px){ .sb-head, .sb-row{ grid-template-columns:44px 120px 1fr 90px 44px 64px; gap:6px; padding:0 10px; } .sb-hpbar{ width:80px; } }
 
   /* 56차: 원작처럼 레벨 업 표시는 칸 위(아이콘을 가리지 않게), 랭크 표시는 칸 아래 */
+  /* ============================================================
+     118차: 원작 HUD(2022~ "Clarity") 그림으로 다시 그림 - assets/ux/hud/*.png는 CommunityDragon의 원작 UI 아틀라스
+     (game/assets/ux/lol/clarity_hudatlas.png, statspanel_atlas.png)에서 잘라 낸 원본이다. 칸 위치는 그림 속 칸을 픽셀로 재서 맞췄다.
+     배치(왼쪽→오른쪽): 능력치 창 | 초상화 고리(경험치·레벨 원) | 가운데 스킬 창(패시브·Q·W·E·R·D·F + 체력·자원 바) | 아이템 창(6칸·장신구·신발 + 골드 줄)
+     ============================================================ */
+  @font-face{ font-family:'Beaufort for LOL'; src:url('assets/ux/fonts/beaufortforlol-bold.otf') format('opentype'); font-weight:700; }
+  @font-face{ font-family:'Spiegel'; src:url('assets/ux/fonts/spiegel-bold.otf') format('opentype'); font-weight:700; }
+  #hud.clarity{ position:fixed !important; bottom:0 !important; top:auto !important; left:50% !important; right:auto !important; transform:translateX(-50%) !important;
+    width:1048px !important; height:177px !important; min-height:0 !important; padding:0 !important; margin:0 !important; display:block !important;
+    background:none !important; border:none !important; box-shadow:none !important; border-radius:0 !important; gap:0 !important; }
+  #hud.clarity::before{ display:none !important; }
+  #hud.clarity #hudStats{ position:absolute !important; left:0; bottom:0; width:160px !important; height:110px !important; box-sizing:border-box; padding:10px 12px 8px !important;
+    background:url('assets/ux/hud/stats_panel.png') 0 0/100% 100% no-repeat !important; border:none !important; font-family:'Spiegel','Noto Sans KR',sans-serif; }
+  #hud.clarity #hudPortrait{ position:absolute !important; left:150px; bottom:4px; width:161px !important; height:167px !important; border:none !important; padding:0 !important; display:block !important; z-index:3; }
+  #hud.clarity #hudPortrait::after{ content:''; position:absolute; inset:0; background:url('assets/ux/hud/portrait_ring.png') 0 0/100% 100% no-repeat; pointer-events:none; z-index:3; }
+  #hud.clarity .portrait-ring{ position:absolute !important; left:22px; top:30px; width:100px !important; height:100px !important; padding:0 !important; background:none !important; box-shadow:none !important; z-index:1; }
+  #hud.clarity .portrait-ring::before{ content:''; position:absolute; inset:-22px; border-radius:50%; z-index:0;
+    background:conic-gradient(from 0deg, #b48cf0 calc(var(--xp) * 1%), transparent 0);
+    -webkit-mask:radial-gradient(farthest-side, transparent 83%, #000 84%, #000 95%, transparent 96%); mask:radial-gradient(farthest-side, transparent 83%, #000 84%, #000 95%, transparent 96%); }
+  #hud.clarity .portrait-ring .portrait-box{ position:relative; z-index:1; border:none !important; }
+  #hud.clarity .portrait-level{ position:absolute !important; left:90px !important; top:119px !important; right:auto !important; bottom:auto !important; transform:none !important; width:34px; height:34px; min-width:0;
+    border:none !important; background:none !important; z-index:4; font:700 15px/34px 'Beaufort for LOL', serif !important; color:#f0e6d2; text-align:center; padding:0; display:block; }
+  #hud.clarity #skillPointText{ position:absolute !important; left:118px; top:6px; right:auto; z-index:4; font:700 13px/1 'Beaufort for LOL', serif; color:#f0d073; }
+  #hud.clarity #hudCenter{ position:absolute !important; left:236px; bottom:0; width:577px; height:177px; padding:0 !important; display:block !important;
+    background:url('assets/ux/hud/center_panel.png') 0 0/100% 100% no-repeat; z-index:2; }
+  #hud.clarity .hud-abilities, #hud.clarity #skillBar, #hud.clarity #spellBar, #hud.clarity #spellBar .spell-row, #hud.clarity #bars{ display:contents !important; }
+  #hud.clarity .skillSlot, #hud.clarity .spellSlot{ position:absolute !important; margin:0 !important; border:none !important; border-radius:0 !important; box-shadow:none !important; outline:none !important; box-sizing:border-box; background-size:cover !important; }
+  #hud.clarity #slotP{ left:70px; top:30px; width:48px !important; height:48px !important; }
+  #hud.clarity #slotQ{ left:126px; top:30px; } #hud.clarity #slotW{ left:200px; top:30px; } #hud.clarity #slotE{ left:274px; top:30px; } #hud.clarity #slotR{ left:348px; top:30px; }
+  #hud.clarity #slotQ, #hud.clarity #slotW, #hud.clarity #slotE, #hud.clarity #slotR{ width:66px !important; height:68px !important; }
+  #hud.clarity #spellSlotD{ left:434px; top:31px; } #hud.clarity #spellSlotF{ left:490px; top:31px; }
+  #hud.clarity #spellSlotD, #hud.clarity #spellSlotF{ width:46px !important; height:46px !important; }
+  #hud.clarity #spellChangeBtn{ position:absolute; left:434px; top:84px; width:102px; font-size:10px; padding:1px 0; }
+  #hud.clarity .skillSlot .label{ font:700 11px/1 'Beaufort for LOL', serif; color:#f0e6d2; text-shadow:0 0 3px #000,0 0 2px #000; }
+  #hud.clarity .skillSlot .lvlUp{ width:30px !important; height:30px !important; top:-36px !important; left:50% !important; transform:translateX(-50%); border:none !important; border-radius:0 !important; font-size:0 !important;
+    background:url('assets/ux/hud/lvlup_btn.png') 0 0/100% 100% no-repeat !important; box-shadow:none !important; padding:0 !important; }
+  #hud.clarity .skillSlot .lvlUp:hover{ background-image:url('assets/ux/hud/lvlup_btn_hover.png') !important; }
+  #hud.clarity .rankPips{ position:absolute; left:0; right:0; bottom:-12px; }
+  #hud.clarity #bars .barRow{ position:absolute !important; left:72px; width:463px; box-shadow:none !important; border:none !important; background:transparent !important; overflow:hidden; }
+  #hud.clarity #bars .barRow:first-child{ top:121px; height:19px !important; }
+  #hud.clarity #bars .barRow:last-child{ top:142px; height:18px !important; }
+  #hud.clarity #bars #hpFill{ background:url('assets/ux/hud/bar_green.png') 0 0/463px 100% no-repeat !important; }
+  #hud.clarity #bars #mpFill{ background:url('assets/ux/hud/bar_blue.png') 0 0/463px 100% no-repeat !important; }
+  #hud.clarity #bars #mpFill.flow{ background:url('assets/ux/hud/bar_white.png') 0 0/463px 100% no-repeat !important; }
+  #hud.clarity #bars #shieldFill{ background:url('assets/ux/hud/bar_white.png') 0 0/463px 100% no-repeat !important; }
+  #hud.clarity #bars .barRow.no-resource{ background:transparent !important; }
+  #hud.clarity #bars .barText{ font:700 12px/1 'Spiegel','Noto Sans KR',sans-serif !important; color:#f0f0f0; text-shadow:0 0 3px #000, 0 1px 2px #000; letter-spacing:0.5px; }
+  #hud.clarity #bars .barLabel{ display:none; }
+  #hud.clarity #hudInv{ position:absolute !important; left:805px; bottom:0; width:243px; height:173px; padding:0 !important; border:none !important; display:block !important;
+    background:url('assets/ux/hud/item_panel.png') 0 0/100% 100% no-repeat; z-index:2; }
+  #hud.clarity #hudItems{ position:absolute !important; inset:0; padding:0 !important; border:none !important; display:block !important; }
+  #hud.clarity .hud-item-grid{ position:absolute; left:15px; top:25px; grid-template-columns:repeat(3,46px) !important; grid-template-rows:repeat(2,46px) !important; gap:6px !important; }
+  #hud.clarity .hud-item-side{ display:contents !important; }
+  #hud.clarity .hud-item{ width:46px !important; height:46px !important; border:none !important; background:transparent !important; box-shadow:none !important; border-radius:0 !important; }
+  #hud.clarity .hud-item.empty .key{ opacity:0.55; }
+  #hud.clarity .hud-item .key{ font:700 10px/1 'Spiegel',sans-serif; color:#c8aa6e; }
+  #hud.clarity .hud-item.trinket{ position:absolute !important; left:176px; top:30px; width:36px !important; height:36px !important; }
+  #hud.clarity .hud-item.boots{ position:absolute !important; left:175px; top:81px; width:38px !important; height:38px !important; border-radius:50% !important; overflow:hidden; }
+  #hud.clarity #hudGold{ position:absolute !important; left:21px; top:128px; width:198px; height:33px; padding:0 !important; margin:0 !important; display:block !important;
+    background:url('assets/ux/hud/gold_box.png') 0 0/100% 100% no-repeat; pointer-events:auto; }
+  #hud.clarity #hudShopBtn{ position:absolute; left:0; top:0; width:170px; height:33px; padding:0 0 0 84px !important; margin:0 !important; background:none !important; border:none !important; justify-content:flex-start; cursor:pointer; }
+  #hud.clarity .g-shop-ico{ display:none; }
+  #hud.clarity #hudShopBtn .g-amount{ font:700 16px/33px 'Beaufort for LOL', serif !important; color:#f0d073; letter-spacing:0.5px; }
+  #hud.clarity #hudGold .g-label{ display:none; }
+  #hud.clarity #hudGold .g-btns{ position:absolute; right:-24px; top:5px; margin:0 !important; }
+  #hud.clarity #hudRecallBtn{ width:22px; height:22px; padding:0 !important; border-radius:50% !important; border:1px solid #785a28 !important; background:#0a1014 !important; justify-content:center; }
+  #hud.clarity #hudRecallBtn small{ display:none; }
+  #hud.clarity .death-timer{ left:22px; top:30px; width:100px; height:100px; inset:auto; }
+  body.practice-tools:has(#championPanel:not(.collapsed)) #hud.clarity{ left:calc((100% - 280px) / 2) !important; }
+  /* 118차: 원작 처치 알림 그림(assets/ux/announce - CommunityDragon ux/announcements/announcementicons.png에서 잘라 냄) */
+  .ann-portrait{ border:none !important; box-shadow:none !important; overflow:visible !important; background:none !important; width:62px !important; height:62px !important; }
+  .ann-portrait img{ border-radius:50%; width:52px !important; height:52px !important; margin:5px; }
+  .ann-portrait::before{ content:''; position:absolute; inset:-3px; background:url('assets/ux/announce/ring_gold.png') 0 0/100% 100% no-repeat; z-index:2; pointer-events:none; }
+  .ann-portrait.victim::after{ inset:5px !important; border-radius:50%; z-index:1; }
+  .ann-portrait.small{ width:30px !important; height:30px !important; } .ann-portrait.small img{ width:24px !important; height:24px !important; margin:3px; }
+  .ann-crest{ width:200px; height:75px; background:center/contain no-repeat; margin:0 -14px; }
+  .ann-crest.blue{ background-image:url('assets/ux/announce/crest_blue.png'); } .ann-crest.red{ background-image:url('assets/ux/announce/crest_red.png'); }
+  .ann-crest.big.blue{ background-image:url('assets/ux/announce/emblem_blue.png'); height:90px; } .ann-crest.big.red{ background-image:url('assets/ux/announce/emblem_red.png'); height:90px; }
+  .ann-swords{ display:none; }
+  .ann-text{ background:url('assets/ux/announce/line_blue.png') center bottom/100% 22px no-repeat !important; border:none !important; padding:4px 40px 12px !important; font-family:'Beaufort for LOL','Noto Serif KR',serif !important; font-size:24px !important; }
+  .ann-banner.bad .ann-text{ background-image:url('assets/ux/announce/line_red.png') !important; color:#f0e6d2 !important; }
+  .ann-feed-row{ background:linear-gradient(90deg, rgba(1,10,19,0.85), rgba(1,10,19,0.6)) !important; border:1px solid #463714 !important; }
   /* 117차: 상점 아이템 말풍선(원작) */
   .shop-tip{ position:fixed; display:none; z-index:200; width:290px; padding:10px 12px; background:#010a13; border:1px solid #785a28; box-shadow:0 0 0 1px #000, 0 6px 18px rgba(0,0,0,0.8); color:#a09b8c; font:12px/1.45 'Noto Sans KR', sans-serif; pointer-events:none; }
   .shop-tip .tip-head{ display:flex; gap:9px; align-items:center; margin-bottom:6px; padding-bottom:6px; border-bottom:1px solid #1e282d; }
@@ -1349,7 +1431,7 @@ animation:yasuoWall 4s ease-out forwards;z-index:20
 
 <div id="pauseOverlay">일시정지 (ESC)</div>
 
-<div id="hud">
+<div id="hud" class="clarity">
   <div id="hudStats" title="능력치 (누르면 다음 쪽)"></div>
   <div id="hudPortrait"><div class="portrait-ring" id="portraitRing"><div class="portrait-box" id="portraitBox">-</div></div><div class="portrait-level" id="levelText">1</div><span id="skillPointText"></span><div class="xp-bar" hidden><div class="fill" id="xpFill"></div></div></div>
   <div id="hudCenter">
@@ -43608,7 +43690,9 @@ function announceChampionKill(killer, victim, assisters = []) {
   else text = '아군이 당했습니다!';
   if (killer && spree >= 3 && multi < 2) sub = `${_annName(killer)} - ${ANNOUNCE_SPREE_TEXT[Math.min(8, spree)]}`;
   const tone = victim.team === my ? 'bad' : 'good';
-  _annEnqueue({ html: `<div class="ann-row">${_annPortrait(killer, 'killer')}<div class="ann-swords">⚔</div>${_annPortrait(victim, 'victim')}</div>`, text, sub, tone });
+  // 118차: 원작 알림 그림 - 가운데 문장(우리 팀 처치 파랑 / 당함 빨강, 트리플킬 이상은 큰 방패 문장), 초상화 금테, 글자 아래 빛줄.
+  const crest = `ann-crest ${tone === 'bad' ? 'red' : 'blue'}${multi >= 3 ? ' big' : ''}`;
+  _annEnqueue({ html: `<div class="ann-row">${_annPortrait(killer, 'killer')}<div class="${crest}"></div>${_annPortrait(victim, 'victim')}</div>`, text, sub, tone });
   _annFeed(killer, victim);
 }
 function announceStructure(structure) {

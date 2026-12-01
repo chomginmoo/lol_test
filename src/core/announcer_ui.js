@@ -59,7 +59,9 @@ function announceChampionKill(killer, victim, assisters = []) {
   else text = '아군이 당했습니다!';
   if (killer && spree >= 3 && multi < 2) sub = `${_annName(killer)} - ${ANNOUNCE_SPREE_TEXT[Math.min(8, spree)]}`;
   const tone = victim.team === my ? 'bad' : 'good';
-  _annEnqueue({ html: `<div class="ann-row">${_annPortrait(killer, 'killer')}<div class="ann-swords">⚔</div>${_annPortrait(victim, 'victim')}</div>`, text, sub, tone });
+  // 118차: 원작 알림 그림 - 가운데 문장(우리 팀 처치 파랑 / 당함 빨강, 트리플킬 이상은 큰 방패 문장), 초상화 금테, 글자 아래 빛줄.
+  const crest = `ann-crest ${tone === 'bad' ? 'red' : 'blue'}${multi >= 3 ? ' big' : ''}`;
+  _annEnqueue({ html: `<div class="ann-row">${_annPortrait(killer, 'killer')}<div class="${crest}"></div>${_annPortrait(victim, 'victim')}</div>`, text, sub, tone });
   _annFeed(killer, victim);
 }
 function announceStructure(structure) {
