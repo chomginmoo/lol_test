@@ -106,6 +106,30 @@ function updateEnemyBots(dt) {
     });
   }
 }
+// 113차: 지운 봇을 가리키는 참조를 남은 유닛에서 끊는다. 예전엔 플레이어의 attackOrderAnchor(공격 명령 기준 대상) 등이
+// 지운 봇을 계속 붙잡아 봇 전체(모델·애니메이션·상태)가 메모리에 남았다 - 봇 4명 전투를 되풀이할 때마다 JS 힙이 약 30MB씩 늘었다(leak_probe).
+function _scrubUnitRefs(gone) {
+  const units = [];
+  if (typeof listChampionUnits === 'function') units.push(...listChampionUnits());
+  if (typeof placedAllies !== 'undefined') units.push(...placedAllies);
+  if (typeof minions !== 'undefined') units.push(...minions);
+  if (typeof turrets !== 'undefined') units.push(...turrets);
+  const scrub = (o, depth) => {
+    if (!o || typeof o !== 'object') return;
+    for (const k of Object.keys(o)) {
+      const v = o[k];
+      if (v === gone) o[k] = null;
+      else if (v instanceof Map) { if (v.has(gone)) v.delete(gone); }
+      else if (v instanceof Set) { if (v.has(gone)) v.delete(gone); }
+      else if (depth > 0 && v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype) scrub(v, depth - 1); // 챔피언 상태(_yasuo 등) 한 단계
+    }
+  };
+  for (const u of units) {
+    if (!u || u === gone) continue;
+    scrub(u, 1);
+    if (u.brain) { scrub(u.brain, 0); if (u.brain.focus === gone) u.brain.focus = null; }
+  }
+}
 function removeEnemyBot(bot) {
   const i = enemyBots.indexOf(bot);
   if (i < 0) return false;
@@ -119,6 +143,9 @@ function removeEnemyBot(bot) {
   if (typeof clearStatusesFromSource === 'function' && typeof listEntities === 'function') clearStatusesFromSource(bot, listEntities());
   if (typeof controller !== 'undefined' && controller && controller.currentTarget === bot) { controller.currentTarget = null; controller.attackOrderActive = false; if (typeof targetRing !== 'undefined') targetRing.clear(); }
   bot.hp = 0;
+  _scrubUnitRefs(bot);
+  bot.currentTarget = null; bot.attackOrderAnchor = null; bot.attackOrderActive = false; // 지운 봇끼리 서로 붙잡지 않게
+  if (bot.brain) { bot.brain.focus = null; if (bot.brain.seenAt) bot.brain.seenAt.clear(); }
   if (bot.root) {
     bot.root.traverse((o) => { if (o.isCSS2DObject && o.element && o.element.parentNode) o.element.parentNode.removeChild(o.element); });
     if (bot.root.parent) bot.root.parent.remove(bot.root);

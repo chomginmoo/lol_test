@@ -3001,8 +3001,17 @@ function findEnemiesInLine(origin, dir, lolRange, lolWidth) {
   }
   return out;
 }
+// 113차: 유닛 객체를 통째로 콘솔에 넘기지 않는다 - 브라우저가 콘솔 기록(개발자 도구를 열면 보이는 이전 로그)을 위해 그 객체를 붙잡아,
+// 지운 봇의 모델·애니메이션 전체가 메모리에 남았다(leak_probe: 봇 4명 전투를 되풀이할 때마다 JS 힙 약 20~30MB 증가). 짧은 설명만 남긴다.
+function _debugUnitLabel(unit) {
+  if (!unit) return '-';
+  const kind = unit.championId || (unit.isMinion ? 'minion' : unit.isTurret ? 'turret' : unit.isTrainingDummy ? 'dummy' : unit.isStructure ? 'structure' : 'unit');
+  return `${kind}(${unit.team || '?'}) hp ${Math.round(unit.hp || 0)}/${Math.round(unit.maxHp || 0)}`;
+}
 function debugSkillHit(label, unit, extra) {
-  console.log(`[SKILL HIT] ${label}`, extra || '', unit);
+  let ex = '';
+  if (extra) { try { ex = JSON.stringify(extra, (k, v) => (v && typeof v === 'object' && (v.isObject3D || v.root || v.mesh) ? '[obj]' : v)); } catch (e) { ex = '[extra]'; } }
+  console.log(`[SKILL HIT] ${label} → ${_debugUnitLabel(unit)}`, ex);
 }
 function debugSkillMiss(label, reason) {
   console.log(`[SKILL MISS] ${label} - ${reason}`);
@@ -14514,6 +14523,11 @@ class CharacterController {
     if (typeof this._shenReset === 'function' && this._shenFx && this._shenFx.blade) this._shenReset(); // 105차: 쉔 영혼의 검(씬 메시) - 교체·봇 제거 때 남지 않게
     if (typeof this._gwenReset === 'function' && this._gwenFx && this._gwenFx.mist) this._gwenReset(); // 107차: 그웬 안개 메시
     if (typeof this._aatroxReset === 'function' && this._aatroxFx && this._aatroxFx.chain) this._aatroxReset(); // 107차: 아트록스 사슬 메시
+    if (this._nilahWeaponRig && this._nilahWeaponRig.glow) { // 113차: 닐라 칼날 발광 튜브(장면에 직접 붙인 메시) - 교체·봇 제거 때 남았다(cleanup_check)
+      for (const m of [this._nilahWeaponRig.glow.meshA, this._nilahWeaponRig.glow.meshB]) { if (!m) continue; if (m.parent) m.parent.remove(m); if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }
+      this._nilahWeaponRig.glow = null;
+    }
+    if (typeof this._luxReset === 'function' && this._lux && (this._lux.zone || (this._lux.orbs && this._lux.orbs.length) || (this._lux.wands && this._lux.wands.length))) this._luxReset(); // 113차: 럭스 E 영역·구체가 터지기 전에 봇을 지우면 남았다(cleanup_check)
     // 챔피언 교체/재선택 중 이전 레넥톤의 지속 R 오라가 남지 않도록 정리한다.
     if (this._renekton?.rAuraVfx && typeof vfx !== 'undefined') {
       vfx.stopRenektonRAura(this._renekton.rAuraVfx);
@@ -44776,6 +44790,30 @@ function updateEnemyBots(dt) {
     });
   }
 }
+// 113차: 지운 봇을 가리키는 참조를 남은 유닛에서 끊는다. 예전엔 플레이어의 attackOrderAnchor(공격 명령 기준 대상) 등이
+// 지운 봇을 계속 붙잡아 봇 전체(모델·애니메이션·상태)가 메모리에 남았다 - 봇 4명 전투를 되풀이할 때마다 JS 힙이 약 30MB씩 늘었다(leak_probe).
+function _scrubUnitRefs(gone) {
+  const units = [];
+  if (typeof listChampionUnits === 'function') units.push(...listChampionUnits());
+  if (typeof placedAllies !== 'undefined') units.push(...placedAllies);
+  if (typeof minions !== 'undefined') units.push(...minions);
+  if (typeof turrets !== 'undefined') units.push(...turrets);
+  const scrub = (o, depth) => {
+    if (!o || typeof o !== 'object') return;
+    for (const k of Object.keys(o)) {
+      const v = o[k];
+      if (v === gone) o[k] = null;
+      else if (v instanceof Map) { if (v.has(gone)) v.delete(gone); }
+      else if (v instanceof Set) { if (v.has(gone)) v.delete(gone); }
+      else if (depth > 0 && v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype) scrub(v, depth - 1); // 챔피언 상태(_yasuo 등) 한 단계
+    }
+  };
+  for (const u of units) {
+    if (!u || u === gone) continue;
+    scrub(u, 1);
+    if (u.brain) { scrub(u.brain, 0); if (u.brain.focus === gone) u.brain.focus = null; }
+  }
+}
 function removeEnemyBot(bot) {
   const i = enemyBots.indexOf(bot);
   if (i < 0) return false;
@@ -44789,6 +44827,9 @@ function removeEnemyBot(bot) {
   if (typeof clearStatusesFromSource === 'function' && typeof listEntities === 'function') clearStatusesFromSource(bot, listEntities());
   if (typeof controller !== 'undefined' && controller && controller.currentTarget === bot) { controller.currentTarget = null; controller.attackOrderActive = false; if (typeof targetRing !== 'undefined') targetRing.clear(); }
   bot.hp = 0;
+  _scrubUnitRefs(bot);
+  bot.currentTarget = null; bot.attackOrderAnchor = null; bot.attackOrderActive = false; // 지운 봇끼리 서로 붙잡지 않게
+  if (bot.brain) { bot.brain.focus = null; if (bot.brain.seenAt) bot.brain.seenAt.clear(); }
   if (bot.root) {
     bot.root.traverse((o) => { if (o.isCSS2DObject && o.element && o.element.parentNode) o.element.parentNode.removeChild(o.element); });
     if (bot.root.parent) bot.root.parent.remove(bot.root);

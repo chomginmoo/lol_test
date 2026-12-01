@@ -9,7 +9,7 @@ const startServer = require('./server.js');
 (async () => {
   const srv = await startServer(); const port = srv.address().port;
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--enable-precise-memory-info', '--js-flags=--expose-gc'] });
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: Number(process.env.VW || 960), height: Number(process.env.VH || 540) } })).newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)));
   const reqs = new Map(); let bytes = 0, count = 0;
   page.on('response', async (resp) => {
