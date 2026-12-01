@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 113차: 전용 서버(server/game_server.js) 실측 - 판(방)을 하나씩 늘리며 서버 + 시뮬레이션 Chromium의 메모리(RSS 합)·CPU를 잰다.
-//  - 방은 팀당 1명(1:1). 방마다 플레이어 웹소켓 하나가 들어가 시뮬레이션이 준비될 때까지 기다린다.
+//  - 방은 팀당 1명(1:1). 방마다 플레이어 둘이 들어가(만든 사람 + 참가자) 대전이 시작된 상태로 잰다. 플레이어는 명령을 보내지 않는다(서 있기만).
 //  - 단계마다 10초 동안 /proc로 서버 프로세스와 그 자식(Chromium) 전체의 RSS 합·CPU 사용률을 잰다.
 //  - 마지막에 모든 연결을 끊고, 빈 방이 닫히고(기권패 처리 1분 + 정리) 메모리가 돌아오는지 본다.
 // 사용법: THREE_DIR=<three package> node tools/server_load_probe.js [최대 방 수=3]
@@ -52,14 +52,23 @@ function connect(name) {
     let state = 'timeout';
     for (let i = 0; i < 180; i++) { await sleep(500); if (c.msgs.find((m) => m.t === 'joined')) { state = 'joined'; break; } const err = c.msgs.find((m) => m.t === 'error'); if (err) { state = 'error: ' + err.msg; break; } }
     const readySec = +((Date.now() - t0) / 1000).toFixed(1);
+    // 두 번째 플레이어가 같은 방에 들어가 1:1 대전이 시작되게 한다(대기 상태가 아니라 실제 대전 부하를 잰다)
+    let started = false;
+    if (state === 'joined') {
+      const code = (c.msgs.find((m) => m.code) || {}).code;
+      const c2 = await connect('q' + n); clients.push(c2);
+      c2.ws.send(JSON.stringify({ t: 'join', code, name: 'q' + n }));
+      for (let i = 0; i < 40; i++) { await sleep(250); if (c2.msgs.find((m) => m.t === 'joined')) { started = true; break; } }
+      await sleep(4000); // 시뮬레이션이 판을 시작하고 미니언이 나올 시간
+    }
     const health = await fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.text()).catch(() => '');
-    out.steps.push({ rooms: n, create: state, readySec, health, ...(state === 'joined' ? await measure(srv.pid, 10) : {}) });
+    out.steps.push({ rooms: n, create: state, secondPlayer: started, readySec, health, ...(state === 'joined' ? await measure(srv.pid, 10) : {}) });
     process.stderr.write(JSON.stringify(out.steps[out.steps.length - 1]) + '\n');
     if (state !== 'joined') break;
   }
   for (const c of clients) try { c.ws.close(); } catch (e) {}
-  // 모두 나간 뒤: 1분 기권 처리 + 정리를 기다린다
-  for (let i = 0; i < 9; i++) { await sleep(10000); const h = await fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.text()).catch(() => ''); if (/rooms=0\//.test(h)) { out.cleanupAfterSec = (i + 1) * 10; break; } }
+  // 모두 나간 뒤: 빈 방은 90초(ROOM_IDLE_MS) 뒤 닫힌다 - 150초까지 기다린다
+  for (let i = 0; i < 15; i++) { await sleep(10000); const h = await fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.text()).catch(() => ''); if (/rooms=0\//.test(h)) { out.cleanupAfterSec = (i + 1) * 10; break; } }
   out.afterCleanup = { health: await fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.text()).catch(() => ''), ...(await measure(srv.pid, 5)) };
   out.serverLogTail = logs.join('').split('\n').filter(Boolean).slice(-12);
   console.log(JSON.stringify(out, null, 1));

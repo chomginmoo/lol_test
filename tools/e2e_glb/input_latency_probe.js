@@ -20,6 +20,9 @@ const startServer = require('./server.js');
   await page.waitForFunction((id) => window.controller && window.controller.championId === id, champ, { timeout: 60000 }); await page.waitForTimeout(1200);
   // 프레임 기록기: rAF마다 시각·위치·상태·동작 키
   await page.evaluate(() => { window.__fr = []; const c = () => window.controller; const f = () => { const k = c(); window.__fr.push([performance.now(), k.root.position.x, k.root.position.z, !!k.targetPos, k.currentActionKey || '', k.state]); if (window.__fr.length > 4000) window.__fr.shift(); requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  // 입력 이벤트가 페이지에 도착한 시각(자동화 도구의 왕복 시간을 빼고 잰다)
+  await page.evaluate(() => { window.__inAt = 0; const mark = () => { window.__inAt = performance.now(); }; window.addEventListener('pointerdown', mark, true); window.addEventListener('keydown', mark, true); });
+  const fromInput = (pred) => page.evaluate((src) => { const p = new Function('f', 'return ' + src); const t0 = window.__inAt; const fr = window.__fr.filter((f) => f[0] >= t0); const i = fr.findIndex((f) => p(f)); return i < 0 ? null : { ms: Math.round(fr[i][0] - t0), frames: i + 1 }; }, pred.toString().replace(/^\(?f\)?\s*=>\s*/, ''));
   const screenOf = (dx, dz) => page.evaluate(([dx, dz]) => { const E = window.__e2e, c = window.controller; const v = c.root.position.clone().add(new E.THREE.Vector3(E.lolRangeToWorld(dx), 0, E.lolRangeToWorld(dz))); v.project(E.camera); const r = E.renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; }, [dx, dz]);
   const stamp = () => page.evaluate(() => performance.now());
   const after = (t0, pred) => page.evaluate(([t0, src]) => { const p = new Function('f', 'return ' + src); const fr = window.__fr.filter((f) => f[0] >= t0); const i = fr.findIndex((f) => p(f)); return i < 0 ? null : { ms: Math.round(fr[i][0] - t0), frames: i + 1, frameMs: fr.length > 1 ? Math.round((fr[fr.length - 1][0] - fr[0][0]) / (fr.length - 1)) : null }; }, [t0, pred.toString().replace(/^\(?f\)?\s*=>\s*/, '')]);
@@ -32,6 +35,7 @@ const startServer = require('./server.js');
   await page.mouse.click(p.x, p.y, { button: 'right' });
   await page.waitForTimeout(600);
   out.moveOrder = await after(t0, (f) => f[3]);
+  out.moveOrderFromInput = await fromInput((f) => f[3]);
   out.moveStart = await page.evaluate(([t0, x0]) => { const fr = window.__fr.filter((f) => f[0] >= t0); const i = fr.findIndex((f) => Math.abs(f[1] - x0) > 1e-3); return i < 0 ? null : { ms: Math.round(fr[i][0] - t0), frames: i + 1 }; }, [t0, x0]);
   // 2) 방향 전환
   p = await screenOf(-400, 0); t0 = await stamp();
@@ -46,6 +50,7 @@ const startServer = require('./server.js');
   await page.keyboard.press('KeyQ');
   await page.waitForTimeout(500);
   out.skillQ = await after(t0, (f) => f[4] && !/^attack/.test(f[4]) || /CAST/.test(f[5]));
+  out.skillQFromInput = await fromInput((f) => f[4] && !/^attack/.test(f[4]) || /CAST/.test(f[5]));
   out.qCooldownStarted = await page.evaluate(() => window.controller.cooldowns.Q > 0 || !!window.controller._garen);
   // 4) 평타 명령(적 봇 클릭)
   await page.evaluate(async () => { const E = window.__e2e, c = window.controller; c.currentTarget = null; c.attackOrderActive = false; const b = await E.spawnEnemyBot('garen', { position: c.root.position.clone().add(new E.THREE.Vector3(E.lolRangeToWorld(140), 0, 0)), difficulty: 'easy' }); E.applyStatus(b, { id: 'h', type: 'STUN', duration: 10 }); window.__tb = b; });
@@ -55,6 +60,7 @@ const startServer = require('./server.js');
   await page.mouse.click(p.x, p.y, { button: 'right' });
   await page.waitForTimeout(800);
   out.attackStart = await after(t0, (f) => /^(attack|crit)/i.test(f[4]));
+  out.attackStartFromInput = await fromInput((f) => /^(attack|crit)/i.test(f[4]));
   // 5) 연속 입력(W 바로 뒤 E, 50ms)
   await page.evaluate(() => { const c = window.controller; c.cooldowns.W = 0; c.cooldowns.E = 0; c.mp = c.maxMp; c.currentTarget = null; c.attackOrderActive = false; });
   await page.waitForTimeout(800);
