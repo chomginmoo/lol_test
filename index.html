@@ -3610,7 +3610,7 @@ const CHAMPION_DATA = {
       // 돌풍 판정 사거리(950)가 서로 다르다(이전 구현은 이 둘을 혼동해서
       // 본체까지 950 이동시켰다 - bin 데이터로 수정).
       // 75차: 돌풍 폭 80 → 160(PC 위키 Template:Data Yone/Mortal Steel "WIDTH: Edge range 80 / 160" - 3타 돌풍이 160).
-      dashRange: 450, missileRange: 950, dashAoEWidth: 200, /* 81차: 돌진 본체 충돌 반경 100 = 폭 200(PC 위키 Template:Data Yone/Mortal Steel "collision radius 100") */ missileWidth: 160,
+      dashRange: 450, missileRange: 1050, /* 120차: 위키 Template:Data Yone/Mortal Steel "Whirlwind total range 1050"(예전 950) */ dashAoEWidth: 200, /* 81차: 돌진 본체 충돌 반경 100 = 폭 200(PC 위키 Template:Data Yone/Mortal Steel "collision radius 100") */ missileWidth: 160,
       dashSpeed: 1500,
       damageByLevel: [25,50,75,100,125], totalAdRatio: 1.05, // 91차: 26.21 공격력 계수 110% → 105%
       stackDuration: 6, maxStacks: 2, knockupDuration: 0.75,
@@ -23056,10 +23056,14 @@ CharacterController.prototype._yoneQCastTime = function() {
 };
 // 영혼 가르기(W): Cooldown 14 -> 6, Cast Time 0.5 -> 0.19 (공식 위키)
 CharacterController.prototype._yoneWCooldown = function() {
-  return 14 * (1 - this._yoneASReduction(1 - 6 / 14));
+  // 120차(위키 Template:Data Yone/Spirit Cleave): 14 × (1 − 추가 공속 1.51%당 1%), 최대 62.5% 감소(94.6% 추가 공속) → 최소 5.25초. 예전 최소 6초.
+  const bonusPct = this._totalBonusAttackSpeed() * 100;
+  return 14 * (1 - Math.min(0.625, bonusPct / 1.51 / 100));
 };
 CharacterController.prototype._yoneWCastTime = function() {
-  return 0.5 * (1 - this._yoneASReduction(1 - 0.19 / 0.5));
+  // 120차(위키): 0.5 × (1 − 추가 공속 1.68%당 1%), 최대 62.5% 감소 → 최소 0.1875초.
+  const bonusPct = this._totalBonusAttackSpeed() * 100;
+  return 0.5 * (1 - Math.min(0.625, bonusPct / 1.68 / 100));
 };
 
 // W의 미니언 최소 피해/몬스터 최대 피해 캡(요네.bin 정확한 챔피언 레벨별
@@ -23282,7 +23286,7 @@ CharacterController.prototype._yoneStartEmpoweredQ = function(dir) {
   if (forward.lengthSq() < 1e-8) forward.set(0, 0, 1); else forward.normalize();
   const origin = this.root.position.clone();
   const bodyDist = lolRangeToWorld(q.dashRange || 450);
-  const missileDist = lolRangeToWorld(q.missileRange || 950);
+  const missileDist = lolRangeToWorld(q.missileRange || 1050);
   const speed = lolRangeToWorld(q.dashSpeed || 1500);
   this._yone.qDashTravel = {
     dir: forward,
@@ -23773,11 +23777,16 @@ CharacterController.prototype._yoneCastE = function(mouseWorldPoint, free = fals
   dir.normalize();
   this.faceDirectionInstant(dir);
 
-  const bodyPos = this.root.position.clone();
+  const castPos = this.root.position.clone();
   const bodyQuat = this.root.quaternion.clone();
   const dashDist = lolRangeToWorld(e.range);
+  // 120차(위키 Soul Unbound): 몸은 시전 지점에서 "같은 거리만큼 뒤로" 보내진다(지형은 못 넘음). 예전엔 시전 자리에 그대로 남았다.
+  const bodyPos = castPos.clone().addScaledVector(dir, -dashDist);
+  if (typeof constrainUnitPosition === 'function') constrainUnitPosition(this, bodyPos);
+  // 120차(위키): 사용하면 패시브 검 순서가 처음(강철 검)으로 돌아간다.
+  if (this._yone) this._yone.azakanaNext = false;
   const dashDur = Math.max(0.05, dashDist / lolRangeToWorld(e.dashSpeed || 1200));
-  const husk = this._yoneSpawnBodyHusk(bodyPos, bodyQuat);
+  const husk = this._yoneSpawnBodyHusk(castPos, bodyQuat); // 시전 자리에서 생겨 돌진하는 동안 뒤로 밀려난다(아래 _yoneUpdateESpirit)
   this._yoneSetSpiritTint(true);
   this._yone.eSpirit = {
     startedAt: performance.now(),
@@ -23786,8 +23795,8 @@ CharacterController.prototype._yoneCastE = function(mouseWorldPoint, free = fals
     dir: dir.clone(),
     marks: new Map(),
     markTargets: new Map(),
-    travelStart: bodyPos.clone(),
-    travelEnd: (() => { const p = bodyPos.clone().addScaledVector(dir, dashDist); if (typeof constrainUnitPosition === 'function') constrainUnitPosition(this, p); return p; })(), // 45차: 맵 경계 안으로(R과 같음)
+    travelStart: castPos.clone(),
+    travelEnd: (() => { const p = castPos.clone().addScaledVector(dir, dashDist); if (typeof constrainUnitPosition === 'function') constrainUnitPosition(this, p); return p; })(), // 45차: 맵 경계 안으로(R과 같음)
     travelElapsed: 0,
     travelDuration: dashDur,
     recastLockedUntil: performance.now() + (e.recastMinDelay || 0.5) * 1000,
@@ -23830,8 +23839,10 @@ CharacterController.prototype._yoneCastE = function(mouseWorldPoint, free = fals
   }
   const t = this._champTimeout(finishSpiritIn, Math.max(0.05, dashDur) * 1000);
   this._actionTimers.push(t);
-  vfx.spawn('e', this.root.position.clone(), dir);
-  if (!free) this.cooldowns.E = abilityHasteCooldown(this, this._yoneLevelValue(e.cooldown, eLevel));
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('eOut', castPos, bodyPos); else vfx.spawn('e', this.root.position.clone(), dir);
+  // 120차(위키 "Cooldown starts after recasting"): 재사용 대기시간은 몸으로 돌아온 뒤 시작한다. 예전엔 처음 돌진할 때 시작했다.
+  this._yone.eSpirit.free = !!free; this._yone.eSpirit.eLevel = eLevel;
+  this.cooldowns.E = 0;
 };
 
 CharacterController.prototype._yoneRecastE = function() {
@@ -23860,7 +23871,7 @@ CharacterController.prototype._yoneRecastE = function() {
     if (this._yone.eSpirit !== spirit) return;
     this.root.position.copy(spirit.bodyPos);
     this.root.quaternion.copy(spirit.bodyQuat);
-    vfx.spawn('e', this.root.position.clone());
+    if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('eReturn', this.root.position.clone()); else vfx.spawn('e', this.root.position.clone());
     for (const [key, amount] of spirit.marks) {
       const target = spirit.markTargets.get(key);
       if (target && target.hp > 0 && amount > 0) {
@@ -23869,6 +23880,7 @@ CharacterController.prototype._yoneRecastE = function() {
     }
     this._yoneCleanupSpiritVisuals();
     this._yone.eSpirit = null;
+    if (!spirit.free) this.cooldowns.E = abilityHasteCooldown(this, this._yoneLevelValue(this._champData().E.cooldown, spirit.eLevel || 1)); // 120차: 복귀한 뒤부터 재사용 대기
     if (this.currentActionKey === eOutKey) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); }
   }, castSec * 1000);
 };
@@ -23883,6 +23895,7 @@ CharacterController.prototype._yoneUpdateESpirit = function(dt) {
     spirit.travelElapsed = Math.min(spirit.travelDuration, spirit.travelElapsed + Math.max(0, dt));
     const t = THREE.MathUtils.smoothstep(spirit.travelElapsed / spirit.travelDuration, 0, 1);
     this.root.position.lerpVectors(spirit.travelStart, spirit.travelEnd, t);
+    if (spirit.husk && spirit.husk.outer) spirit.husk.outer.position.lerpVectors(spirit.travelStart, spirit.bodyPos, t); // 120차: 몸이 반대쪽으로 같은 거리만큼
   }
   if (spirit.husk && spirit.husk.mixer && !spirit.husk.frozen) spirit.husk.mixer.update(dt);
   this._yoneUpdateSpiritBeam(spirit.bodyPos, this.root.position);
@@ -23957,18 +23970,7 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
       hits.push({ unit: u, along });
     }
     hits.forEach((h) => applyStatus(h.unit, { id: 'yoneRStun', type: 'STUN', duration: r.stunDuration || 1, value: 1 }));
-    // 피해는 베는 순간(1단계)에 들어간다 - 예전엔 0.3초 뒤 돌풍 때 들어갔다.
-    const base = this._yoneLevelValue(r.totalMixedDamageByLevel, rLevel);
-    const total = base + this._yoneBonusAD() * (r.bonusAdRatio || 0.8);
-    hits.forEach((h) => {
-      const t = h.unit;
-      const half = total * 0.5;
-      let dealtR = applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
-      if (t.hp > 0) dealtR += applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
-      this._yoneRecordMark(t, dealtR);
-    });
     // 2단계: 맞은 "적 챔피언" 중 가장 먼 대상 뒤 200(없으면 최대 사거리)으로 블링크.
-    // 버그 수정: 예전엔 미니언까지 포함한 가장 먼 유닛 기준이었다.
     let blinkPos;
     const champHits = hits.filter((h) => h.unit.isChampion);
     if (champHits.length) {
@@ -23981,28 +23983,32 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
     const map = (typeof window !== 'undefined' && window.HOWLING_ABYSS_MAP) || null;
     if (map && typeof map.clampPosition === 'function') map.clampPosition(blinkPos);
     this.root.position.copy(blinkPos);
-    vfx.spawn('r', blinkPos.clone());
-    // 27차: 벤 직선 판정(폭 r.width)을 바닥에 잠깐 그린다.
-    if (typeof vfx.groundShapeFlash === 'function') vfx.groundShapeFlash(origin, dir, { kind: 'line', length: worldRange, width: halfWidth * 2 }, 0x8fb8ff, 0.5);
-    // 3단계(PC 위키): 시전 종료 시점에 표식된 적을 블링크 지점 쪽으로 3000 속도로 끌어오고,
-    // 끌려가는 순간 기절(1초)이 끝나며, 끌려간 "뒤"에 0.75초 공중에 뜬다. 예전엔 0.3초 뒤에
-    // 모두를 블링크 지점 한 점으로 순간이동시키고 기절과 공중에 뜸을 겹쳐 걸었다.
+    if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rSlash', origin.clone(), blinkPos.clone()); else vfx.spawn('r', blinkPos.clone());
+    // 3단계(120차 - 위키 Fate Sealed 다시 대조): 시전이 끝나고 0.3초 뒤 같은 범위로 돌풍이 지나가며 표식된 적에게 피해(물리·마법 반반)를 주고
+    // 블링크 지점 쪽으로 끌어온 뒤 0.75초 띄운다. 기절은 끌려가는 순간 끝난다. (예전엔 피해를 베는 순간 줬다 - 위키와 달랐다.)
+    const base = this._yoneLevelValue(r.totalMixedDamageByLevel, rLevel);
+    const total = base + this._yoneBonusAD() * (r.bonusAdRatio || 0.8);
     const side = new THREE.Vector3(-dir.z, 0, dir.x);
-    hits.forEach((h, i) => {
-      const t = h.unit;
-      if (!t || t.hp <= 0 || !t.mesh || !t.mesh.position) return;
-      const pullTarget = blinkPos.clone().addScaledVector(dir, -lolRangeToWorld(100))
-        .addScaledVector(side, ((i % 3) - 1) * lolRangeToWorld(60));
-      pullTarget.y = t.mesh.position.y;
-      const dist = new THREE.Vector3().subVectors(pullTarget, t.mesh.position).setY(0).length();
-      const pullSec = Math.max(0.05, dist / lolRangeToWorld(r.pullSpeed || 3000));
-      if (typeof clearStatus === 'function') clearStatus(t, 'yoneRStun');
-      t._pullState = { from: t.mesh.position.clone(), to: pullTarget, duration: pullSec, elapsed: 0 };
-      const kt = this._champTimeout(() => {
-        if (t.hp > 0) applyStatus(t, { id: 'yoneRKnockup', type: 'KNOCKUP', duration: (r.knockupDuration || 0.75), value: 1 });
-      }, pullSec * 1000);
-      void kt; // 요네가 다른 행동을 시작해도 이미 끌려가는 대상의 공중에 뜸은 취소되면 안 된다
-    });
+    const gust = this._champTimeout(() => {
+      if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rGust', origin.clone(), blinkPos.clone());
+      hits.forEach((h, i) => {
+        const t = h.unit;
+        if (!t || t.hp <= 0) return;
+        const half = total * 0.5;
+        let dealtR = applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
+        if (t.hp > 0) dealtR += applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
+        this._yoneRecordMark(t, dealtR);
+        if (t.hp <= 0 || !t.mesh || !t.mesh.position) return;
+        const pullTarget = blinkPos.clone().addScaledVector(dir, -lolRangeToWorld(100)).addScaledVector(side, ((i % 3) - 1) * lolRangeToWorld(60));
+        pullTarget.y = t.mesh.position.y;
+        const dist = new THREE.Vector3().subVectors(pullTarget, t.mesh.position).setY(0).length();
+        const pullSec = Math.max(0.05, dist / lolRangeToWorld(r.pullSpeed || 3000));
+        if (typeof clearStatus === 'function') clearStatus(t, 'yoneRStun');
+        t._pullState = { from: t.mesh.position.clone(), to: pullTarget, duration: pullSec, elapsed: 0 };
+        this._champTimeout(() => { if (t.hp > 0) applyStatus(t, { id: 'yoneRKnockup', type: 'KNOCKUP', duration: (r.knockupDuration || 0.75), value: 1 }); }, pullSec * 1000);
+      });
+    }, 300);
+    void gust; // 요네가 다른 행동을 해도 이미 나간 돌풍은 취소되지 않는다
     if (hits.length) debugSkillHit('Yone R', hits[0].unit); else debugSkillMiss('R', '사거리 내 대상 없음');
     this.currentPhase = 'RECOVERY';
     const rec = this._champTimeout(() => { if (this.currentActionKey === key) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); } }, 450); // 위키: 시전 후 0.45초 행동 잠금(Lockout)

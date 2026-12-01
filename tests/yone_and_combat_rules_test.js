@@ -56,7 +56,7 @@ const stubs = {
   performance: { now: () => now },
   console: { log() {}, warn() {}, error: console.error },
   setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout, clearInterval: () => {},
-  controller: null,
+  controller: null, abilityHasteCooldown: (c, cd) => cd, // 120차: E 재사용 대기 검사용
   PLAYER_TEAM: 'BLUE', ENEMY_TEAM: 'RED',
   getArmorShredPercent: () => 0, getMagicDamageReductionPercent: () => 0, getMrShredFlat: () => 0,
   itemSystemTick: () => {}, updateBars: () => {}, updateSkillUI: () => {}, refreshUnitCcTags: () => {},
@@ -220,7 +220,9 @@ function makeYone(overrides = {}) {
   advance(800);
   assert(near(c.root.position.z, lolRangeToWorld(600), 1e-6), '요네 R: 미니언이 더 멀리 있어도 마지막 챔피언(400) 뒤 200으로 블링크');
   const R = YD.R;
-  assert(champ.hp < 3000 && !getStatus(champ, 'yoneRStun'), '요네 R: 베는 순간 피해, 끌려가는 순간 기절 해제');
+  assert(champ.hp === 3000 && getStatus(champ, 'yoneRStun'), '요네 R(120차 - 위키): 베는 순간엔 기절만, 피해는 아직');
+  advance(310);
+  assert(champ.hp < 3000 && !getStatus(champ, 'yoneRStun'), '요네 R: 0.3초 뒤 돌풍에 피해, 끌려가는 순간 기절 해제');
   advance(500);
   assert(!!getStatus(champ, 'yoneRKnockup'), '요네 R: 끌려간 뒤 공중에 뜸');
 }
@@ -263,4 +265,27 @@ function makeYone(overrides = {}) {
   applyStatus(t, { id: 'bleed', type: 'DOT', duration: 5, tickInterval: 1, totalDamage: 50, damageType: 'TRUE' });
   for (let i = 0; i < 6; i++) { tickStatusEffects(t, 0.9); now += 900; applyStatus(t, { id: 'bleed', type: 'DOT', duration: 5, tickInterval: 1, totalDamage: 50, damageType: 'TRUE' }); }
   assert(t.hp < 1000, 'DOT: 틱 간격보다 짧게 계속 갱신해도 피해가 들어간다(예전엔 0)');
+}
+// --- 120차: 요네 E(위키 Soul Unbound) - 몸은 시전 지점 뒤 300, 검 순서 초기화, 재사용 대기는 복귀 뒤 ---
+{
+  timers = [];
+  const c = makeYone();
+  c._payCost = () => true;
+  c.root.position.set(0, 0, 0);
+  c._yone.azakanaNext = true;
+  c._yoneCastE(new Vector3(0, 0, 1), false);
+  const sp = c._yone.eSpirit;
+  assert(sp && near(sp.bodyPos.z, -lolRangeToWorld(300), 1e-6), '요네 E: 몸은 시전 지점에서 반대 방향으로 300(위키)');
+  assert(c._yone.azakanaNext === false, '요네 E: 사용하면 패시브 검 순서가 강철 검부터 다시');
+  assert(!(c.cooldowns.E > 0), '요네 E: 정신체인 동안은 재사용 대기 없음(복귀 뒤 시작)');
+  now += 600; c._yoneRecastE(); advance(300);
+  assert(c._yone.eSpirit === null && c.cooldowns.E > 0, '요네 E: 몸으로 돌아오면 그때 재사용 대기 시작');
+}
+// --- 120차: 요네 W 재사용 대기 최소 5.25초(위키: 최대 62.5% 감소) ---
+{
+  const c = makeYone();
+  c._totalBonusAttackSpeed = () => 2.0;
+  assert(near(c._yoneWCooldown(), 5.25, 1e-6), '요네 W: 추가 공속이 많아도 최소 5.25초(예전 6초)');
+  c._totalBonusAttackSpeed = () => 0;
+  assert(near(c._yoneWCooldown(), 14, 1e-6), '요네 W: 추가 공속 없으면 14초');
 }
