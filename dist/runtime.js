@@ -8094,25 +8094,41 @@ function _aatroxPlane(hx, z0, z1, farBottom) { return _lolMeshGrid(1, 1, (a, b) 
 
 // 127차: 오른 메시 근사. 원작 .scb는 공개되지 않았다(숫양 정령 .skn만 OBJ로 공개 - lol_vfx_mesh_data.js).
 // 기둥(ornn_base_q_pillar): 원작 텍스처 ornn_base_q_pillar_tx.png는 불투명한 바위 판 4장 아틀라스다 - 판마다 텍스처의 윤곽(픽셀 좌표,
-// 512×512)을 그대로 다각형으로 잘라 기둥 둘레 4방향에 피라미드처럼 기울여 세운다(꼭대기 = 판의 뾰족한 끝).
+// 512×512)을 적어 둔다. 129차부터 판 하나를 기둥 하나의 옆면으로 감는다(아래 _ornnMeshPillar - 127차의 피라미드 판은 공식보다 작고 뾰족했다).
 const _ORNN_MESH_PILLAR_PANELS = [ // [꼭대기 x, 위 y, 아래 y, 윤곽...]
   [210, 2, 218, [[195, 8], [225, 2], [232, 40], [265, 45], [305, 190], [150, 218], [0, 180], [100, 35], [185, 35]]],
   [420, 5, 182, [[408, 5], [432, 8], [440, 40], [478, 30], [500, 150], [410, 182], [325, 155], [345, 40], [405, 40]]],
   [342, 180, 375, [[330, 180], [355, 182], [365, 210], [450, 215], [510, 330], [415, 375], [240, 345], [245, 225], [310, 210]]],
   [172, 318, 505, [[160, 318], [185, 322], [185, 345], [280, 350], [315, 440], [140, 505], [5, 440], [90, 330], [150, 340]]],
 ];
-function _ornnMeshPillar(H = 210, Rb = 42, k = 0.32) {
-  const pos = [], uv = [], idx = [];
-  _ORNN_MESH_PILLAR_PANELS.forEach(([tx, y0, y1, poly], n) => {
-    const ang = (n * 90 + 20) * _lolDeg, dx = Math.sin(ang), dz = Math.cos(ang), sx = Math.cos(ang), sz = -Math.sin(ang);
-    const base = pos.length, put = (px, py) => {
-      const t = Math.max(0, Math.min(1, (py - y0) / (y1 - y0))), w = (px - tx) * k, r = 8 + (Rb - 8) * t, y = H * (1 - t);
-      pos.push([dx * r + sx * w, y, dz * r + sz * w]); uv.push([px / 512, py / 512]);
-    };
-    const cx = poly.reduce((a, q) => a + q[0], 0) / poly.length, cy = poly.reduce((a, q) => a + q[1], 0) / poly.length;
-    put(cx, cy); for (const q of poly) put(q[0], q[1]);
-    for (let i = 0; i < poly.length; i++) idx.push(base, base + 1 + i, base + 1 + (i + 1) % poly.length);
-  });
+// 129차: 공식 영상(ability_0516_Q1)의 기둥은 뾰족한 판이 아니라 굵고 각진 바위 기둥 2~3개 묶음이다(위가 평평, 아래가 조금 벌어짐).
+//   텍스처의 판 하나 = 기둥 하나의 옆면을 펼친 것(판 안의 세로 접힌 선 = 모서리, 위 작은 조각 = 윗면)으로 보고 각진 기둥에 감는다.
+//   크기(원작 배율 0.7을 곱한 뒤): 묶음 지름 약 95·높이 약 185/155/130 - 공식 영상과 같은 화면(오른 키가 같게)으로 녹화해 견준 값([추정]).
+const _ORNN_PILLAR_COLS = [ // [중심 x, 중심 z, 반지름, 높이, 판 번호, 돌림(도)] - 배율 0.7을 곱하기 전 값
+  [-22, 8, 33, 266, 0, 10], [25, 11, 29, 220, 1, 40], [0, -29, 31, 187, 3, 70],
+];
+function _ornnMeshPillar() {
+  const pos = [], uv = [], idx = [], N = 5;
+  for (const [cx, cz, r, h, pn, rot] of _ORNN_PILLAR_COLS) {
+    const [tx, y0, y1, poly] = _ORNN_MESH_PILLAR_PANELS[pn];
+    const xs = poly.map((q) => q[0]), xmin = Math.min(...xs) + 12, xmax = Math.max(...xs) - 12, vt = y0 + 34, vb = y1 - 8;
+    const rings = [[0, 1.15, 1], [0.22, 1.02, 0.8], [1, 0.92, 0]]; // [높이 비율, 반지름 배율, v(0=위 1=아래)]
+    const base = pos.length, tilt = 0.12 * r; // 윗면이 조금 기울어 있다
+    for (const [hy, rk, tv] of rings) for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2 + rot * _lolDeg, ca = Math.cos(a), sa = Math.sin(a);
+      const y = hy * h + (hy === 1 ? tilt * ca : 0);
+      pos.push([cx + sa * r * rk, y, cz + ca * r * rk]);
+      uv.push([(xmin + (xmax - xmin) * (i / N)) / 512, (vt + (vb - vt) * tv) / 512]);
+    }
+    for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < N; i++) {
+      const p0 = base + k * (N + 1) + i, p1 = p0 + 1, q0 = p0 + N + 1, q1 = q0 + 1;
+      idx.push(p0, q0, p1, p1, q0, q1);
+    }
+    const top = base + (rings.length - 1) * (N + 1), c = pos.length; // 윗면: 판 위 작은 조각
+    pos.push([cx, h, cz]); uv.push([tx / 512, (y0 + 14) / 512]);
+    for (let i = 0; i < N; i++) { pos.push(pos[top + i].slice()); const a = (i / N) * Math.PI * 2; uv.push([(tx + Math.sin(a) * 12) / 512, (y0 + 16 + Math.cos(a) * 10) / 512]); }
+    for (let i = 0; i < N; i++) idx.push(c, c + 1 + i, c + 1 + (i + 1) % N);
+  }
   return { pos, uv, idx };
 }
 // 반구(위가 막힌 그릇): 반지름 R, 높이 비율 hk - u = 둘레, v = 꼭대기 0 → 바닥 1
@@ -8130,7 +8146,7 @@ const LOL_VFX_MESH_SHAPES = {
   // 127차: 오른(모양은 위 _ornn* 주석·영상 비교로 정함 - 원작 .scb 미공개)
   ornn_base_r_ram1: () => lolMeshFromData('ornn_base_r_ram1'), // R 숫양 정령(원작 OBJ, 묶인 자세)
   ornn_base_q_pillar: () => _ornnMeshPillar(),
-  ornn_base_z_lava_torus: () => lolMeshDisc(230, 40, 6, 'planar'), // Q 용암 웅덩이(기둥 발밑) - 납작한 원판
+  ornn_base_z_lava_torus: () => lolMeshDisc(280, 40, 6, 'planar'), // Q 용암 웅덩이(기둥 발밑) - 납작한 원판(129차: 공식 영상의 고리 크기에 맞춰 230 → 280)
   haga_halfsphere_01: () => _ornnMeshDome(60, 0.8), // Q 예고 용암 거품
   ornn_base_e_charge: () => lolMeshShell(110), // E 돌진 앞 불꽃 껍질(앞 +Z)
   ornn_base_e_dome: () => _ornnMeshDome(140, 0.15), // E 충격파·Q 적중 불꽃 돔 - 낮고 넓게(높이 비율 0.15: 공식 영상은 땅을 덮는 붉은 돔)
@@ -11971,11 +11987,12 @@ const SKILL_AIM = {
     E: { type: 'unit', range: (c, d) => d.range },
     R: { type: 'circleAt', range: (c) => (typeof c._rammusRRangeLol === 'function' ? c._rammusRRangeLol() : 800), radius: (c, d) => d.radius },
   },
-  ornn: { // 126차 - Q 균열 750×130, W 불꽃 500×175, E 돌진 650(폭 350), R 정령 소환 2500(재시전: 박치기 450)
+  ornn: { // 126차 - Q 균열 750×130, W 불꽃 500×175, E 돌진 650(폭 350), R 정령 2500 직선(재시전: 박치기 450)
     Q: { type: 'line', range: (c, d) => d.range, width: (c, d) => d.width },
     W: { type: 'line', range: (c, d) => d.length, width: (c, d) => d.width },
     E: { type: 'line', range: (c, d) => d.range, width: (c, d) => d.dashWidth },
-    R: { type: 'circleAt', range: (c, d) => (ornnAimRecast(c) ? d.recastDashRange : d.range), radius: (c, d) => (ornnAimRecast(c) ? 80 : d.width / 2) },
+    // 129차: 정령은 겨눈 방향 최대 사거리(2500)에서 나와 오른 쪽으로 온다 - 그 길을 직선으로 보여 준다(재시전: 박치기 450)
+    R: { type: 'line', range: (c, d) => (ornnAimRecast(c) ? d.recastDashRange : d.range), width: (c, d) => (ornnAimRecast(c) ? 160 : d.width) },
   },
   chogath: {
     Q: { type: 'circleAt', range: (c, d) => d.range, radius: (c, d) => d.radius },
@@ -30571,7 +30588,7 @@ CharacterController.prototype._aatroxReset = function() {
    - E(화염 돌진): 0.35초 시전 뒤 650 돌진(속도 1600, 폭 350). 지나간 적에게 물리 피해 80~260 + 추가 방어력 40% + 추가 마법 저항력 40%.
      지형(맵 끝·용암 기둥)에 부딪히면(끝에서 150 안까지 포함) 반경 360 충격파 - 1.25초 공중에 뜸, 돌진에 안 맞은 적에게 같은 피해.
      부딪힌 용암 기둥은 부서진다.
-   - R(대장장이 신의 부름): 0.5초 시전 뒤 2500 안 지점에 불의 정령 - 오른 쪽으로 다가오며 점점 빨라진다(450 → 1200).
+   - R(대장장이 신의 부름): 0.5초 시전 뒤 겨눈 방향 2500 지점에 불의 정령 - 오른 쪽으로 다가오며 점점 빨라진다(450 → 1200).
      밟힌 적: 마법 피해 125~225 + 주문력 20%, 2초 40~60% 둔화, 3초 불안정. 정령이 있는 동안 재시전하면 450 박치기 돌진 -
      정령에 닿으면 정령이 오른의 방향으로 1650 속도로 다시 달린다(폭 400). 이때 처음 닿는 적 챔피언은 1초, 나머지는 0.5초
      공중에 뜸 + 같은 피해 + 다시 불안정. 재사용 대기시간은 정령이 처음 길을 다 가거나 박치기한 뒤부터 돈다.
@@ -30997,12 +31014,13 @@ CharacterController.prototype._ornnCastR = function(mouseWorldPoint, free = fals
   if (!this._ornnIsAlive() || isSilenced(this) || isCrowdControlled(this) || this._ornn.r || this._ornnFx.wave) return;
   const r = this._champData().R, me = this.root.position;
   const dir = this._ornnAimDir(mouseWorldPoint);
-  const want = mouseWorldPoint ? Math.hypot(mouseWorldPoint.x - me.x, mouseWorldPoint.z - me.z) : lolRangeToWorld(r.range);
   if (!this._payCost('R', free)) return;
   const lvl = Math.max(1, this.skillLevels.R || 1);
   const cdSec = free ? 0 : skillVal(r.cooldown, lvl);
   this.cooldowns.R = 0; // 재사용 대기시간은 정령이 처음 길을 다 가거나 박치기한 뒤부터
-  const point = me.clone().addScaledVector(dir, Math.min(lolRangeToWorld(r.range), want));
+  // 129차: 정령은 마우스 거리와 상관없이 겨눈 방향 최대 사거리(2500)에서 나온다. 게임 데이터의 OrnnR 시전 사거리가 25000(사실상 무제한)이고
+  //   표시 사거리만 2500이라, 거리를 고르는 스킬이 아니라 방향만 고르는 스킬로 봤다([추정] - 위키를 확인하지 못했다).
+  const point = me.clone().addScaledVector(dir, lolRangeToWorld(r.range));
   if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap && howlingAbyssMap.clampPosition) howlingAbyssMap.clampPosition(point);
   this.faceDirectionInstant(dir);
   this._clearActionTimers();

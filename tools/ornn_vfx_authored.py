@@ -78,7 +78,46 @@ def patch_ground_quads(vfx):
             s['authoredPatch'] = 1
 
 
-PATCHES = [patch_r_indicator, patch_ground_quads]
+def patch_r_ram(vfx):
+    """129차: 숫양 정령(.skn)은 원작에서 등장 애니메이션(ram_spawn.anm)의 뼈대가 메시를 세우고 땅 위로 올린다. 정의의 회전(-90°)과
+    생성 위치(아래 300)는 그 애니메이션을 전제로 한 값이라, 뼈대 없이 묶인 자세(OBJ)만 그리는 이 엔진에서는 숫양이 앞으로 눕고
+    땅속에 묻혀(사용자 지적: "함몰") 보였다. 뼈대 대신 묶인 자세를 그대로 땅 위에 세우고, 머리를 정령이 가는 쪽(+Z)으로 돌린다."""
+    for sysname in ('Ornn_Base_R_Wave_Mis', 'Ornn_Base_R_Wave_Mis2'):
+        for e in emitters(vfx, sysname):
+            if e.get('emitterName') in ('Temp_Mesh', 'Temp_Mesh1'):
+                e['birthRotation0'] = {'constantValue': [0.0, RAM_YAW, 0.0], '__type': 'ValueVector3'}
+                e['SpawnShape']['emitOffset'] = [0.0, 0.0, -60.0]
+        vfx[ROOT + sysname]['authoredPatch'] = 1
+
+
+RAM_YAW = 0.0
+
+
+def patch_r_pillars(vfx):
+    """129차: Q 기둥 근사 메시를 공식 영상 크기로 키웠다(src/vfx/lol_vfx_meshes.js _ornnMeshPillar). 같은 메시를 쓰는 R 정령 옆
+    바위 가시(ice_pillar*)는 커지지 않게(공식 영상에서 거의 안 보인다) 배율을 줄인다."""
+    for sysname in ('Ornn_Base_R_Wave_Mis', 'Ornn_Base_R_Wave_Mis2'):
+        for e in emitters(vfx, sysname):
+            if (e.get('emitterName') or '').startswith('ice_pillar') and (lambda m: (m.get('mSimpleMeshName') or m.get('mMeshName') or '').endswith('Q_pillar.scb'))((e.get('primitive') or {}).get('mMesh') or {}):
+                v = e.get('birthScale0') or {}
+                if 'constantValue' in v:
+                    v['constantValue'] = [x * 0.6 for x in v['constantValue']]
+                if (v.get('dynamics') or {}).get('values'):
+                    v['dynamics']['values'] = [[x * 0.6 for x in row] for row in v['dynamics']['values']]
+
+
+def patch_q_ring(vfx):
+    """129차: Q 기둥 둘레 용암 고리(ice_cracks, lava_border)는 공식 영상과 오른 키를 맞춘 화면에서 지름이 약 1.4배 작았다
+    (patch_ground_quads로 반으로 줄인 뒤 - 그때 비교 화면의 배율이 달랐던 것으로 보인다)."""
+    for k, s in vfx.items():
+        if '/Ornn_Base_Q_tar' not in k:
+            continue
+        for e in (s.get('complexEmitterDefinitionData') or []):
+            if e.get('emitterName') == 'ice_cracks':
+                _scale_value(e.get('birthScale0'), 1.4, 1.4)
+
+
+PATCHES = [patch_r_indicator, patch_ground_quads, patch_r_ram, patch_r_pillars, patch_q_ring]
 
 
 def main(skin_path, anim_path, out_path):

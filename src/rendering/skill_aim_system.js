@@ -109,11 +109,12 @@ const SKILL_AIM = {
     E: { type: 'unit', range: (c, d) => d.range },
     R: { type: 'circleAt', range: (c) => (typeof c._rammusRRangeLol === 'function' ? c._rammusRRangeLol() : 800), radius: (c, d) => d.radius },
   },
-  ornn: { // 126차 - Q 균열 750×130, W 불꽃 500×175, E 돌진 650(폭 350), R 정령 소환 2500(재시전: 박치기 450)
+  ornn: { // 126차 - Q 균열 750×130, W 불꽃 500×175, E 돌진 650(폭 350), R 정령 2500 직선(재시전: 박치기 450)
     Q: { type: 'line', range: (c, d) => d.range, width: (c, d) => d.width },
     W: { type: 'line', range: (c, d) => d.length, width: (c, d) => d.width },
     E: { type: 'line', range: (c, d) => d.range, width: (c, d) => d.dashWidth },
-    R: { type: 'circleAt', range: (c, d) => (ornnAimRecast(c) ? d.recastDashRange : d.range), radius: (c, d) => (ornnAimRecast(c) ? 80 : d.width / 2) },
+    // 129차: 정령은 겨눈 방향 최대 사거리(2500)에서 나와 오른 쪽으로 온다 - 그 길을 직선으로 보여 준다(재시전: 박치기 450)
+    R: { type: 'line', range: (c, d) => (ornnAimRecast(c) ? d.recastDashRange : d.range), width: (c, d) => (ornnAimRecast(c) ? 160 : d.width) },
   },
   chogath: {
     Q: { type: 'circleAt', range: (c, d) => d.range, radius: (c, d) => d.radius },

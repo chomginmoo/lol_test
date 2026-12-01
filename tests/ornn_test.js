@@ -298,7 +298,7 @@ function setEnemies(...us) { stubs.placedDummies.length = 0; stubs.placedDummies
   assert(c.currentActionKey === 'ornnR' && c.cooldowns.R === 0, 'R: 0.5초 시전, 재사용 대기시간은 아직');
   advance(500);
   const w = c._ornnFx.wave;
-  assert(w && near(worldDistanceToLol(w.pos.z), 1500, 1e-6) && w.dir.z < 0, 'R: 1500 지점에 정령, 오른 쪽으로');
+  assert(w && near(worldDistanceToLol(w.pos.z), 2500, 1e-6) && w.dir.z < 0, 'R: 마우스가 1500이어도 겨눈 방향 최대 사거리 2500에 정령, 오른 쪽으로(129차)');
   assert(ornnRRecastable(c), 'R: 정령이 있는 동안 재시전 가능');
   let dmg = 0;
   for (let i = 0; i < 400 && !getStatus(t, 'ornnBrittle'); i++) dmg += taken(t, () => c._ornnTickR(0.01));
@@ -342,7 +342,10 @@ function setEnemies(...us) { stubs.placedDummies.length = 0; stubs.placedDummies
   const nm = fs.readFileSync(path.join(ROOT, 'src/net/net_session.js'), 'utf8');
   assert(nm.includes("['ornnLolFxNet', 'play']") && nm.includes("['ornnLolFxNet', 'stop']") && nm.includes('ornnLolFxNet: typeof ornnLolFxNet'), '온라인: 오른 이펙트 복제 등록');
   const quads = systems.flatMap((s) => (s.complexEmitterDefinitionData || []).filter((e) => (e.primitive || {}).__type === 'VfxPrimitiveArbitraryQuad'));
-  assert(Math.abs(quads.find((e) => e.emitterName === 'ice_cracks').birthScale0.constantValue[1] - 117.5) < 1e-6, '바닥 판 보정: 기둥 용암 고리 235 → 117.5(반)');
+  assert(Math.abs(quads.find((e) => e.emitterName === 'ice_cracks').birthScale0.constantValue[1] - 164.5) < 1e-6, '바닥 판 보정: 기둥 용암 고리 235 → 117.5(반) → × 1.4(129차 영상 비교) = 164.5');
+  // 129차: 숫양 정령은 뼈대 없이 묶인 자세로 그리므로 원작 등장 애니메이션용 회전(-90°)·아래 300을 빼고 땅 위에 세운다
+  const ram = systems.flatMap((s) => s.complexEmitterDefinitionData || []).filter((e) => e.emitterName === 'Temp_Mesh' && /R_ram1/.test(((e.primitive || {}).mMesh || {}).mMeshName || ''));
+  assert(ram.length === 2 && ram.every((e) => e.SpawnShape.emitOffset[1] === 0 && e.birthRotation0.constantValue[0] === 0), '숫양 정령: 땅 위에 똑바로(129차)');
 }
 // 128차: 콤보 - E 도중 R 재시전은 E를 끊지 않고 기억된다, 돌진 중에 솟은 기둥에도 부딪힌다
 {

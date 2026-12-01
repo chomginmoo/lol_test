@@ -19,7 +19,7 @@
    - E(화염 돌진): 0.35초 시전 뒤 650 돌진(속도 1600, 폭 350). 지나간 적에게 물리 피해 80~260 + 추가 방어력 40% + 추가 마법 저항력 40%.
      지형(맵 끝·용암 기둥)에 부딪히면(끝에서 150 안까지 포함) 반경 360 충격파 - 1.25초 공중에 뜸, 돌진에 안 맞은 적에게 같은 피해.
      부딪힌 용암 기둥은 부서진다.
-   - R(대장장이 신의 부름): 0.5초 시전 뒤 2500 안 지점에 불의 정령 - 오른 쪽으로 다가오며 점점 빨라진다(450 → 1200).
+   - R(대장장이 신의 부름): 0.5초 시전 뒤 겨눈 방향 2500 지점에 불의 정령 - 오른 쪽으로 다가오며 점점 빨라진다(450 → 1200).
      밟힌 적: 마법 피해 125~225 + 주문력 20%, 2초 40~60% 둔화, 3초 불안정. 정령이 있는 동안 재시전하면 450 박치기 돌진 -
      정령에 닿으면 정령이 오른의 방향으로 1650 속도로 다시 달린다(폭 400). 이때 처음 닿는 적 챔피언은 1초, 나머지는 0.5초
      공중에 뜸 + 같은 피해 + 다시 불안정. 재사용 대기시간은 정령이 처음 길을 다 가거나 박치기한 뒤부터 돈다.
@@ -445,12 +445,13 @@ CharacterController.prototype._ornnCastR = function(mouseWorldPoint, free = fals
   if (!this._ornnIsAlive() || isSilenced(this) || isCrowdControlled(this) || this._ornn.r || this._ornnFx.wave) return;
   const r = this._champData().R, me = this.root.position;
   const dir = this._ornnAimDir(mouseWorldPoint);
-  const want = mouseWorldPoint ? Math.hypot(mouseWorldPoint.x - me.x, mouseWorldPoint.z - me.z) : lolRangeToWorld(r.range);
   if (!this._payCost('R', free)) return;
   const lvl = Math.max(1, this.skillLevels.R || 1);
   const cdSec = free ? 0 : skillVal(r.cooldown, lvl);
   this.cooldowns.R = 0; // 재사용 대기시간은 정령이 처음 길을 다 가거나 박치기한 뒤부터
-  const point = me.clone().addScaledVector(dir, Math.min(lolRangeToWorld(r.range), want));
+  // 129차: 정령은 마우스 거리와 상관없이 겨눈 방향 최대 사거리(2500)에서 나온다. 게임 데이터의 OrnnR 시전 사거리가 25000(사실상 무제한)이고
+  //   표시 사거리만 2500이라, 거리를 고르는 스킬이 아니라 방향만 고르는 스킬로 봤다([추정] - 위키를 확인하지 못했다).
+  const point = me.clone().addScaledVector(dir, lolRangeToWorld(r.range));
   if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap && howlingAbyssMap.clampPosition) howlingAbyssMap.clampPosition(point);
   this.faceDirectionInstant(dir);
   this._clearActionTimers();
