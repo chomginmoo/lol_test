@@ -44236,9 +44236,10 @@ animate();
  * 난이도: easy(생각 0.45초·스킬 50%·막타 안 함) / normal(0.25초·85%) / hard(0.12초·100%·예측 사격).
  */
 const BOT_DIFFICULTY = {
-  easy: { thinkSec: 0.45, reactSec: 0.6, skillChance: 0.5, lead: 0, lastHit: false, retreatPct: 0.2, engageExtraLol: 250, diveHpPct: 1.1 },
-  normal: { thinkSec: 0.25, reactSec: 0.35, skillChance: 0.85, lead: 0.5, lastHit: true, retreatPct: 0.3, engageExtraLol: 400, diveHpPct: 0.25 },
-  hard: { thinkSec: 0.12, reactSec: 0.15, skillChance: 1, lead: 1, lastHit: true, retreatPct: 0.32, engageExtraLol: 550, diveHpPct: 0.35 },
+  // 113차: dodge = 날아오는 직선 스킬샷을 피하려 하는 확률(투사체마다 한 번 정한다). 쉬움은 피하지 않는다.
+  easy: { thinkSec: 0.45, reactSec: 0.6, skillChance: 0.5, lead: 0, lastHit: false, retreatPct: 0.2, engageExtraLol: 250, diveHpPct: 1.1, dodge: 0 },
+  normal: { thinkSec: 0.25, reactSec: 0.35, skillChance: 0.85, lead: 0.5, lastHit: true, retreatPct: 0.3, engageExtraLol: 400, diveHpPct: 0.25, dodge: 0.4 },
+  hard: { thinkSec: 0.12, reactSec: 0.15, skillChance: 1, lead: 1, lastHit: true, retreatPct: 0.32, engageExtraLol: 550, diveHpPct: 0.35, dodge: 0.9 },
 };
 const BOT_SKILL_ORDER = ['Q', 'E', 'W'];
 const BOT_LEVEL_ORDER = ['R', 'Q', 'E', 'W'];
@@ -44363,11 +44364,29 @@ function botPlanSkill(bot, slot, target, opts = {}) {
   }
 }
 
+// 113차: 챔피언 역할별 행동 차이(난이도 설정 위에 덧씌운다 - 피해·체력은 건드리지 않는다).
+//  탱커: 늦게 물러나고(체력 -10%p) 가까운 적부터 막는다(남은 체력 가중치↓) - 앞에서 싸움을 연다.
+//  암살자: 빈사 적에 더 끌리고(체력 가중치↑) 조금 더 멀리서도 들어간다.
+//  원거리·마법사: 일찍 물러난다(+5%p). 원거리 거리 유지(_kiteStep)는 평타 사거리로 따로 정해진다.
+const BOT_ROLE = {
+  nautilus: 'tank', rammus: 'tank', shen: 'tank', chogath: 'tank',
+  yasuo: 'assassin', yone: 'assassin', masteryi: 'assassin', leesin: 'assassin', nilah: 'assassin',
+  ezreal: 'marksman', ashe: 'marksman', varus: 'marksman', ahri: 'mage', lux: 'mage', vex: 'mage',
+};
+const BOT_ROLE_TUNING = {
+  tank: { retreatPct: -0.1, engageExtraLol: 100, hpWeight: 0.4 },
+  assassin: { retreatPct: 0, engageExtraLol: 150, hpWeight: 1.3 },
+  marksman: { retreatPct: 0.05, engageExtraLol: 0, hpWeight: 0.8 },
+  mage: { retreatPct: 0.05, engageExtraLol: 0, hpWeight: 0.9 },
+  fighter: { retreatPct: 0, engageExtraLol: 0, hpWeight: 0.8 },
+};
+function botRoleOf(bot) { return BOT_ROLE[bot && bot.championId] || 'fighter'; }
 class BotBrain {
   constructor(bot, opts = {}) {
     this.bot = bot;
     this.difficulty = BOT_DIFFICULTY[opts.difficulty] ? opts.difficulty : 'normal';
-    this.cfg = BOT_DIFFICULTY[this.difficulty];
+    this.role = botRoleOf(bot);
+    this.cfg = this._withRole(BOT_DIFFICULTY[this.difficulty]);
     this.mode = 'LANE';
     this.acc = Math.random() * this.cfg.thinkSec;
     this.seenAt = new Map(); // 상대를 처음 본 시각(반응 시간)
@@ -44380,7 +44399,11 @@ class BotBrain {
     this.slotBackoff = {}; // 시전했는데 재사용 대기가 안 걸린 스킬(대상별 쿨다운·중첩 부족 등) - 잠시 다시 시도하지 않는다
     this.lastAttempt = null;
   }
-  setDifficulty(name) { if (BOT_DIFFICULTY[name]) { this.difficulty = name; this.cfg = BOT_DIFFICULTY[name]; } }
+  _withRole(base) {
+    const t = BOT_ROLE_TUNING[this.role] || BOT_ROLE_TUNING.fighter;
+    return Object.assign({}, base, { retreatPct: Math.max(0.1, base.retreatPct + t.retreatPct), engageExtraLol: base.engageExtraLol + t.engageExtraLol, hpWeight: t.hpWeight });
+  }
+  setDifficulty(name) { if (BOT_DIFFICULTY[name]) { this.difficulty = name; this.cfg = this._withRole(BOT_DIFFICULTY[name]); } }
   tick(dt) {
     const b = this.bot;
     if (typeof gameEnded !== 'undefined' && gameEnded) return;
@@ -44411,6 +44434,7 @@ class BotBrain {
     const axis = botLaneAxis(b.team);
     const turretOnMe = typeof turrets !== 'undefined' ? turrets.find((t) => t && !t.destroyed && t.team !== b.team && t.attackTarget === b) : null;
 
+    if (this._dodgeStep()) return null; // 113차: 날아오는 스킬샷 피하기(보통·어려움)
     // 후퇴 판단
     if (this.mode !== 'RETREAT' && (hpPct < cfg.retreatPct || (turretOnMe && (!target || hpPct < 0.6)))) { this.mode = 'RETREAT'; this.retreatSince = now; }
     if (this.mode === 'RETREAT') {
@@ -44432,7 +44456,7 @@ class BotBrain {
     const score = (e) => {
       const d = _botDist(b, e) / Math.max(1e-6, range);
       const hpPct = e.hp / Math.max(1, e.maxHp);
-      let s = d + hpPct * 0.8;
+      let s = d + hpPct * (this.cfg.hpWeight != null ? this.cfg.hpWeight : 0.8); // 113차: 역할별 가중치(암살자↑, 탱커↓)
       if (this.difficulty === 'hard') { const ehp = (e.hp || 0) * (1 + Math.max(0, e.armor || 0) / 100); s += Math.min(1, ehp / 4000) * 0.4; }
       return s;
     };
@@ -44463,6 +44487,39 @@ class BotBrain {
     if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap && howlingAbyssMap.clampPosition) dest = howlingAbyssMap.clampPosition(dest);
     this._move('kite', dest); // 이미 그쪽으로 가는 중이면 새 명령은 내지 않는다
     return true;
+  }
+  // 113차: 직선 스킬샷 피하기 - 상대 팀의 직선 투사체가 나를 향해 오고(옆 거리 < 폭/2 + 내 반경), 반응 시간이 지났고,
+  // 도착 전에 옆으로 빠져나갈 수 있으면 진행 방향의 수직으로 비킨다. 투사체마다 피할지 한 번만 정한다(난이도 dodge 확률).
+  _dodgeStep() {
+    const b = this.bot, cfg = this.cfg;
+    if (!cfg.dodge || typeof projectiles === 'undefined' || !projectiles || !projectiles.projectiles) return false;
+    if (typeof isRooted === 'function' && isRooted(b)) return false;
+    if (typeof isCrowdControlled === 'function' && isCrowdControlled(b)) return false;
+    if (b.currentActionKey && !/^(attack|crit)/i.test(b.currentActionKey)) return false; // 스킬 시전·채널 중에는 못 비킨다
+    const now = performance.now(), p = b.root.position, myR = getCollisionRadius(b) || 0;
+    const ms = (typeof getFinalMoveSpeed === 'function' ? getFinalMoveSpeed(b.stats) : _botW(340)) || _botW(340);
+    if (!this._dodgeMemo) this._dodgeMemo = new WeakMap();
+    for (const pr of projectiles.projectiles) {
+      if (!pr || pr.done || !pr.line || !pr.mesh) continue;
+      if (pr.ownerTeam && pr.ownerTeam === b.team) continue;
+      let memo = this._dodgeMemo.get(pr);
+      if (!memo) { memo = { seenAt: now, will: Math.random() < cfg.dodge }; this._dodgeMemo.set(pr, memo); }
+      if (!memo.will || now - memo.seenAt < cfg.reactSec * 1000) continue;
+      const dir = pr.line.dir, pos = pr.mesh.position;
+      const dx = p.x - pos.x, dz = p.z - pos.z;
+      const along = dx * dir.x + dz * dir.z; if (along <= 0) continue; // 이미 지나갔다
+      const left = pr.line.maxDist - (pr.line.traveled || 0); if (along > left + myR) continue; // 사거리 밖
+      const side = dx * -dir.z + dz * dir.x; // 진행 방향 왼쪽(+)/오른쪽(-) 거리
+      const need = (pr.line.halfWidth || 0) + myR + _botW(30) - Math.abs(side); if (need <= 0) continue; // 안 맞는다
+      const tHit = along / Math.max(1e-6, pr.speed || 1), tMove = need / ms;
+      if (tMove > tHit) continue; // 늦었다 - 피하려다 평타만 손해 본다
+      const sgn = side >= 0 ? 1 : -1;
+      let dest = p.clone().add(new THREE.Vector3(-dir.z * sgn, 0, dir.x * sgn).multiplyScalar(need + _botW(40)));
+      if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap && howlingAbyssMap.clampPosition) dest = howlingAbyssMap.clampPosition(dest);
+      this._move('dodge', dest);
+      return true;
+    }
+    return false;
   }
   _engageRangeW() {
     const b = this.bot;

@@ -49,6 +49,7 @@ const startServer = require('./server.js');
     const seq0 = (window.gameSession.events(0).slice(-1)[0] || { seq: 0 }).seq;
     await E.realWait(800);
     let sum = 0, n = 0, kites = 0;
+    E.applyStatus(c, { id: 'qa_slow', type: 'SLOW', duration: 9, value: 0.4 }); // 쫓는 쪽을 느리게 - 거리 유지가 되면 거리가 벌어진다(같은 속도면 차이가 작아 흔들렸다)
     for (let i = 0; i < 40; i++) { // 8초 동안 가렌이 계속 쫓는다(공격은 하지 않는다)
       c.hp = c.maxHp; c.moveTo(bot.root.position.clone());
       await E.realWait(200);
@@ -63,6 +64,27 @@ const startServer = require('./server.js');
   r.kiteHard = await kite('hard');
   check('kite: hard Ashe steps back between attacks (kite orders, larger average distance than easy) and still lands attacks', r.kiteHard.kiteThinks > 0 && r.kiteHard.avgDist > r.kiteEasy.avgDist && r.kiteHard.hits >= 3 && r.kiteEasy.kiteThinks === 0);
 
+  // 3) 스킬샷 피하기: 플레이어 럭스가 Q(직선 속박)를 1000 떨어진 봇에게 6번 쏜다(봇 위치를 정확히 겨냥, 예측 없음).
+  await page.evaluate(() => { const s = document.getElementById('libraryChampSelect'); s.value = 'lux'; s.dispatchEvent(new Event('change')); });
+  await page.waitForFunction(() => window.controller && window.controller.championId === 'lux', null, { timeout: 60000 }); await page.waitForTimeout(800);
+  const dodge = async (difficulty) => page.evaluate(async (difficulty) => {
+    const E = window.__e2e, L = E.lolRangeToWorld, T = E.THREE, c = window.controller;
+    let hits = 0; const n = 6;
+    for (let i = 0; i < n; i++) {
+      c.statusEffects = []; c.itemBonusMaxHp = 20000; c.recomputeStats(); c.hp = c.maxHp; c.root.position.set(0, 0, 0); c.targetPos = null; c.cooldowns.Q = 0; c.mp = c.maxMp; c.skillLevels.Q = 1;
+      const bot = await E.spawnEnemyBot('garen', { position: new T.Vector3(0, 0, L(1000)), difficulty });
+      bot.brain._lane = () => null; bot.brain._fight = () => null; bot.brain._retreat = () => null; bot.targetPos = null; // 다른 행동은 끄고 피하기만 본다
+      await E.realWait(900);
+      c.castAbility('Q', bot.root.position.clone());
+      await E.realWait(1600);
+      if ((bot.statusEffects || []).some((s) => s.type === 'ROOT') || bot.hp < bot.maxHp - 1) hits++;
+      E.removeEnemyBot(bot);
+    }
+    return { hits, n };
+  }, difficulty);
+  r.dodgeEasy = await dodge('easy');
+  r.dodgeHard = await dodge('hard');
+  check('dodge: hard bot sidesteps Lux Q more often than easy (easy is hit most times)', r.dodgeEasy.hits >= 4 && r.dodgeHard.hits <= r.dodgeEasy.hits - 2);
   r.errors = errors; r.fails = fails; if (errors.length) fails.push('page errors');
   console.log(JSON.stringify(r, null, 1));
   await browser.close(); srv.close();

@@ -59,7 +59,16 @@ function connect(name) {
       const c2 = await connect('q' + n); clients.push(c2);
       c2.ws.send(JSON.stringify({ t: 'join', code, name: 'q' + n }));
       for (let i = 0; i < 40; i++) { await sleep(250); if (c2.msgs.find((m) => m.t === 'joined')) { started = true; break; } }
-      await sleep(4000); // 시뮬레이션이 판을 시작하고 미니언이 나올 시간
+      // 챔피언 선택 완료 → 불러오기(hello) → 준비(ready)까지 보내 실제 대전(미니언·포탑이 도는 상태)으로 만든다.
+      // 단계에 맞지 않는 메시지는 시뮬레이션이 무시하므로 몇 번 되풀이해 보낸다.
+      const say = (cl, d) => { try { cl.ws.send(JSON.stringify({ t: 'msg', d })); } catch (e) {} };
+      const both = [[c, 'garen'], [c2, 'ashe']];
+      for (const [cl, ch] of both) { say(cl, { k: 'hi', name: cl.name, token: 'probe-' + cl.name }); say(cl, { k: 'pick', champ: ch, spells: ['flash', 'heal'], locked: true }); }
+      for (let i = 0; i < 10; i++) { await sleep(1000); for (const [cl, ch] of both) { say(cl, { k: 'hello', champ: ch, spells: ['flash', 'heal'] }); say(cl, { k: 'ready' }); } }
+      const seen = new Set(); for (const cl of [c, c2]) for (const m of cl.msgs) if (m.t === 'msg' && m.d && m.d.k) seen.add(m.d.k);
+      started = started && (seen.has('snap') || seen.has('s') || seen.has('match') || seen.has('countdown') || seen.size > 4);
+      out.lastMsgKinds = [...seen].slice(0, 30);
+      await sleep(8000); // 카운트다운·미니언이 나올 시간
     }
     const health = await fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.text()).catch(() => '');
     out.steps.push({ rooms: n, create: state, secondPlayer: started, readySec, health, ...(state === 'joined' ? await measure(srv.pid, 10) : {}) });
