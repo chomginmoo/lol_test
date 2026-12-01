@@ -597,6 +597,23 @@
   @media (max-width:900px){ .sb-head, .sb-row{ grid-template-columns:44px 120px 1fr 90px 44px 64px; gap:6px; padding:0 10px; } .sb-hpbar{ width:80px; } }
 
   /* 56차: 원작처럼 레벨 업 표시는 칸 위(아이콘을 가리지 않게), 랭크 표시는 칸 아래 */
+  /* 117차: 아래 HUD를 원작처럼 - 기본 10% 작게, 레벨 원은 초상화 아래 가운데, 아이템 칸 아래 골드 줄(골드 = 상점 단추) + 귀환 단추, 자원 없는 챔피언은 빈 회색 바 */
+  #hud{ zoom:calc(var(--hud-scale,1) * 0.9) !important; }
+  .portrait-level{ right:auto !important; left:50%; transform:translateX(-50%); bottom:-2px !important; }
+  #hudInv{ display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:4px; padding:0 8px 0 10px; border-left:1px solid #2b2618; pointer-events:auto; }
+  #hudInv #hudItems{ border-left:none !important; padding:0 !important; }
+  #hudInv #hudGold{ flex-direction:row !important; align-items:center !important; justify-content:space-between; gap:6px !important; padding:0 !important; margin:0 !important; }
+  #hudInv #hudGold .g-label{ display:none; }
+  #hudInv #hudGold .g-btns{ margin:0 !important; }
+  #hudShopBtn{ display:flex !important; align-items:center; gap:6px; margin:0 !important; padding:3px 10px 3px 6px !important; background:linear-gradient(180deg,#1e2328,#0f1317) !important; border:1px solid #785a28 !important; border-radius:2px; color:#f0d073 !important; }
+  #hudShopBtn:hover{ border-color:#c8aa6e !important; }
+  #hudShopBtn .g-amount{ font:700 15px/1 var(--font-num); color:#f0d073; text-shadow:0 1px 2px #000; }
+  #hudShopBtn .g-amount::before{ content:none !important; }
+  .g-shop-ico{ width:16px; height:16px; border-radius:50%; background:radial-gradient(circle at 35% 35%,#fff3b0,#e6b341 45%,#8a5a12 100%); box-shadow:0 0 0 1px #3c2a0a; }
+  #hudRecallBtn{ display:flex; align-items:center; gap:3px; padding:3px 7px !important; border-radius:2px; }
+  .g-recall-ico{ width:14px; height:14px; border-radius:50%; border:2px solid #8cc4ff; box-shadow:inset 0 0 4px #8cc4ff; box-sizing:border-box; }
+  #bars .barRow.no-resource{ background:#2a2d31 !important; }
+  #minimap{ zoom:calc(var(--minimap-scale,1) * 0.9) !important; }
   /* 117차: 원작 처치 알림 배너(위 가운데) + 처치 기록(오른쪽 위) */
   .ann-banner{ position:fixed; top:11%; left:50%; transform:translate(-50%,-8px) scale(0.96); opacity:0; display:flex; flex-direction:column; align-items:center; gap:4px; pointer-events:none; z-index:62; transition:opacity .22s ease, transform .22s ease; }
   .ann-banner.show{ opacity:1; transform:translate(-50%,0) scale(1); }
@@ -1346,8 +1363,10 @@ animation:yasuoWall 4s ease-out forwards;z-index:20
       <div class="barRow"><span id="resourceLabel" class="barLabel">MP</span><div id="mpFill" class="barFill"></div><div id="mpText" class="barText">100/100</div><span class="barRegen" id="mpRegenText"></span></div>
     </div>
   </div>
-  <div id="hudItems"></div>
-  <div id="hudGold"><div class="g-amount" id="goldAmount">0</div><div class="g-label">GOLD</div><div class="g-btns"><button id="hudShopBtn" title="상점 열기/닫기 (P)">상점<small>P</small></button><button id="hudRecallBtn" title="귀환 (B)">귀환<small>B</small></button></div></div>
+  <div id="hudInv"><!-- 117차: 원작처럼 아이템 칸 아래에 골드 줄(골드를 누르면 상점) + 귀환 단추 -->
+    <div id="hudItems"></div>
+    <div id="hudGold"><button id="hudShopBtn" title="상점 열기/닫기 (P)"><i class="g-shop-ico"></i><span class="g-amount" id="goldAmount">0</span></button><div class="g-label">GOLD</div><div class="g-btns"><button id="hudRecallBtn" title="귀환 (B)"><i class="g-recall-ico"></i><small>B</small></button></div></div>
+  </div>
 </div>
 <div id="levelUpFx"></div>
 
@@ -31859,11 +31878,13 @@ function updateBars(ch) {
     if (resourceLabel && _hudLast.label !== 'FLOW') { resourceLabel.textContent = 'FLOW'; _hudLast.label = 'FLOW'; }
   } else {
     if (_hudLast.mpFlow !== false) { mpFill.classList.remove('flow'); _hudLast.mpFlow = false; }
-    const mpWidth = `${(ch.mp / ch.maxMp) * 100}%`;
+    const noRes = !(Number(ch.maxMp) > 0); // 117차: 자원 없는 챔피언(가렌 등)은 원작처럼 빈 회색 바(글자 없음)
+    if (_hudLast.noRes !== noRes) { mpFill.parentElement.classList.toggle('no-resource', noRes); _hudLast.noRes = noRes; _hudLast.mpText = null; _hudLast.label = null; }
+    const mpWidth = noRes ? '0%' : `${(ch.mp / ch.maxMp) * 100}%`;
     if (_hudLast.mpWidth !== mpWidth) { mpFill.style.width = mpWidth; _hudLast.mpWidth = mpWidth; }
-    const mpTextStr = `${Math.ceil(ch.mp)}/${ch.maxMp}`;
+    const mpTextStr = noRes ? '' : `${Math.ceil(ch.mp)}/${ch.maxMp}`;
     if (_hudLast.mpText !== mpTextStr) { mpText.textContent = mpTextStr; _hudLast.mpText = mpTextStr; }
-    const resLbl = ch.championId === 'shen' || ch.championId === 'leesin' ? 'ENERGY' : 'MP'; // 105차: 기력 챔피언
+    const resLbl = noRes ? '' : ch.championId === 'shen' || ch.championId === 'leesin' ? 'ENERGY' : 'MP'; // 105차: 기력 챔피언
     if (resourceLabel && _hudLast.label !== resLbl) { resourceLabel.textContent = resLbl; _hudLast.label = resLbl; }
   }
 }

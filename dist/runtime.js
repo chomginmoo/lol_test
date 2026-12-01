@@ -30379,11 +30379,13 @@ function updateBars(ch) {
     if (resourceLabel && _hudLast.label !== 'FLOW') { resourceLabel.textContent = 'FLOW'; _hudLast.label = 'FLOW'; }
   } else {
     if (_hudLast.mpFlow !== false) { mpFill.classList.remove('flow'); _hudLast.mpFlow = false; }
-    const mpWidth = `${(ch.mp / ch.maxMp) * 100}%`;
+    const noRes = !(Number(ch.maxMp) > 0); // 117차: 자원 없는 챔피언(가렌 등)은 원작처럼 빈 회색 바(글자 없음)
+    if (_hudLast.noRes !== noRes) { mpFill.parentElement.classList.toggle('no-resource', noRes); _hudLast.noRes = noRes; _hudLast.mpText = null; _hudLast.label = null; }
+    const mpWidth = noRes ? '0%' : `${(ch.mp / ch.maxMp) * 100}%`;
     if (_hudLast.mpWidth !== mpWidth) { mpFill.style.width = mpWidth; _hudLast.mpWidth = mpWidth; }
-    const mpTextStr = `${Math.ceil(ch.mp)}/${ch.maxMp}`;
+    const mpTextStr = noRes ? '' : `${Math.ceil(ch.mp)}/${ch.maxMp}`;
     if (_hudLast.mpText !== mpTextStr) { mpText.textContent = mpTextStr; _hudLast.mpText = mpTextStr; }
-    const resLbl = ch.championId === 'shen' || ch.championId === 'leesin' ? 'ENERGY' : 'MP'; // 105차: 기력 챔피언
+    const resLbl = noRes ? '' : ch.championId === 'shen' || ch.championId === 'leesin' ? 'ENERGY' : 'MP'; // 105차: 기력 챔피언
     if (resourceLabel && _hudLast.label !== resLbl) { resourceLabel.textContent = resLbl; _hudLast.label = resLbl; }
   }
 }
