@@ -81,6 +81,7 @@ function structureKillers(structure) {
 // 구조물 파괴 보상 - 상대 팀 챔피언마다 지급(95차: 적 봇 포함). 반환값은 플레이어가 받은 골드(로그용).
 function rewardStructureDestroyed(structure) {
   if (!structure) return 0;
+  if (typeof announceStructure === 'function') announceStructure(structure); // 117차: 포탑 파괴 알림
   const at = getWorldPosition(structure).clone().add(new THREE.Vector3(0, (structure.labelHeight || 3) * 0.6, 0));
   const team = listChampionUnits().filter((c) => c && c.team !== structure.team);
   const me = typeof controller !== 'undefined' ? controller : null;
@@ -175,9 +176,9 @@ function rewardChampionKill(victim) {
   const share = list.length ? (typeof shareExperience === 'function' ? shareExperience(1, list) : 1 / list.length) : 0;
   for (const c of list) if (typeof gainExperience === 'function') gainExperience(c, championKillXp(victim, c, share));
   const me = typeof controller !== 'undefined' ? controller : null;
-  if (me && killer === me) _rewardPlayerToast(`적 챔피언 처치! +${Math.round(CHAMPION_KILL_GOLD_ARAM + bounty)} 골드`);
-  else if (me && assisters.includes(me)) _rewardPlayerToast(`어시스트! +${Math.round(CHAMPION_ASSIST_GOLD_POOL / assisters.length)} 골드`);
-  else if (me && victim === me && killer) _rewardPlayerToast(`${killer.championId || '적'}에게 처치당했습니다`);
+  // 117차: 원작 처치 알림(위 가운데 배너 + 오른쪽 위 처치 기록) - 예전 노란 글자 토스트를 바꿨다. 어시스트 골드만 작은 글자로.
+  if (typeof announceChampionKill === 'function') announceChampionKill(killer, victim, assisters);
+  if (me && assisters.includes(me) && killer !== me) spawnRewardText(me.root.position.clone().add(new THREE.Vector3(0, 2.2, 0)), `어시스트 +${Math.round(CHAMPION_ASSIST_GOLD_POOL / assisters.length)}`, '#ffd34d', true);
   if (typeof emitGameEvent === 'function') emitGameEvent('championKill', { victimId: _evId(victim), killerId: _evId(killer), assistIds: assisters.map(_evId), gold: Math.round(paid), bounty: Math.round(bounty) });
   return { killer, assisters, paid, bounty };
 }

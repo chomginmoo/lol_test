@@ -1256,6 +1256,7 @@ function _netGuestEvent(st, ev) {
   if (ev.type !== 'championKill') return;
   const me = st.ownId;
   const v = findEntityById(ev.victimId), k = findEntityById(ev.killerId);
+  if (typeof announceChampionKill === 'function' && v) { announceChampionKill(k, v, (ev.assistIds || []).map(findEntityById).filter(Boolean)); return; } // 117차: 원작 처치 알림
   if (ev.killerId === me) _netBanner(`적 챔피언 처치! +${Math.round(ev.gold || 0)} 골드`);
   else if (ev.victimId === me) _netBanner(`${k ? _netChampName(k.championId) : '적'}에게 처치당했습니다`);
   else _netBanner(`${k ? _netChampName(k.championId) : '?'} → ${v ? _netChampName(v.championId) : '?'} 처치`);

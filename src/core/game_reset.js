@@ -35,6 +35,7 @@ function resetGame() {
   // 3) 와드·파티클
   if (typeof wardSystem !== 'undefined' && wardSystem && wardSystem.clear) wardSystem.clear();
   if (typeof lolVfx !== 'undefined' && lolVfx) { for (const s of lolVfx.systems) s.dispose(); lolVfx.systems = []; }
+  if (typeof resetAnnouncer === 'function') resetAnnouncer(); // 117차: 선취점·연속 처치 기록
   if (typeof getTexFx === 'function' && getTexFx()) getTexFx().clear(); // 114차: 원작 텍스처 이펙트
   if (typeof placedAllies !== 'undefined') for (const a of placedAllies) { a.hp = a.maxHp; if (typeof clearUnitCombatState === 'function') clearUnitCombatState(a); else a.statusEffects = []; }
   // 94차: 허수아비(적·직접 놓은 것)의 상태 효과·공중에 뜸·끌려가기·보호막과 아이템 중첩(칠흑의 양날 도끼·부패 등)도 처음으로.
