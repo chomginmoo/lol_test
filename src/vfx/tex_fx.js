@@ -116,6 +116,7 @@ class TexFxManager {
     }
   }
   _dispose(fx) {
+    if (fx.onEnd) { try { fx.onEnd(); } catch (e) {} fx.onEnd = null; } // 116차: 장면 밖 물체(칼 빛 메시 등)를 끝낼 때
     const o = fx.obj; if (!o) return;
     if (o.parent) o.parent.remove(o);
     o.traverse((n) => { if (n.geometry) n.geometry.dispose(); const ms = Array.isArray(n.material) ? n.material : n.material ? [n.material] : []; for (const m of ms) m.dispose(); }); // 텍스처는 캐시라 남긴다
