@@ -180,9 +180,14 @@ const LOL_VFX_MESH_SHAPES = {
   aatrox_q_ind2: () => _aatroxPlane(270, -110, 500, true), // 2타 뒤 100 ~ 앞 475, 폭 300 → 500
   aatrox_q_ind3: () => _aatroxPlane(330, 200 - 330, 200 + 330, true), // 3타 앞 200 중심 반지름 300
   aatrox_ground_sq: () => _aatroxPlane(100, -100, 100, false), // 바닥 자국(크기는 birthScale로)
-  // W 사슬 영역: 공식 영상에서 잰 크기(Q3 원 반지름 300으로 환산) - 묶인 자리에서 아트록스 쪽 좁은 끝 330, 반대쪽 넓은 끝 630, 좌우 ±480.
-  //   그림 위쪽(좁은 쪽)이 +Z(아트록스 쪽). 판정은 champion_data.js W.zoneRadius(450, 같은 영상에서 잰 근사).
-  aatrox_w_zone: () => _aatroxPlane(480, -630, 330, false),
+  // W 사슬 영역: 판정 사다리꼴(champion_data.js W.zoneNearWidth·zoneFarWidth·zoneLength, aatrox.js aatroxWZoneContains)과 같은 크기로.
+  //   원작 텍스처(aatrox_base_w_indicator, 512²) 안의 사다리꼴은 위 53 ~ 아래 508줄, 넓은 변 410px - 그 자리가 판정 모양에 겹치게 판을 키운다.
+  //   가운데 = 영역 가운데, +Z = 아트록스 쪽(좁은 변).
+  aatrox_w_zone: () => {
+    const w = typeof CHAMPION_DATA !== 'undefined' && CHAMPION_DATA.aatrox && CHAMPION_DATA.aatrox.W, L = (w && w.zoneLength) || 635, far = (w && w.zoneFarWidth) || 600;
+    const z1 = L / 2 + 53 * L / 455;
+    return _aatroxPlane(far / 2 * 512 / 410, z1 - 512 * L / 455, z1, false);
+  },
   // Q 휘두르기 호: 어깨 높이(150)에서 등 뒤 위(160°) → 앞 땅(400, birthScale z로 사거리에 맞춘다)까지 내려치는 타원 띠(위로는 220까지).
   //   오른쪽 위에서 비스듬히 내려온다(옆 220 → 0). 옆 방향 띠와 반지름 방향 띠 두 장 - 한 장이면 휘두르는 방향이 카메라와 같을 때 옆면만 보였다
   aatrox_q_arc: () => {

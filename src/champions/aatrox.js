@@ -270,10 +270,14 @@ CharacterController.prototype._aatroxChainHit = function(u, lvl) {
   if (!u.isChampion) return;
   this._aatroxPassiveReduce(false);
   const p = getWorldPosition(u);
-  this._aatrox.w = { x: p.x, z: p.z, lvl, untilAt: performance.now() + w.tetherSec * 1000 };
+  // 112차: 사다리꼴 영역 - 축은 지금 아트록스 → 대상, 가운데는 대상에서 아트록스 쪽으로 zoneCenterTowardAatrox.
+  let ux = p.x - this.root.position.x, uz = p.z - this.root.position.z; const ul = Math.hypot(ux, uz);
+  if (ul > 1e-6) { ux /= ul; uz /= ul; } else { const f = new THREE.Vector3(0, 0, 1).applyQuaternion(this.root.quaternion); ux = f.x; uz = f.z; }
+  const back = Math.min(lolRangeToWorld(w.zoneCenterTowardAatrox || 0), ul);
+  this._aatrox.w = { x: p.x - ux * back, z: p.z - uz * back, ux, uz, lvl, untilAt: performance.now() + w.tetherSec * 1000 };
   this._aatroxFx.wTarget = u;
   { // 120차: 영역(아트록스 쪽이 좁은 붉은 오각형) + 대상 몸의 불꽃 + 가운데→대상 사슬
-    const anchor = new THREE.Vector3(p.x, this.root.position.y, p.z), toMe = new THREE.Vector3(this.root.position.x - p.x, 0, this.root.position.z - p.z);
+    const zw = this._aatrox.w, anchor = new THREE.Vector3(zw.x, this.root.position.y, zw.z), toMe = new THREE.Vector3(-zw.ux, 0, -zw.uz); // 124차: 판정 사다리꼴(친구 112차)과 같은 가운데·방향
     if (_aatLolPlay(this, 'Aatrox_Base_W_Core_Area', 'fixed', { position: anchor, dir: toMe, key: 'warea' })) {
       _aatLolPlay(this, 'Aatrox_Base_W_Core', 'unit', { unit: u, key: 'wcore', stopAfter: w.tetherSec });
       _aatLolPlay(this, 'Aatrox_Base_W_Beam_Tar', 'fixed', { position: anchor, target: u, key: 'wbeam', stopAfter: w.tetherSec });
@@ -289,29 +293,42 @@ CharacterController.prototype._aatroxTickChain = function() {
   const p = getWorldPosition(t);
   this._aatroxSetChainMesh(p);
   if (performance.now() < s.w.untilAt) return;
-  const anchor = new THREE.Vector3(s.w.x, p.y, s.w.z), lvl = s.w.lvl;
+  const anchor = new THREE.Vector3(s.w.x, p.y, s.w.z), lvl = s.w.lvl, zone = s.w;
   s.w = null; fx.wTarget = null; this._aatroxSetChainMesh(null);
   this._aatroxStopChainFx();
-  if (getHorizontalDistance(p, anchor) > lolRangeToWorld(w.zoneRadius)) { _aatLolPlay(this, 'Aatrox_Base_W_Beam_Tar_Break', 'unit', { unit: t }); debugSkillMiss('Aatrox W(지옥사슬)', '사슬을 끊고 빠져나감'); return; }
-  _aatLolPlay(this, 'Aatrox_Base_W_Beam_Tar_Pull', 'fixed', { position: anchor }); // 120차: 끌어오는 순간 영역이 안으로 조여든다
+  if (!aatroxWZoneContains(w, zone, p)) { _aatLolPlay(this, 'Aatrox_Base_W_Beam_Tar_Break', 'unit', { unit: t }); debugSkillMiss('Aatrox W(지옥사슬)', '사슬을 끊고 빠져나감'); return; }
+  _aatLolPlay(this, 'Aatrox_Base_W_Beam_Tar_Pull', 'fixed', { position: anchor, dir: new THREE.Vector3(-(zone.ux || 0), 0, -(zone.uz != null ? zone.uz : 1)) }); // 120차: 끌어오는 순간 영역이 안으로 조여든다
   this._aatroxWDamage(t, lvl);
   if (!(t.hp > 0) || !t.mesh) return;
-  // 가운데로 끌어온다(위키: 원래 자리보다 아트록스 쪽으로 조금 - 50 추정)
-  const toMe = new THREE.Vector3(this.root.position.x - anchor.x, 0, this.root.position.z - anchor.z);
-  if (toMe.lengthSq() > 1e-6) anchor.addScaledVector(toMe.normalize(), Math.min(lolRangeToWorld(50), toMe.length()));
+  // 영역 가운데로 끌어온다(가운데는 사슬이 맞은 자리보다 아트록스 쪽으로 50 - 위키 "조금 더 아트록스 쪽", 50은 추정)
   t._pullState = { from: t.mesh.position.clone(), to: new THREE.Vector3(anchor.x, t.mesh.position.y, anchor.z), duration: w.pullSec, elapsed: 0 };
   debugSkillHit('Aatrox W(지옥사슬) 끌어오기', t, {});
 };
 CharacterController.prototype._aatroxStopChainFx = function() { _aatLolStop(this, 'warea'); _aatLolStop(this, 'wcore'); _aatLolStop(this, 'wbeam'); };
+// 112차: W 사다리꼴 영역 안인가(zone: {x, z, ux, uz} - 가운데와 아트록스 → 대상 축). 아트록스 쪽(-길이/2)이 좁은 변.
+function aatroxWZoneContains(w, zone, pos) {
+  if (!zone || !pos) return false;
+  const L = lolRangeToWorld(w.zoneLength), nearH = lolRangeToWorld(w.zoneNearWidth) / 2, farH = lolRangeToWorld(w.zoneFarWidth) / 2;
+  const dx = pos.x - zone.x, dz = pos.z - zone.z;
+  const ux = zone.ux != null ? zone.ux : 0, uz = zone.uz != null ? zone.uz : 1;
+  const a = dx * ux + dz * uz, b = -dx * uz + dz * ux; // a: 축 방향(먼 쪽 +), b: 옆
+  if (Math.abs(a) > L / 2) return false;
+  const half = nearH + (farH - nearH) * ((a + L / 2) / L);
+  return Math.abs(b) <= half;
+}
 CharacterController.prototype._aatroxSetChainMesh = function(targetPos) {
   const fx = this._aatroxFx;
   if (!targetPos || _aatLolOn()) { if (fx.chain) fx.chain.visible = false; return; } // 120차: 원작 형식 이펙트가 있으면 예전 고리·막대는 숨긴다
   if (typeof scene === 'undefined') return;
   if (!fx.chain) {
     const g = new THREE.Group(); g.name = 'aatroxInfernalChain';
-    const r = lolRangeToWorld(CHAMPION_DATA.aatrox.W.zoneRadius);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.93, r, 48), new THREE.MeshBasicMaterial({ color: 0xb3241a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
-    ring.rotation.x = -Math.PI / 2; g.add(ring);
+    // 112차: 사다리꼴 테두리(원작 영역 모양). 그룹의 +Z가 아트록스 → 대상 방향, 아트록스 쪽이 좁다.
+    const wd = CHAMPION_DATA.aatrox.W, L = lolRangeToWorld(wd.zoneLength), nh = lolRangeToWorld(wd.zoneNearWidth) / 2, fh = lolRangeToWorld(wd.zoneFarWidth) / 2;
+    const trap = (inset) => { const sh = new THREE.Path(); const k = inset; // 쉐이프 y = -전진(회전 후 +Z)
+      sh.moveTo(-(nh - k), (L / 2 - k)); sh.lineTo(nh - k, (L / 2 - k)); sh.lineTo(fh - k, -(L / 2 - k)); sh.lineTo(-(fh - k), -(L / 2 - k)); sh.closePath(); return sh; };
+    const outer = new THREE.Shape(trap(0).getPoints()); outer.holes.push(trap(lolRangeToWorld(18)));
+    const ring = new THREE.Mesh(new THREE.ShapeGeometry(outer), new THREE.MeshBasicMaterial({ color: 0xb3241a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+    ring.name = 'zone'; ring.rotation.x = -Math.PI / 2; g.add(ring);
     const link = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x7a120c, transparent: true, opacity: 0.85, depthWrite: false }));
     link.name = 'link'; g.add(link);
     scene.add(g); fx.chain = g;
@@ -319,7 +336,11 @@ CharacterController.prototype._aatroxSetChainMesh = function(targetPos) {
   const s = this._aatrox.w; if (!s) return;
   const g = fx.chain, link = g.getObjectByName('link');
   g.position.set(s.x, targetPos.y + 0.03, s.z);
-  const dx = targetPos.x - s.x, dz = targetPos.z - s.z, len = Math.max(1e-3, Math.hypot(dx, dz)), th = lolRangeToWorld(10);
+  const yaw = Math.atan2(s.ux != null ? s.ux : 0, s.uz != null ? s.uz : 1);
+  g.rotation.set(0, yaw, 0); // 영역을 아트록스 → 대상 축으로
+  // 사슬 고리는 그룹 회전을 되돌린 로컬 좌표로 놓는다
+  const wdx = targetPos.x - s.x, wdz = targetPos.z - s.z, c = Math.cos(-yaw), sn = Math.sin(-yaw);
+  const dx = wdx * c + wdz * sn, dz = -wdx * sn + wdz * c, len = Math.max(1e-3, Math.hypot(dx, dz)), th = lolRangeToWorld(10);
   link.scale.set(th, th, len);
   link.position.set(dx / 2, BASE_UNIT * 0.3, dz / 2);
   link.rotation.set(0, Math.atan2(dx, dz), 0);

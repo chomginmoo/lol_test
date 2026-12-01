@@ -93,20 +93,25 @@ const startServer = require('./server.js');
   // 3) W: 사슬 - 맞히면 피해·둔화, 1.5초 뒤 영역 안이면 두 번째 피해 + 끌어오기, 빠져나가면 없음
   r.W = await page.evaluate(async () => {
     const E = window.__e2e, L = E.lolRangeToWorld, c = window.controller, bot = window.__bot;
-    const one = async (escape) => {
+    const one = async (escape, ab) => {
       c.root.position.set(0, 0, 0); c.targetPos = null; c.cooldowns.W = 0;
       bot.root.position.set(L(500), 0, 0); bot.hp = bot.maxHp; bot.statusEffects = [];
       c.castAbility('W', bot.root.position.clone());
       await E.realWait(650);
       const first = Math.round(bot.maxHp - bot.hp), slowed = (bot.statusEffects || []).some((s) => s.id === 'aatroxW_slow'), tether = !!c._aatrox.w;
       if (escape) { bot.root.position.set(L(500), 0, L(450)); E.applyStatus(bot, { id: 'qa_hold', type: 'ROOT', duration: 2, value: 1 }); } // 빠져나간 뒤 다시 걸어 들어오지 않게
+      // 112차: 사다리꼴 영역 - 가운데에서 축(아트록스 → 대상) 방향 a, 옆 b(LoL 단위)로 옮겨 놓는다
+      if (ab && c._aatrox.w) { const z = c._aatrox.w; bot.root.position.set(z.x + L(ab[0]) * z.ux - L(ab[1]) * z.uz, 0, z.z + L(ab[0]) * z.uz + L(ab[1]) * z.ux); bot.targetPos = null; E.applyStatus(bot, { id: 'qa_hold', type: 'ROOT', duration: 2, value: 1 }); }
       const posBefore = bot.root.position.clone();
       await E.realWait(1700);
       return { first, slowed, tether, total: Math.round(bot.maxHp - bot.hp), pulled: Math.round(E.worldDistanceToLol(Math.hypot(bot.root.position.x - posBefore.x, bot.root.position.z - posBefore.z))) };
     };
-    return { stay: await one(false), escape: await one(true) };
+    return { stay: await one(false), escape: await one(true),
+      farWide: await one(false, [280, 250]), // 먼 쪽 넓은 변 근처 - 안(원 300이었다면 밖)
+      nearSide: await one(false, [-200, 170]) }; // 아트록스 쪽 좁은 변 옆 - 밖(원 300이었다면 안)
   });
   check('W: the chain damages, slows and tethers a champion; staying in the zone deals the damage again (~2x)', r.W.stay.first > 0 && r.W.stay.slowed && r.W.stay.tether && r.W.stay.total > r.W.stay.first * 1.7);
+  check('W: trapezoid zone (narrow toward Aatrox) - far wide corner stays inside (2nd hit), narrow-end side is outside', r.W.farWide.total > r.W.farWide.first * 1.7 && r.W.nearSide.total <= r.W.nearSide.first + 5);
   check('W: leaving the zone before 1.5s avoids the second hit and the pull', r.W.escape.tether && r.W.escape.total <= r.W.escape.first + 5 && r.W.escape.pulled === 0);
 
   // 4) E: 75~300 돌진 + 챔피언 피해 회복(기본 지속), Q 도중에도 쓰고 Q를 끊지 않는다

@@ -121,7 +121,7 @@ SYSTEMS = [
         em('flare', 'Aatrox_Base_W_Tar_Flare', life=0.3, EmitterPosition=[0, 90, 0], birthScale0=[160, 160, 0], birthColor=[1.0, 0.4, 0.2, 1.0], Color=fade(1, 0.05, 0.4)),
         em('splash', 'Aatrox_Base_W_Splash_Tar', life=0.35, EmitterPosition=[0, 90, 0], birthScale0=[120, 120, 0], birthColor=[1.0, 0.15, 0.1, 1.0], Color=fade(1, 0.05, 0.5)),
     ]),
-    # 사슬 영역(공식 영상): 붉은 오각형 테두리(아트록스 쪽이 좁고 대상은 좁은 쪽 가까이) + 처음엔 진한 붉은 바닥, 1.5초. 크기는 영상에서 잰 값(lol_vfx_meshes.js)
+    # 사슬 영역(공식 영상): 붉은 오각형 테두리(아트록스 쪽이 좁고 대상은 좁은 쪽 가까이) + 처음엔 진한 붉은 바닥, 1.5초. 크기는 판정 사다리꼴과 같다(lol_vfx_meshes.js)
     system('Aatrox_Base_W_Core_Area', [
         em('fill', 'Aatrox_Base_Q_Indicator_Mask', prim='mesh:aatrox_w_zone', isLocalOrientation=1, life=1.5, EmitterPosition=[0, 4, 0],
            birthColor=[0.55, 0.03, 0.02, 1.0], Color=A([0.0, 0.06, 0.3, 0.85, 1.0], [[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 0.35], [1, 1, 1, 0.3], [1, 1, 1, 0]]), pass_=-6),  # 공식 영상: 처음엔 진한 붉은 바닥, 곧 옅어진다(더하기 - 알파로 덮으면 판 네모가 어둡게 보였다)
@@ -141,9 +141,9 @@ SYSTEMS = [
            birthUvScrollRate=[0.0, -1.5]),
     ]),
     system('Aatrox_Base_W_Beam_Tar_Pull', [
-        em('flash', 'Aatrox_Base_W_Zone_Activate', prim='ground', life=0.4, birthScale0=[450, 0, 450], birthColor=[1.0, 0.3, 0.1, 1.0],
+        em('flash', 'Aatrox_Base_W_Zone_Activate', prim='ground', life=0.4, birthScale0=[320, 0, 320], birthColor=[1.0, 0.3, 0.1, 1.0],
            scale0=A([0.0, 1.0], [[1.0, 1, 1.0], [0.4, 1, 0.4]]), Color=fade(1, 0.05, 0.5)),
-        em('circle', 'Aatrox_Base_W_Circle_Break', prim='ground', life=0.4, birthScale0=[450, 0, 450], birthColor=[1.0, 0.2, 0.1, 1.0], Color=fade(1, 0.05, 0.5)),
+        em('circle', 'Aatrox_Base_W_Circle_Break', prim='ground', life=0.4, birthScale0=[320, 0, 320], birthColor=[1.0, 0.2, 0.1, 1.0], Color=fade(1, 0.05, 0.5)),
     ]),
     system('Aatrox_Base_W_Beam_Tar_Break', [
         em('swirl', 'Aatrox_Base_W_Chain_Break_Swirl', life=0.35, EmitterPosition=[0, 80, 0], birthScale0=[110, 110, 0], birthColor=[1.0, 0.2, 0.1, 1.0], Color=fade(1, 0.05, 0.5)),

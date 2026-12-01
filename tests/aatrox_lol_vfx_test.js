@@ -32,7 +32,8 @@ assert(meshes.size >= 7 && unreg.length === 0, `모양 ${[...meshes].join(', ')}
 const net = fs.readFileSync(path.join(ROOT, 'src/net/net_session.js'), 'utf8');
 assert(/\['aatroxLolFxNet', 'play'\]/.test(net) && /\['aatroxLolFxNet', 'stop'\]/.test(net) && /aatroxLolFxNet: typeof aatroxLolFxNet/.test(net), '온라인 복제: NET_FX_METHODS에 aatroxLolFxNet.play/stop');
 assert(!/aatroxLol'/.test(src) && !/vfx\.spawn = function/.test(fs.readFileSync(path.join(ROOT, 'src/champions/aatrox_lol_vfx.js'), 'utf8')), '예전 vfx.spawn 얹기는 없앴다');
-// W 영역: 판정 반경(champion_data.js)과 그림 크기가 영상에서 잰 값
+// W 영역: 친구 112차의 판정 사다리꼴(zoneNearWidth·zoneFarWidth·zoneLength)과 같은 값으로 그린다
 const cd = fs.readFileSync(path.join(ROOT, 'src/champions/champion_data.js'), 'utf8');
-assert(/zoneRadius: 450/.test(cd) && /aatrox_w_zone: \(\) => _aatroxPlane\(480, -630, 330/.test(meshSrc), 'W 영역: 판정 반경 450, 그림 좌우 480·아트록스 쪽 330·반대쪽 630(공식 영상에서 잼)');
+assert(/zoneFarWidth: \d+/.test(cd) && /zoneLength: \d+/.test(cd) && /CHAMPION_DATA\.aatrox\.W/.test(meshSrc.slice(meshSrc.indexOf('aatrox_w_zone'))), 'W 영역 그림: 판정 사다리꼴 크기(champion_data.js)를 읽는다');
+assert(/position: anchor, dir: toMe, key: 'warea'/.test(src) && /anchor = new THREE\.Vector3\(zw\.x/.test(src), 'W 영역 그림: 판정과 같은 가운데·방향');
 console.log(`\n${pass}개 통과`);
