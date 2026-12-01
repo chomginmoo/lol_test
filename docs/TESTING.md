@@ -54,7 +54,18 @@ node tests/some_test.js
 찍은 뒤 `process.exitCode = 1`만 설정하고 계속 진행한다 - 한 파일 안의
 여러 문제를 한 번에 다 보기 위해서다.
 
-## 테스트 범위(2026-10 기준, 39개 파일 / 약 2,440개 assert)
+## 자동 검증(CI, 113차)
+
+`.github/workflows/ci.yml`이 `claude/**`·`main` 푸시와 PR마다 돈다: 소스로 다시 빌드한 `dist/runtime.js`·`index.html`이
+커밋된 것과 같은지 → `tools/check_build.py` → `node tests/run_all.js`. 배포(`sync-pages.yml`, main 맞추기)와는 따로 돌아
+실패해도 배포를 막지 않고 Actions 로그로 알린다. 브라우저 점검(`tools/e2e_glb/`)은 Chromium·GLB가 필요해 CI에 넣지 않았다.
+
+## 측정용 브라우저 스크립트(113차, 통과/실패 없음 - 숫자만)
+
+- `tools/e2e_glb/balance_sweep.js` - 전 챔피언을 같은 조건(9레벨·스킬 Q3W3E2R1·아이템 없음·어려움 봇)으로 순간 피해(3초)·지속 피해(10초)·고정 피해 생존량·유효 체력 측정, 중앙값 대비 이상치 표시.
+- `tools/e2e_glb/perf_probe.js` - 로딩 시간·요청 수·중복 요청·FPS(대기/봇 4명 전투)·JS 힙(전투 60초·정리 뒤). 소프트웨어 GL이라 FPS는 전후 비교용.
+
+## 테스트 범위(2026-10 기준 표 - 지금은 55개 파일 / 3,300개 넘는 assert, 아래 표는 그 뒤 추가된 파일을 다 담지 않는다)
 
 | 파일 | 다루는 영역 |
 |---|---|
@@ -114,6 +125,7 @@ HTTP 서버로 띄우고 헤드리스 Chromium으로 열어, 상점 탭 전환/�
 무거운 외부 의존성이 필요해 이번에는 커밋하지 않았다 - 앞으로 이
 스모크 테스트까지 저장소에 포함하려면 `package.json`에 Playwright를
 devDependency로 추가하고 CI에 Chromium 설치 단계를 넣는 작업이 필요하다.
+(113차: 이 문단 이후 브라우저 점검은 `tools/e2e_glb/`에 커밋돼 있다 - 아래 절 참고. CI에는 아직 넣지 않았다.)
 
 ## 새 테스트를 추가할 때
 

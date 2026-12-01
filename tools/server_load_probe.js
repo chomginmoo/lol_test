@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+// 113차: 전용 서버(server/game_server.js) 실측 - 판(방)을 하나씩 늘리며 서버 + 시뮬레이션 Chromium의 메모리(RSS 합)·CPU를 잰다.
+//  - 방은 팀당 1명(1:1). 방마다 플레이어 웹소켓 하나가 들어가 시뮬레이션이 준비될 때까지 기다린다.
+//  - 단계마다 10초 동안 /proc로 서버 프로세스와 그 자식(Chromium) 전체의 RSS 합·CPU 사용률을 잰다.
+//  - 마지막에 모든 연결을 끊고, 빈 방이 닫히고(기권패 처리 1분 + 정리) 메모리가 돌아오는지 본다.
+// 사용법: THREE_DIR=<three package> node tools/server_load_probe.js [최대 방 수=3]
+// 주의: 이 환경(클라우드 컨테이너, CPU 몇 개)에서 잰 값이다 - 다른 서버에서는 달라진다.
+'use strict';
+const { spawn, execSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const MAX = Number(process.argv[2] || 3);
+const PORT = 18000 + Math.floor(Math.random() * 1000);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function tree(pid) { // pid와 모든 자손
+  const out = [pid];
+  for (let i = 0; i < out.length; i++) {
+    try { const kids = execSync(`pgrep -P ${out[i]}`).toString().trim().split(/\s+/).filter(Boolean).map(Number); out.push(...kids); } catch (e) {}
+  }
+  return out;
+}
+function rssMb(pids) { let kb = 0; for (const p of pids) { try { const m = /VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${p}/status`, 'utf8')); if (m) kb += Number(m[1]); } catch (e) {} } return Math.round(kb / 1024); }
+function cpuTicks(pids) { let t = 0; for (const p of pids) { try { const f = fs.readFileSync(`/proc/${p}/stat`, 'utf8').split(') ')[1].split(' '); t += Number(f[11]) + Number(f[12]); } catch (e) {} } return t; }
+async function measure(pid, sec = 10) {
+  const hz = 100; const p0 = tree(pid); const c0 = cpuTicks(p0); let peak = 0;
+  for (let i = 0; i < sec; i++) { await sleep(1000); peak = Math.max(peak, rssMb(tree(pid))); }
+  const p1 = tree(pid); const c1 = cpuTicks(p1);
+  return { processes: p1.length, rssMb: rssMb(p1), peakRssMb: peak, cpuCores: +(((c1 - c0) / hz) / sec).toFixed(2) };
+}
+function connect(name) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);
+    const msgs = [];
+    ws.onmessage = (e) => { try { msgs.push(JSON.parse(e.data)); } catch (er) {} };
+    ws.onopen = () => resolve({ ws, msgs, name });
+    ws.onerror = (e) => reject(new Error('ws error'));
+  });
+}
+(async () => {
+  const env = { ...process.env, PORT: String(PORT), MAX_ROOMS: String(MAX) };
+  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'game_server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const logs = []; srv.stdout.on('data', (d) => logs.push(d.toString())); srv.stderr.on('data', (d) => logs.push(d.toString()));
+  await sleep(1500);
+  const out = { cpus: require('os').cpus().length, memTotalMb: Math.round(require('os').totalmem() / 1048576), steps: [] };
+  out.steps.push({ rooms: 0, ...(await measure(srv.pid, 5)) });
+  const clients = [];
+  for (let n = 1; n <= MAX + 1; n++) {
+    const c = await connect('p' + n); clients.push(c);
+    const t0 = Date.now();
+    c.ws.send(JSON.stringify({ t: 'dcreate', name: 'p' + n, size: 1 }));
+    let state = 'timeout';
+    for (let i = 0; i < 180; i++) { await sleep(500); if (c.msgs.find((m) => m.t === 'joined')) { state = 'joined'; break; } const err = c.msgs.find((m) => m.t === 'error'); if (err) { state = 'error: ' + err.msg; break; } }
+    const readySec = +((Date.now() - t0) / 1000).toFixed(1);
+    const health = await fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.text()).catch(() => '');
+    out.steps.push({ rooms: n, create: state, readySec, health, ...(state === 'joined' ? await measure(srv.pid, 10) : {}) });
+    process.stderr.write(JSON.stringify(out.steps[out.steps.length - 1]) + '\n');
+    if (state !== 'joined') break;
+  }
+  for (const c of clients) try { c.ws.close(); } catch (e) {}
+  // 모두 나간 뒤: 1분 기권 처리 + 정리를 기다린다
+  for (let i = 0; i < 9; i++) { await sleep(10000); const h = await fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.text()).catch(() => ''); if (/rooms=0\//.test(h)) { out.cleanupAfterSec = (i + 1) * 10; break; } }
+  out.afterCleanup = { health: await fetch(`http://127.0.0.1:${PORT}/healthz`).then((r) => r.text()).catch(() => ''), ...(await measure(srv.pid, 5)) };
+  out.serverLogTail = logs.join('').split('\n').filter(Boolean).slice(-12);
+  console.log(JSON.stringify(out, null, 1));
+  srv.kill('SIGTERM'); await sleep(500); try { process.kill(srv.pid, 'SIGKILL'); } catch (e) {}
+  process.exit(0);
+})();

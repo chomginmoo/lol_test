@@ -183,7 +183,7 @@ class BotBrain {
     const enemies = botEnemyChampions(b);
     for (const e of enemies) if (!this.seenAt.has(e)) this.seenAt.set(e, now);
     for (const k of [...this.seenAt.keys()]) if (!enemies.includes(k)) this.seenAt.delete(k);
-    const target = enemies[0] || null;
+    const target = this._pickTarget(enemies);
     if (target) {
       const p = _botPos(target);
       if (this.lastTargetPos && step > 0) this.targetVel.set((p.x - this.lastTargetPos.x) / step, 0, (p.z - this.lastTargetPos.z) / step);
@@ -204,6 +204,47 @@ class BotBrain {
     if (target && this._shouldEngage(target, hpPct, axis)) { this.mode = 'FIGHT'; return this._fight(target); }
     this.mode = 'LANE';
     return this._lane(axis, target);
+  }
+  // 113차: 목표 고르기 - 쉬움은 가장 가까운 적. 보통·어려움은 거리 + 남은 체력 비율(마무리할 수 있는 적),
+  // 어려움은 유효 체력(체력 × (1 + 방어력/100))이 낮은 적(원거리·마법사 같은 약한 대상)도 더 친다. 지금 노리던 적은 크게 나빠지지 않으면 유지(목표가 계속 바뀌지 않게).
+  _pickTarget(enemies) {
+    if (!enemies.length) { this.focus = null; return null; }
+    if (this.difficulty === 'easy' || enemies.length === 1) { this.focus = enemies[0]; return enemies[0]; }
+    const b = this.bot, range = this._engageRangeW();
+    const score = (e) => {
+      const d = _botDist(b, e) / Math.max(1e-6, range);
+      const hpPct = e.hp / Math.max(1, e.maxHp);
+      let s = d + hpPct * 0.8;
+      if (this.difficulty === 'hard') { const ehp = (e.hp || 0) * (1 + Math.max(0, e.armor || 0) / 100); s += Math.min(1, ehp / 4000) * 0.4; }
+      return s;
+    };
+    let best = enemies[0], bestS = score(best);
+    for (const e of enemies) { const s = score(e); if (s < bestS) { best = e; bestS = s; } }
+    const cur = this.focus && enemies.includes(this.focus) ? this.focus : null;
+    if (cur && score(cur) <= bestS + 0.25) best = cur;
+    this.focus = best;
+    return best;
+  }
+  // 113차: 원거리 봇의 거리 유지(카이팅) - 평타를 쏜 뒤 다음 평타까지 남는 시간 동안, 근접 상대가 가까우면 뒤로 물러난다.
+  // 쉬움은 하지 않는다. 다음 평타가 거의 준비되면(0.2초 전) 다시 공격한다.
+  _kiteStep(target) {
+    const b = this.bot;
+    if (this.difficulty === 'easy' || !target) return false;
+    const myRange = botAttackRangeWorld(b), theirRange = botAttackRangeWorld(target);
+    if (myRange < _botW(400) || theirRange >= _botW(300)) return false; // 내가 원거리, 상대가 근접일 때만
+    if (typeof isRooted === 'function' && isRooted(b)) return false;
+    if (b.currentActionKey && !/^(attack|crit)/i.test(b.currentActionKey)) return false; // 스킬 중에는 끊지 않는다
+    const now = performance.now();
+    if (now < (b._attackWindupEndsAt || 0) || now > (b._attackReadyAt || 0) - 200) return false; // 쏘기 전이거나 곧 다음 평타
+    const p = b.root.position, tp = _botPos(target), d = getHorizontalDistance(p, tp);
+    const keep = theirRange + _botW(this.difficulty === 'hard' ? 250 : 120);
+    if (d >= keep || d > myRange) return false;
+    const away = new THREE.Vector3(p.x - tp.x, 0, p.z - tp.z); if (away.lengthSq() < 1e-8) return false;
+    away.normalize().multiplyScalar(_botW(180));
+    let dest = p.clone().add(away);
+    if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap && howlingAbyssMap.clampPosition) dest = howlingAbyssMap.clampPosition(dest);
+    this._move('kite', dest); // 이미 그쪽으로 가는 중이면 새 명령은 내지 않는다
+    return true;
   }
   _engageRangeW() {
     const b = this.bot;
@@ -249,6 +290,7 @@ class BotBrain {
         return this._cast(plan);
       }
     }
+    if (this._kiteStep(target)) return null; // 113차: 원거리 거리 유지
     if (b.currentTarget !== target || !b.attackOrderActive) {
       return this._order('attack', () => { b.attackOrderActive = true; return b.selectTarget(target); });
     }

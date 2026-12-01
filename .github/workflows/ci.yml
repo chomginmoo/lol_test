@@ -1,0 +1,37 @@
+# 113차: 테스트·빌드 검증. 배포(sync-pages.yml - main 맞추기)와는 따로 돈다 - 이 검사가 실패해도 배포를 막지는 않고, 실패 로그로 알린다.
+# 1) 소스로 다시 빌드한 결과(dist/runtime.js·index.html)가 커밋된 것과 같은지  2) 빌드 점검(check_build)  3) 단위 테스트 전체
+name: CI (tests and build)
+on:
+  push:
+    branches: ['claude/**', 'main']
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Rebuild from src
+        run: python3 tools/build.py && python3 tools/embed_runtime.py
+      - name: Committed build matches src
+        run: |
+          if ! git diff --quiet -- dist/runtime.js index.html; then
+            echo "::error::dist/runtime.js 또는 index.html이 src와 다릅니다 - 빌드 후 커밋하세요(CLAUDE.md)"
+            git diff --stat -- dist/runtime.js index.html
+            exit 1
+          fi
+      - name: Build check
+        run: python3 tools/check_build.py
+      - name: Unit tests
+        run: node tests/run_all.js

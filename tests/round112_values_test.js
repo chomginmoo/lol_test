@@ -85,6 +85,7 @@ vm.runInContext([
   'src/champions/garen.js', 'src/champions/darius.js', 'src/champions/masteryi.js',
   'src/champions/leesin.js', 'src/champions/nautilus.js', 'src/champions/yasuo.js', 'src/champions/yone.js',
   'src/champions/ezreal.js', 'src/champions/lux.js', 'src/champions/sett.js', 'src/champions/vex.js', 'src/champions/aatrox.js',
+  'src/core/summoner_spells.js',
 ].map(read).join('\n') + `
 this.CharacterController = CharacterController;
 this.CHAMPION_DATA = CHAMPION_DATA;
@@ -114,10 +115,13 @@ this.isGhosted = isGhosted;
 this.setController = (c) => { controller = c; };
 this.leesinOmnivampOnDamage = leesinOmnivampOnDamage;
 this.aatroxWZoneContains = aatroxWZoneContains;
+this.SUMMONER_SPELL_DATA = SUMMONER_SPELL_DATA;
+this.summonerIgniteTotal = summonerIgniteTotal;
+this._summonerLevelValue = _summonerLevelValue;
 
 `, context);
 const { CharacterController, CHAMPION_DATA, STATE, applyStatus, applyDamage, getStatus, getSlowPercent,
-  getAttackSpeedBuffPercent, getTenacity, computeChampionStats, lolRangeToWorld, setController, worldDistanceToLol, calculateDamage, isStunned, isRooted, tickStatusEffects, getMoveSpeedBuffPercent, getFinalAttackSpeed, getWindupDuration, getDamageReductionPercent, applyMoveSpeedSoftCap, resistDamageMultiplier, prdConstant, isGhosted, aatroxWZoneContains } = context;
+  getAttackSpeedBuffPercent, getTenacity, computeChampionStats, lolRangeToWorld, setController, worldDistanceToLol, calculateDamage, isStunned, isRooted, tickStatusEffects, getMoveSpeedBuffPercent, getFinalAttackSpeed, getWindupDuration, getDamageReductionPercent, applyMoveSpeedSoftCap, resistDamageMultiplier, prdConstant, isGhosted, aatroxWZoneContains, SUMMONER_SPELL_DATA, summonerIgniteTotal, _summonerLevelValue } = context;
 
 function makeChamp(championId, clipNames = [], overrides = {}) {
   const c = Object.create(CharacterController.prototype);
@@ -232,4 +236,14 @@ const magicTaken = (t, fn) => { const b = t.hp; fn(); return b - t.hp; };
   const at = (a, b) => aatroxWZoneContains(w, zone, { x: L(a), z: L(b) });
   assert(at(0, 0) && at(300, 280) && !at(-300, 200) && at(-300, 120) && !at(330, 0) && !at(-330, 0), '아트록스 W: 사다리꼴(아트록스 쪽 좁은 변 265, 먼 쪽 600, 길이 635)');
   assert(at(280, 250) && !at(-200, 170), '아트록스 W: 먼 쪽 넓은 모서리는 안, 아트록스 쪽 좁은 변 옆은 밖(원형과 다름)');
+}
+
+// --- 113차: 소환사 주문(위키 Module:SpellData/data) ---
+{
+  const S = SUMMONER_SPELL_DATA, at = (lv) => ({ champLevel: lv });
+  assert(near(summonerIgniteTotal(at(1)), 70) && near(summonerIgniteTotal(at(5)), 150) && near(summonerIgniteTotal(at(6)), 175) && near(summonerIgniteTotal(at(18)), 475), '점화: 70 → 5레벨 150(+20씩) → 6레벨 175 → 18레벨 475(+25씩)');
+  assert(near(_summonerLevelValue(at(1), S.barrier.shieldMin, S.barrier.shieldMax), 100) && near(_summonerLevelValue(at(18), S.barrier.shieldMin, S.barrier.shieldMax), 460) && S.barrier.durationSec === 2.5, '방어막: 100~460, 2.5초');
+  assert(S.exhaust.durationSec === 3 && S.exhaust.slowPercent === 0.4 && S.exhaust.damageReduction === 0.35 && S.exhaust.range === 650, '탈진: 3초, 둔화 40%, 피해 35% 감소, 사거리 650');
+  assert(near(_summonerLevelValue(at(18), S.ghost.msMin, S.ghost.msMax), 0.48) && S.ghost.durationSec === 10, '유체화: 24~48%, 10초');
+  assert(S.mark.baseDamage + S.mark.damagePerLevel * 1 === 15 && S.mark.baseDamage + S.mark.damagePerLevel * 18 === 100 && S.mark.range === 1600, '표식: 15~100 고정 피해, 사거리 1600');
 }

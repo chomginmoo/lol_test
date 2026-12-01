@@ -19,20 +19,24 @@ const SUMMONER_SPELL_DATA = {
     descKo: '커서 방향으로 400 거리를 순간이동합니다.' },
   heal: { ddKey: 'SummonerHeal', nameKo: '회복', cooldown: 240, range: 875, healMin: 80, healMax: 318, msPercent: 0.30, msDurationSec: 1,
     descKo: '자신과 커서에 가장 가까운 아군 챔피언의 체력을 80~318(레벨 비례) 회복하고 1초 동안 이동 속도를 30% 올립니다.' },
-  ghost: { ddKey: 'SummonerHaste', nameKo: '유체화', cooldown: 240, msMin: 0.24, msMax: 0.48, durationSec: 10, estimated: true,
+  // 113차: 아래 값은 위키 Module:SpellData/data(현행) 대조 - [교차 검증]. 유체화 24 + (48-24)/17×(레벨-1)% · 10초 · 240초(추정 표시 해제).
+  ghost: { ddKey: 'SummonerHaste', nameKo: '유체화', cooldown: 240, msMin: 0.24, msMax: 0.48, durationSec: 10,
     descKo: '10초 동안 이동 속도가 24~48%(레벨 비례) 오르고 유닛과 충돌하지 않습니다.' },
-  barrier: { ddKey: 'SummonerBarrier', nameKo: '방어막', cooldown: 180, shieldMin: 120, shieldMax: 480, durationSec: 2.5, estimated: true,
-    descKo: '2.5초 동안 120~480(레벨 비례)의 피해를 흡수하는 보호막을 얻습니다.' },
-  exhaust: { ddKey: 'SummonerExhaust', nameKo: '탈진', cooldown: 240, range: 650, slowPercent: 0.40, damageReduction: 0.35, durationSec: 2.5, estimated: true, targeted: true,
-    descKo: '대상 적 챔피언을 2.5초 동안 40% 둔화시키고 그동안 입히는 피해를 35% 줄입니다.' },
-  ignite: { ddKey: 'SummonerDot', nameKo: '점화', cooldown: 180, range: 600, dmgMin: 70, dmgMax: 475, durationSec: 5, grievousPercent: 0.40, targeted: true,
+  // 113차: 방어막 100 + (460-100)/17×(레벨-1) - 예전 120~480은 옛 값(추정 표시였다).
+  barrier: { ddKey: 'SummonerBarrier', nameKo: '방어막', cooldown: 180, shieldMin: 100, shieldMax: 460, durationSec: 2.5,
+    descKo: '2.5초 동안 100~460(레벨 비례)의 피해를 흡수하는 보호막을 얻습니다.' },
+  // 113차: 탈진 3초(위키 "for 3 seconds") - 예전 2.5초는 추정이었다. 둔화 40%·피해 35% 감소·사거리 650.
+  exhaust: { ddKey: 'SummonerExhaust', nameKo: '탈진', cooldown: 240, range: 650, slowPercent: 0.40, damageReduction: 0.35, durationSec: 3, targeted: true,
+    descKo: '대상 적 챔피언을 3초 동안 40% 둔화시키고 그동안 입히는 피해를 35% 줄입니다.' },
+  // 113차: 점화 총 피해는 선형이 아니다 - 1레벨 70, 5레벨까지 레벨당 +20, 그 뒤 +25(18레벨 475). 위키 공식 "70; then +20*x for 4; then +25*x".
+  ignite: { ddKey: 'SummonerDot', nameKo: '점화', cooldown: 180, range: 600, dmgMin: 70, dmgMax: 475, dmgPerLevelEarly: 20, dmgEarlyUntilLevel: 5, dmgPerLevelLate: 25, durationSec: 5, grievousPercent: 0.40, targeted: true,
     descKo: '대상 적 챔피언에게 5초에 걸쳐 70~475(레벨 비례) 고정 피해를 입히고 고통스러운 상처를 남기며 위치를 드러냅니다.' },
   cleanse: { ddKey: 'SummonerBoost', nameKo: '정화', cooldown: 240, tenacity: 0.75, durationSec: 3,
     descKo: '모든 군중 제어(제압·공중에 뜸 제외)와 소환사 주문 해로운 효과를 없애고 3초 동안 강인함 75%를 얻습니다.' },
   clarity: { ddKey: 'SummonerMana', nameKo: '총명', cooldown: 240, range: 600, selfPercent: 0.50, allyPercent: 0.25,
     descKo: '최대 마나의 50%를 회복하고 주변 아군은 최대 마나의 25%를 회복합니다(마나를 쓰는 챔피언만).' },
   mark: { ddKey: 'SummonerSnowball', nameKo: '표식', cooldown: 80, range: 1600, baseDamage: 10, damagePerLevel: 5, recastSec: 3, dashCdrPercent: 0.25,
-    missileSpeed: 1300, halfWidth: 40, dashSpeed: 1500, estimated: true,
+    missileSpeed: 1300, halfWidth: 40, dashSpeed: 1500, estimated: true, // [추정] 투사체 속도·폭·돌진 속도(위키에 없음). 피해 10+5×레벨 = 위키 15~100과 같다
     descKo: '직선으로 눈덩이를 던져 처음 맞은 적에게 10+5×레벨 고정 피해와 표식을 남깁니다. 3초 안에 다시 쓰면 표식 대상에게 돌진해 같은 피해를 입히고 재사용 대기시간이 25% 줄어듭니다.' },
 };
 const SUMMONER_SPELL_ORDER = ['flash', 'heal', 'ghost', 'barrier', 'exhaust', 'ignite', 'cleanse', 'clarity', 'mark'];
@@ -43,6 +47,12 @@ const CLEANSE_TYPES = new Set(['STUN', 'ROOT', 'SLOW', 'SILENCE', 'CHARM', 'FEAR
 function _summonerLevelValue(ctrl, min, max) {
   const lvl = Math.max(1, Math.min(18, (ctrl && ctrl.champLevel) || 1));
   return min + (max - min) * (lvl - 1) / 17;
+}
+// 113차: 점화 총 피해 - 위키 공식(1레벨 70, 5레벨까지 레벨당 +20, 그 뒤 +25 → 18레벨 475).
+function summonerIgniteTotal(ctrl, d = SUMMONER_SPELL_DATA.ignite) {
+  const lv = Math.max(1, Math.min(18, (ctrl && ctrl.champLevel) || 1));
+  if (d.dmgPerLevelEarly == null) return _summonerLevelValue(ctrl, d.dmgMin, d.dmgMax);
+  return d.dmgMin + d.dmgPerLevelEarly * (Math.min(lv, d.dmgEarlyUntilLevel) - 1) + d.dmgPerLevelLate * Math.max(0, lv - d.dmgEarlyUntilLevel);
 }
 function ensureSummoners(ctrl) {
   if (!ctrl) return null;
@@ -182,7 +192,7 @@ function _summonerExhaust(ctrl, d, pointerClient, explicitTarget = null) {
 function _summonerIgnite(ctrl, d, pointerClient, explicitTarget = null) {
   const { target, reason } = _summonerTargetAt(ctrl, pointerClient, d.range, explicitTarget);
   if (!target) return _summonerFail(`점화 - ${reason}`);
-  const total = _summonerLevelValue(ctrl, d.dmgMin, d.dmgMax);
+  const total = summonerIgniteTotal(ctrl, d);
   applyStatus(target, { id: 'summonerIgnite', type: 'DOT', duration: d.durationSec, totalDamage: total, damageType: DAMAGE_TYPE.TRUE, tickInterval: 1.0, source: ctrl, summonerDebuff: true });
   applyStatus(target, { id: 'summonerIgniteGrievous', type: 'GRIEVOUS', duration: d.durationSec, value: d.grievousPercent, source: ctrl, summonerDebuff: true });
   if (typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealUnit) visionSystem.revealUnit(target, d.durationSec, ctrl.team || PLAYER_TEAM);
