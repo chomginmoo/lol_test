@@ -446,7 +446,9 @@ function minionAcquireRangeWorld(minion, target) {
 function isAliveEnemyForMinion(minion, target) {
   if (!target || target.isTrainingDummy || target.hp <= 0 || target.isDead || target.destroyed || target.isUntargetable) return false;
   if (target.state === STATE.DEAD) return false;
-  if (typeof gwenMistHides === 'function' && gwenMistHides(target, minion)) return false; // 107차: 그웬 안개 밖 미니언은 그웬을 노리지 못한다
+  if (typeof gwenMistHides === 'function' && gwenMistHides(target, minion)) return false;
+  // 118차(위키 Minion "Vision"): 대상이 시야에서 사라지면(덤불·은신) 다른 대상으로 바꾸거나 계속 전진한다.
+  if (isChampionLike(target) && typeof visionSystem !== 'undefined' && visionSystem && typeof visionSystem.isVisibleTo === 'function' && !visionSystem.isVisibleTo(minion.team, target)) return false; // 107차: 그웬 안개 밖 미니언은 그웬을 노리지 못한다
   if (!target.team || target.team === minion.team) return false;
   return canRealmInteract(minion, target);
 }
@@ -808,6 +810,9 @@ function updateMinionMovement(minion, dt) {
 const MINION_CHAMPION_DAMAGE_PERCENT = 0.60;
 function updateMinionAttack(minion, dt) {
   if (minion.isDead) return;
+  if (minion._graceAt && minionSimTime >= minion._graceAt) { // 118차: 죽음 유예가 끝남 → 처음 치명타를 준 미니언에게 죽는다
+    minion._graceAt = 0; if (minion.hp > 0) { minion._lastHitBy = minion._graceKiller || null; minion.hp = 0; killMinion(minion); return; }
+  }
   if (minion._pendingHit && minionSimTime >= minion._pendingHit.at) { const h = minion._pendingHit; minion._pendingHit = null; h.fn(); }
   minion.attackCooldown = Math.max(0, minion.attackCooldown - dt);
   const target = getMinionAttackTarget(minion);
@@ -1012,7 +1017,13 @@ function applyDamageToMinion(minion, result, fromPlayer = false) {
       && typeof isAramRulesActive === 'function' && isAramRulesActive()) result = { ...result, rawDamage: (result.rawDamage || 0) * 1.2 };
   const finalDmg = calculateDamage({ ...result, target: minion });
   minion._lastDamageTakenAmount = finalDmg;
+  const hpBefore = minion.hp;
   minion.hp = Math.max(0, minion.hp - finalDmg);
+  // 118차(위키 Minion "Death grace"): 체력이 최대의 0.35% 미만인 미니언이 다른 미니언에게 치명타를 맞으면 체력이 1로 남고,
+  // 0.066초 안에 다른 출처(챔피언 등)에게 맞지 않으면 그때 죽는다 - 막타를 칠 틈. 그 안에 챔피언이 치면 챔피언 막타.
+  if (minion.hp <= 0 && !fromPlayer && result.source && result.source.isMinion && !minion._graceAt && hpBefore < minion.maxHp * 0.0035) {
+    minion.hp = 1; minion._graceAt = minionSimTime + 0.066; minion._graceKiller = result.source;
+  }
   updateMinionVisual(minion);
   drawMinionHealthBar(minion); // 요청 23: 체력바가 실제 HP보다 늦게 줄어들지 않도록 즉시 갱신
   // 버그 수정(두 팀 확장으로 새로 드러남): 이 함수는 플레이어 공격뿐 아니라
