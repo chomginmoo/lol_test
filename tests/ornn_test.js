@@ -344,3 +344,22 @@ function setEnemies(...us) { stubs.placedDummies.length = 0; stubs.placedDummies
   const quads = systems.flatMap((s) => (s.complexEmitterDefinitionData || []).filter((e) => (e.primitive || {}).__type === 'VfxPrimitiveArbitraryQuad'));
   assert(Math.abs(quads.find((e) => e.emitterName === 'ice_cracks').birthScale0.constantValue[1] - 117.5) < 1e-6, '바닥 판 보정: 기둥 용암 고리 235 → 117.5(반)');
 }
+// 128차: 콤보 - E 도중 R 재시전은 E를 끊지 않고 기억된다, 돌진 중에 솟은 기둥에도 부딪힌다
+{
+  const c = makeChamp('ornn', ORNN_CLIPS);
+  c._ornn.r = { lvl: 1, cdSec: 140, recastable: true, windowUntil: now + 3000, windowTotal: 3 };
+  c.currentActionKey = 'ornnE'; c.currentPhase = 'STARTUP';
+  c.castAbility('R', new Vector3(0, 0, L(300)));
+  assert(c.currentActionKey === 'ornnE' && c.pendingCast && c.pendingCast.slot === 'R' && c._ornn.r.recastable, '콤보: E 준비 중 R 재시전 → E는 그대로, R은 선입력');
+  for (const p of [...ornnPillars]) ornnPillars.splice(ornnPillars.indexOf(p), 1);
+  const c2 = makeChamp('ornn', ORNN_CLIPS); const t = makeEnemy(L(60), L(560)); setEnemies(t);
+  c2._ornnCastE(new Vector3(0, 0, L(650)), false); advance(350);
+  const ds = c2._dashState;
+  assert(ds && near(worldDistanceToLol(ds.to.z), 650, 1e-6), '콤보: 기둥이 없을 때 E는 650 전부');
+  ornnSpawnPillar(c2, new Vector3(0, 0, L(550)), 4, 100); // 돌진 중에 기둥이 솟는다(Q 직후 E)
+  const mid = new Vector3(0, 0, L(420));
+  ds.onTick(ds.from.clone(), mid);
+  assert(ds.elapsed >= ds.duration && near(ds.to.z, mid.z), '콤보: 돌진 중 앞에 솟은 기둥에서 멈춘다');
+  c2.root.position.copy(mid); c2._dashState = null; ds.onArrive();
+  assert(!!getStatus(t, 'ornnE_knockup') && ornnPillars.length === 0, '콤보: 그 기둥에 충격파(공중에 뜸) + 기둥 파괴');
+}

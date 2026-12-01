@@ -17053,6 +17053,8 @@ CharacterController.prototype._castAbilityImpl = function(slot, mouseWorldPoint)
     }
     // 126차: 오른 R 재시전(박치기)은 비용·시전 모션 없이 바로 - 행동 게이트를 거치지 않는다.
     if (this.championId === 'ornn' && slot === 'R' && typeof ornnRRecastable === 'function' && ornnRRecastable(this)) {
+      // 128차: 오른의 다른 스킬(E 준비·돌진, Q·W 시전) 도중에 누르면 그 스킬을 끊지 않고 기억했다가 끝나면 쓴다(예전엔 E가 취소됐다).
+      if ((this.currentActionKey && /^ornn[QWE]$/.test(this.currentActionKey)) || this._dashState) { this.pendingCast = { slot, mouseWorldPoint, at: performance.now() }; return; }
       this._dispatchCast(slot, mouseWorldPoint, false);
       return;
     }
@@ -30934,7 +30936,8 @@ CharacterController.prototype._ornnETerrainHit = function(from, dir) {
 };
 CharacterController.prototype._ornnStartEDash = function(dir, lvl) {
   const e = this._champData().E, from = this.root.position.clone();
-  const { hitAt, hitTerrain, travel } = this._ornnETerrainHit(from, dir);
+  const plan = this._ornnETerrainHit(from, dir), travel = plan.travel;
+  let hitTerrain = plan.hitTerrain;
   const to = from.clone().addScaledVector(dir, lolRangeToWorld(travel));
   if (typeof constrainUnitPosition === 'function') constrainUnitPosition(this, to);
   to.y = from.y;
@@ -30947,6 +30950,12 @@ CharacterController.prototype._ornnStartEDash = function(dir, lvl) {
   } else _ornnTelegraph(this, { shape: 'rect', center: from, dir, length: Math.max(travel, 1), width: e.dashWidth, duration: 0.45, color: 0xff5a14 });
   this._dashState = { from, to, duration: Math.max(0.05, travel / e.dashSpeed), elapsed: 0, faceDir: dir.clone(),
     onTick: (a, b) => {
+      // 128차: 돌진하는 동안 앞에 새로 솟은 기둥에도 부딪힌다(시작할 때 없던 기둥 - Q 직후 E)
+      const ds = this._dashState;
+      if (!hitTerrain && ds) {
+        const t = ornnTerrainAt(b.clone().addScaledVector(dir, lolRangeToWorld(10)), (this.pathingRadius ?? getCollisionRadius(this)) || 0);
+        if (t && t.kind === 'pillar') { hitTerrain = t; ds.to.copy(b); ds.from.copy(b); ds.elapsed = ds.duration; }
+      }
       for (const u of getAllEnemyUnits()) {
         if (hit.has(u) || !this._ornnSpellTarget(u) || !_ornnSegmentHit(u, a, b, e.dashWidth / 2)) continue;
         hit.add(u);
@@ -30956,6 +30965,10 @@ CharacterController.prototype._ornnStartEDash = function(dir, lvl) {
     },
     onArrive: () => {
       _ornnLolStop(this, 'efeet'); _ornnLolStop(this, 'eglow'); _ornnLolStop(this, 'eind');
+      if (!hitTerrain) { // 128차: 도착한 순간 끝에서 150 안에 지형이 생겼으면(돌진 중 솟은 기둥) 부딪힌 것으로
+        const pad = (this.pathingRadius ?? getCollisionRadius(this)) || 0;
+        for (let k = 10; k <= e.wallLeniency && !hitTerrain; k += 10) hitTerrain = ornnTerrainAt(this.root.position.clone().addScaledVector(dir, lolRangeToWorld(k)), pad);
+      }
       if (hitTerrain && this._ornnIsAlive()) this._ornnEShockwave(hit, dmg, hitTerrain);
       if (this.currentActionKey === 'ornnE') {
         if (hitTerrain) this.playFirstAvailable(['Spell3_Hit'], { loop: THREE.LoopOnce, fade: 0.04, clampWhenFinished: true });

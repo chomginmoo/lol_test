@@ -421,6 +421,8 @@ CharacterController.prototype._castAbilityImpl = function(slot, mouseWorldPoint)
     }
     // 126차: 오른 R 재시전(박치기)은 비용·시전 모션 없이 바로 - 행동 게이트를 거치지 않는다.
     if (this.championId === 'ornn' && slot === 'R' && typeof ornnRRecastable === 'function' && ornnRRecastable(this)) {
+      // 128차: 오른의 다른 스킬(E 준비·돌진, Q·W 시전) 도중에 누르면 그 스킬을 끊지 않고 기억했다가 끝나면 쓴다(예전엔 E가 취소됐다).
+      if ((this.currentActionKey && /^ornn[QWE]$/.test(this.currentActionKey)) || this._dashState) { this.pendingCast = { slot, mouseWorldPoint, at: performance.now() }; return; }
       this._dispatchCast(slot, mouseWorldPoint, false);
       return;
     }
