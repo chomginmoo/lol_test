@@ -2890,3 +2890,14 @@ PC 위키 Minion 기준이다(검색 요약 대조).
   - 점검 촬영: `tools/e2e_glb/aim_texture_capture.js`(다리우스 Q/E/R, 이즈리얼 Q, 럭스 E). 표시는 지면 장식이라 덤불 높이 아래에 가려진다.
 - **온라인:** 방장이 만든 다리우스 이펙트를 `netMirror(…, { via: [다리우스, '_dariusFx', …] })`로 참가자 화면에서 같은 함수로 만든다 - `qa_gwen_aatrox_online.js`에 `CHAMP=darius` 추가(참가자 쪽 복제 확인).
 - **점검:** 단위 테스트 전체, `qa_skills_check darius`, `aim_check`, `indicator_check`, `keys_check`, `combo_check`, `qa_champ_switch`, `cleanup_check`, `qa_online_check`, 온라인 다리우스 통과.
+
+## 114차(2): 다리우스 Q 시전 고리·출혈 중첩 표시를 원작대로
+- **Q 시전 고리(원작 리소스 Darius_Q_Ring_Windup):** 위키 Q 영상의 "시전 전" 프레임과 "시전 중" 프레임 차이로 고리만 떼어 봤다 -
+  날 끝의 흐릿한 띠 + 반경 약 0.54의 안쪽 띠(자루 경계) **두 줄**이고, 바닥을 빛내지 않고 검붉게 물들인다(가장 진한 곳 바닥 색 ×0.89/0.68/0.59).
+  114차 첫 판은 안쪽 띠를 잘라 바깥 한 줄만 그렸는데 원작과 달랐다 → `innerring_blur` 그림 전체(두 띠의 반경 비 0.54로 원작과 같음)를 그림 본래 색·일반 섞기로 그린다.
+  시전 첫 프레임부터 옅게 → 0.2초에 가장 진하게 → 휘두를 때 사라진다. 같은 장면 촬영으로 두 줄·흐릿함을 원작과 나란히 확인.
+- **출혈 중첩 표시(원작 리소스 darius_hemo_counter_01~05 + darius_passive_overhead_max_stack):** 중첩 수만큼 핏방울(bleed_blood_drop - 검은 바탕을 투명하게 바꾼 사본
+  `bleed_blood_drop_alpha.png`)이 대상 가슴 높이에서 몸 둘레를 돈다(원작 R 영상: 1개, 2개가 마주 보며). 5중첩이면 핏방울 5개 + 머리 위에 녹서스 문장(darius_base_p_icon)이 붉은 빛과 함께 뜬다.
+  출혈이 끝나면 사라진다. 26차의 "중첩 수는 숨기고 5중첩 때 손으로 그린 SVG 표식만"은 지웠다(이번 요청).
+  - 온라인: 방장의 표시 상태(핏방울·문장 보임)가 참가자 화면에 그대로 복제된다.
+- **점검:** `darius_vfx_capture.js`에 `S`(1·2·3·5중첩 촬영) 추가. 단위 테스트 전체, `indicator_check`, `cleanup_check`, `qa_champ_switch`, 온라인 다리우스 통과.

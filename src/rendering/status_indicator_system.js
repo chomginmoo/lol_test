@@ -115,10 +115,7 @@ function unitMarkEntries(c, unit, now) {
   if (!c || !unit) return out;
   // 26차 요청: 다리우스 출혈은 중첩 수를 보이지 않고, 5중첩이 되면(녹서스의 힘 발동 - 이후 평타·스킬은 바로 5중첩)
   // 대상 체력 바 위에 특수 표식만 띄운다.
-  if (c.championId === 'darius' && c._darius) {
-    const rec = c._darius.stacksOnTarget.get(unit);
-    if (rec && rec.stacks >= 5 && (!rec.expiresAt || rec.expiresAt > now)) out.push({ kind: 'emblem', color: '#ff2a1f' });
-  }
+  // 114차: 다리우스 출혈은 원작 텍스처 3D 표시(darius_vfx.js _dfx_bleedMark - 중첩 수만큼 도는 핏방울 + 5중첩 머리 위 녹서스 문장)로 바꿨다.
   if (c.championId === 'varus') {
     const rec = typeof getStatus === 'function' ? getStatus(unit, 'varusBlight') : null;
     if (rec && rec.stacks > 0 && rec.expiresAt > now) out.push({ kind: 'pips', n: rec.stacks, max: 3, color: '#b45cff', glyph: '◆', full: rec.stacks >= 3 });

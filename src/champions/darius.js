@@ -14,6 +14,7 @@ CharacterController.prototype._dariusApplyBleed = function(target) {
     // 이미 끝난 출혈 중첩만큼 추가 피해를 줬다.
     rec.expiresAt = now + p.dotDuration * 1000;
     this._darius.stacksOnTarget.set(target, rec);
+    if (typeof this._dariusEnsureBleedMark === 'function') this._dariusEnsureBleedMark(target); // 114차: 원작 중첩 표시(핏방울·5중첩 문장)
     const oneStack = p.oneStackBase + p.oneStackGrowth * (lvl - 1) + p.oneStackBonusAdRatio * this._getBonusAD();
     const maxStackTotal = p.maxStackBase + p.maxStackGrowth * (lvl - 1) + p.maxStackBonusAdRatio * this._getBonusAD();
     const t = (rec.stacks - 1) / (p.maxStacks - 1 || 1);

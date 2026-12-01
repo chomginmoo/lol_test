@@ -77,6 +77,12 @@ const startServer = require('./server.js');
     await setup({ bots: [['garen', 300, 0]], lowHp: true });
     await shoot('R', 20, () => page.evaluate(() => { const c = window.controller; c.selectTarget(window.__bots[0]); c.attackOrderActive = false; c.castAbility('R', null); }));
   }
+  if (skills.includes('S')) { // 114차: 출혈 중첩 표시 - 1·2·3·5중첩(5중첩은 머리 위 문장)
+    await setup({ bots: [['garen', 200, 60]] });
+    for (const n of [1, 2, 3, 5]) {
+      await shoot('S' + n, 3, () => page.evaluate((n) => { const c = window.controller, t = window.__bots[0]; c._darius.empoweredUntil = 0; c._darius.stacksOnTarget.delete(t); for (let i = 0; i < n; i++) c._dariusApplyBleed(t); }, n));
+    }
+  }
   if (skills.includes('P')) {
     await setup({ bots: [['garen', 150, 0]] });
     await shoot('P', 8, () => page.evaluate(() => { window.controller._dariusEmpower(); }));

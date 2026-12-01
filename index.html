@@ -13366,10 +13366,7 @@ function unitMarkEntries(c, unit, now) {
   if (!c || !unit) return out;
   // 26차 요청: 다리우스 출혈은 중첩 수를 보이지 않고, 5중첩이 되면(녹서스의 힘 발동 - 이후 평타·스킬은 바로 5중첩)
   // 대상 체력 바 위에 특수 표식만 띄운다.
-  if (c.championId === 'darius' && c._darius) {
-    const rec = c._darius.stacksOnTarget.get(unit);
-    if (rec && rec.stacks >= 5 && (!rec.expiresAt || rec.expiresAt > now)) out.push({ kind: 'emblem', color: '#ff2a1f' });
-  }
+  // 114차: 다리우스 출혈은 원작 텍스처 3D 표시(darius_vfx.js _dfx_bleedMark - 중첩 수만큼 도는 핏방울 + 5중첩 머리 위 녹서스 문장)로 바꿨다.
   if (c.championId === 'varus') {
     const rec = typeof getStatus === 'function' ? getStatus(unit, 'varusBlight') : null;
     if (rec && rec.stacks > 0 && rec.expiresAt > now) out.push({ kind: 'pips', n: rec.stacks, max: 3, color: '#b45cff', glyph: '◆', full: rec.stacks >= 3 });
@@ -19986,6 +19983,7 @@ CharacterController.prototype._dariusApplyBleed = function(target) {
     // 이미 끝난 출혈 중첩만큼 추가 피해를 줬다.
     rec.expiresAt = now + p.dotDuration * 1000;
     this._darius.stacksOnTarget.set(target, rec);
+    if (typeof this._dariusEnsureBleedMark === 'function') this._dariusEnsureBleedMark(target); // 114차: 원작 중첩 표시(핏방울·5중첩 문장)
     const oneStack = p.oneStackBase + p.oneStackGrowth * (lvl - 1) + p.oneStackBonusAdRatio * this._getBonusAD();
     const maxStackTotal = p.maxStackBase + p.maxStackGrowth * (lvl - 1) + p.maxStackBonusAdRatio * this._getBonusAD();
     const t = (rec.stacks - 1) / (p.maxStacks - 1 || 1);
@@ -20231,14 +20229,18 @@ const _dfxQ = () => (CHAMPION_DATA.darius && CHAMPION_DATA.darius.Q) || { range:
 CharacterController.prototype._dfx_qWindup = function(fx) {
   const q = _dfxQ(), R = lolRangeToWorld(q.range);
   const g = new THREE.Group();
-  // 원작은 날 바깥쪽 한 줄(검붉은 얇은 고리)만 보인다 - innerring 그림의 바깥 띠만 남긴다(안쪽 띠는 링 도형으로 잘라 냄).
-  const ring = texFxGroundRing(DFX('darius_base_q_innerring_blur.png'), R / 0.95, 0.72, { color: 0xb01008, opacity: 0, y: 0.04 });
+  // 원작(Darius_Q_Ring_Windup): 위키 영상의 시전 전·중 프레임 차이로 보면 날 끝의 흐릿한 띠 + 반경 약 0.54의 안쪽 띠(자루 경계) 두 줄이고
+  // 바닥을 빛내지 않고 검붉게 물들인다(가장 진한 곳에서 바닥 색 ×(0.89, 0.68, 0.59)). innerring_blur 그림의 두 띠(0.47·0.875, 비 0.54)가 그대로 맞는다 -
+  // 그림 본래 색 그대로, 일반 섞기. 바깥 띠 가운데(그림 반경 0.875)가 날 끝(사거리) 바로 안쪽에 오게 판 반지름 = 사거리/0.9.
+  const ring = texFxGroundQuad(DFX('darius_base_q_innerring_blur.png'), R * 2 / 0.9, { color: 0xffffff, opacity: 0, y: 0.04 });
   g.add(ring);
   const self = this, life = (q.prepDuration || 0.75) + 0.12;
   fx.add({ obj: g, life, update: (e, dt, k) => {
     if (self.championId !== 'darius' || !self.root) { e.dead = true; return; }
     g.position.set(self.root.position.x, 0, self.root.position.z);
-    const ramp = Math.min(1, e.t / (life - 0.12)); ring.material.opacity = e.t < life - 0.12 ? 0.25 + 0.6 * ramp : Math.max(0, 0.85 * (1 - (e.t - (life - 0.12)) / 0.12));
+    // 원작: 시전 첫 프레임부터 옅게 보이고 0.2초쯤에 가장 진해져 휘두를 때까지 유지, 휘두르면 바로 사라진다.
+    const hold = life - 0.12, peak = 0.9;
+    ring.material.opacity = e.t < hold ? peak * Math.min(1, 0.35 + e.t / 0.2) : Math.max(0, peak * (1 - (e.t - hold) / 0.12));
   } });
   return g;
 };
@@ -20433,6 +20435,60 @@ CharacterController.prototype._dfx_might = function(fx) {
     if (e.t >= e.life || e.dead) for (const o of tinted) { const r = o.userData.__dariusMightTint; if (r && o.material && o.material.emissive) { o.material.emissive.copy(r.c); o.material.emissiveIntensity = r.i; } delete o.userData.__dariusMightTint; }
   } });
   return g;
+};
+
+/* ---------- 패시브 출혈 중첩 표시(원작 리소스 darius_hemo_counter_01~05 + darius_passive_overhead_max_stack) ---------- */
+// 중첩 수만큼 핏방울(bleed_blood_drop)이 대상 가슴 높이에서 몸 둘레를 돌고(원작 R 영상: 1개 → 2개가 마주 보며 돈다),
+// 5중첩이면 머리 위에 녹서스 문장(darius_base_p_icon)이 붉은 빛과 함께 뜬다. 출혈이 끝나면 사라진다.
+// 온라인: 방장의 표시 상태(핏방울 보임·문장 보임)가 그대로 복제된다(참가자 쪽은 중첩 기록이 없어 스스로 바꾸지 않는다).
+function _dfxUnitHeight(u) {
+  if (u && u.__dfxH) return u.__dfxH;
+  let h = BASE_UNIT * 1.8;
+  try { const m = u && (u.model || u.mesh); if (m) { const b = new THREE.Box3().setFromObject(m); if (isFinite(b.max.y) && b.max.y > 0.2) h = b.max.y - Math.max(0, b.min.y); } } catch (e) {}
+  if (u) u.__dfxH = h; return h;
+}
+CharacterController.prototype._dfx_bleedMark = function(fx, target) {
+  if (!target) return null;
+  const U = BASE_UNIT, g = new THREE.Group(), self = this, MAX = 5;
+  const drops = [];
+  for (let i = 0; i < MAX; i++) { const s = texFxSprite(DFX('bleed_blood_drop_alpha.png'), U * 0.5, { opacity: 1 }); s.visible = false; drops.push(s); g.add(s); }
+  const glow = texFxSprite(DFX('darius_aura_self.png'), U * 1.5, { additive: true, color: 0xff1a10, opacity: 0.55 }); glow.visible = false;
+  const crest = texFxSprite(DFX('darius_base_p_icon.png'), U * 1.05, { opacity: 1 }); crest.visible = false;
+  g.add(glow, crest);
+  const guest = () => typeof netGuestMode !== 'undefined' && netGuestMode;
+  const live = () => self.championId === 'darius' && self._darius && typeof self._dariusLiveStacks === 'function' && self._dariusLiveStacks(target) > 0 && target.hp > 0;
+  let ang = Math.random() * 6.28, shown = 0;
+  fx.add({ obj: g, life: 0.4, until: () => (guest() ? !!g.parent : live()), update: (e, dt, k) => {
+    if (!target || !(target.hp > 0) || (!guest() && self.championId !== 'darius')) { e.dead = true; return; }
+    const p = getWorldPosition(target); const h = _dfxUnitHeight(target); const r = (getCollisionRadius(target) || U * 0.5) * 1.15;
+    g.position.set(p.x, 0, p.z);
+    if (!guest()) shown = live() ? Math.min(MAX, self._dariusLiveStacks(target)) : 0;
+    else shown = drops.filter((d) => d.visible).length;
+    ang += dt * 2.4;
+    for (let i = 0; i < MAX; i++) {
+      const d = drops[i];
+      if (!guest()) d.visible = i < shown;
+      if (!d.visible) continue;
+      const a = ang + (i / Math.max(1, shown)) * Math.PI * 2;
+      d.position.set(Math.cos(a) * r, h * 0.55 + Math.sin(ang * 1.7 + i) * U * 0.04, Math.sin(a) * r);
+    }
+    const max = shown >= MAX;
+    if (!guest()) { crest.visible = max; glow.visible = max; }
+    if (crest.visible) {
+      const pulse = 1 + 0.06 * Math.sin(performance.now() / 140);
+      crest.position.set(0, h + U * 0.95, 0); crest.scale.set(U * 1.05 * pulse, U * 1.05 * pulse, 1);
+      glow.position.copy(crest.position); glow.material.opacity = 0.45 + 0.15 * Math.sin(performance.now() / 140);
+    }
+  } });
+  return g;
+};
+// 출혈을 걸 때 그 대상의 표시가 없으면 만든다(대상마다 하나).
+CharacterController.prototype._dariusEnsureBleedMark = function(target) {
+  if (!target || typeof getTexFx !== 'function' || !getTexFx()) return;
+  if (!this._dariusBleedMarks) this._dariusBleedMarks = new Map();
+  const old = this._dariusBleedMarks.get(target);
+  if (old && old.parent && getTexFx().list.some((f) => f.obj === old)) return;
+  this._dariusBleedMarks.set(target, this._dariusFxPlay('bleedMark', target));
 };
 
 /* ===== src/champions/garen.js ===== */
