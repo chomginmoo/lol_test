@@ -980,7 +980,7 @@ CharacterController.prototype._castQ = function(mouseWorldPoint, free = false) {
       // 버전에서 남은 낡은 메모라 실제 동작과 어긋나 있었으므로 정리한다.
       if (isSilenced(this)) return;
       if (!this._payCost('Q', free)) return;
-      if (this.championId === 'garen') this._garenQOnCast();
+      if (this.championId === 'garen') { this._garenQOnCast(); if (typeof this._garenFxPlay === 'function') { this._garenFxPlay('qCast'); this._garenFxPlay('qSword'); } } // 115차: 원작 이펙트
       if (this.championId === 'sett') {
         console.log('[SETT Q] Q INPUT');
         this._settQOnCast();
@@ -1191,7 +1191,7 @@ CharacterController.prototype._castW = function(mouseWorldPoint, free = false) {
       if (isSilenced(this)) return;
       if (!this._payCost('W', free)) return;
       this._garenWOnCast();
-      vfx.spawn('w', this.root.position.clone());
+      if (typeof this._garenFxPlay === 'function') this._garenFxPlay('wCast'); else vfx.spawn('w', this.root.position.clone()); // 115차: 원작 금빛 빛기둥·발밑 빛
       return;
     }
 
@@ -1529,6 +1529,7 @@ CharacterController.prototype._castE = function(mouseWorldPoint, free = false) {
       // 갱신하게 한다. 정지 중이었다면 기존처럼 E_CAST.
       this.setState(this.targetPos ? STATE.MOVE : STATE.E_CAST);
       this.currentActionKey = 'eChannel';
+      if (this.championId === 'garen' && typeof this._garenFxPlay === 'function') this._garenFxPlay('eSpin'); // 115차: 회전 고리
       this.currentPhase = 'ACTIVE';
       this.phaseCancelable = false;
       this._eChannelCfg = channelCfg;
@@ -1775,6 +1776,7 @@ CharacterController.prototype.updateEChannel = function(dt) {
             // 반영. 예전엔 무한의 대검 보너스가 100% 그대로 더해졌다.
             if (willCrit) dmg *= eData.critMultiplier + 0.3 * (this.itemBonusCritDamagePercent || 0);
             applyDamage(h.unit, { rawDamage: dmg, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true });
+            if (this.championId === 'garen' && typeof this._garenFxPlay === 'function') this._garenFxPlay('eHit', getWorldPosition(h.unit).clone()); // 115차
             // 버그 수정(원작 대조): 예전엔 전체 회전 횟수(_eHitsDone)가 6을 넘으면
             // 그 뒤로 범위에 "처음 들어온" 적에게까지 즉시 방어력 감소가 걸렸고,
             // 미니언에도 걸렸다. 원작은 "적 챔피언이 6번 맞으면" 25% 감소(6초),
@@ -1786,6 +1788,7 @@ CharacterController.prototype.updateEChannel = function(dt) {
             const shredNow = n === need || (n > need && (n - need - 1) % need === 0);
             if (h.unit.isChampion && shredNow) {
               applyStatus(h.unit, { id: 'garenE_shred', type: 'ARMOR_SHRED', duration: eData.armorShredDuration, value: eData.armorShredPercent / 100 });
+              if (typeof this._garenFxPlay === 'function') this._garenFxPlay('eShred', h.unit); // 115차: 방패 깨짐 표식
             }
           }
           debugSkillHit('Garen E tick', nearest.unit, { hitCount: hits.length, tick: this._eHitsDone });
@@ -1961,9 +1964,10 @@ CharacterController.prototype._castR = function(free = false) {
       if (this.championId === 'darius' && lockedRTarget && lockedRTarget.mesh) {
         this._dariusStartRLeap(lockedRTarget);
       }
+      if (this.championId === 'garen' && typeof this._garenFxPlay === 'function') this._garenFxPlay('rCast'); // 115차: 손 금빛 섬광
       this.runAction('rCast', STATE.R_CAST, {
         onFire: () => {
-          if (this.championId !== 'darius') vfx.spawn('r', this.root.position.clone()); // 114차: 다리우스는 _dariusROnHit에서 원작 이펙트
+          if (this.championId !== 'darius' && this.championId !== 'garen') vfx.spawn('r', this.root.position.clone()); // 114차: 다리우스는 _dariusROnHit에서 원작 이펙트(115차: 가렌도 _garenROnHit)
           if (lockedRTarget && lockedRTarget.hp > 0) {
             if (this.championId === 'garen') { this._garenROnHit(lockedRTarget); debugSkillHit('Garen R', lockedRTarget); }
             else if (this.championId === 'darius') { this._dariusROnHit(lockedRTarget); debugSkillHit('Darius R', lockedRTarget); this._dariusRQeLockUntil = performance.now() + 250; }

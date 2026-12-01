@@ -28,7 +28,7 @@ const startServer = require('./server.js');
     await page.evaluate(() => { const E = window.__e2e; for (const b of [...E.enemyBots]) E.removeEnemyBot(b); E.setGameTimeSec(5); for (const m of [...E.minions]) { m.hp = 0; m.isDead = true; } });
     await page.waitForTimeout(5000);
     const left = await page.evaluate(() => { const out = []; window.__e2e.scene.traverse((o) => { if (!window.__before.has(o.uuid) && o.parent && o.parent.type === 'Scene')
-      out.push({ t: o.type, name: o.name, geo: o.geometry && o.geometry.type, color: o.material && o.material.color ? o.material.color.getHexString() : '', pos: [o.position.x, o.position.z].map((v) => +v.toFixed(1)) }); }); return out; });
+      out.push({ t: o.type, name: o.name, geo: o.geometry && o.geometry.type, color: o.material && o.material.color ? o.material.color.getHexString() : '', texFx: typeof getTexFx === 'function' && getTexFx() ? getTexFx().list.findIndex((f) => f.obj === o) : -2, pos: [o.position.x, o.position.z].map((v) => +v.toFixed(1)) }); }); return out; });
     res.push({ ids: ids.join(' '), left });
     process.stderr.write(JSON.stringify(res[res.length - 1]) + '\n');
   }

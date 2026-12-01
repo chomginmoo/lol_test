@@ -67,6 +67,8 @@ function texFxEnvelope(k, rise = 0.15, fall = 0.6) {
   if (k > fall) return Math.max(0, (1 - k) / (1 - fall));
   return 1;
 }
+// 115차: 이펙트 주인이 죽었거나 장면에서 빠졌는가(빠진 봇의 강화 이펙트가 남은 시간 동안 계속 바닥 자국을 만들던 문제).
+function texFxOwnerGone(u) { return !u || !u.root || !!u._removed || !(u.hp > 0); }
 class TexFxManager {
   constructor(scene) { this.scene = scene; this.list = []; }
   add(fx) {

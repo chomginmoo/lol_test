@@ -1,5 +1,5 @@
 // QA(110차): 온라인 대전에서 그웬·아트록스 - 참가자가 스킬을 쓰면 방장이 판정하고, 참가자 화면에 상태·메시(안개·바늘·사슬)가 맞게 오는지.
-// 사용법: THREE_DIR=<three package> E2E_HIDE_MAP=1 CHAMP=gwen|aatrox node tools/e2e_glb/qa_gwen_aatrox_online.js
+// 사용법: THREE_DIR=<three package> E2E_HIDE_MAP=1 CHAMP=gwen|aatrox|darius|garen node tools/e2e_glb/qa_gwen_aatrox_online.js
 // (아래 머리는 qa_online_feel.js와 같은 방 만들기·픽 흐름)
 // 원래 설명: 온라인 대전 체감 점검 - 참가자 화면을 프레임마다 기록해 "덜컥거림"을 숫자로 잰다.
 //  A) 내 챔피언 걷기(긴 직선·맵 밖 클릭·미니언 무리 통과): 보정 횟수·순간 이동·뒤로 밀림·멈춘 뒤 방장 자리와의 차이
@@ -67,6 +67,14 @@ const CHAMP = process.env.CHAMP || 'gwen';
     const hp0 = await hostHp();
     r.dariusQ = { m0, m1 };
     check('guest Q (Darius): windup ring / swing / hit effects are mirrored to the guest', m1 > m0);
+  } else if (CHAMP === 'garen') { // 115차: 가렌 원작 텍스처 이펙트(W 빛기둥·바닥 빛, E 회전 고리)가 참가자 화면에도 만들어지는가
+    const m0 = await guest.evaluate(() => window.netState.mirrors ? window.netState.mirrors.size : 0);
+    await cast('W'); await realWait(guest, 400 + 4 * LAG);
+    const m1 = await guest.evaluate(() => window.netState.mirrors ? window.netState.mirrors.size : 0);
+    await cast('E'); await realWait(guest, 400 + 4 * LAG);
+    const m2 = await guest.evaluate(() => window.netState.mirrors ? window.netState.mirrors.size : 0);
+    r.garen = { m0, m1, m2 };
+    check('guest W/E (Garen): pillar / ground glow / spin ring effects are mirrored to the guest', m1 > m0 && m2 > m1);
   } else if (CHAMP === 'gwen') {
     // Q: 방장 가렌(앞 600)이 맞고, 쿨이 참가자에게 보인다
     await host.evaluate(() => { const c = window.controller; c.root.position.set(window.__e2e.lolRangeToWorld(50), 0, 0); c.targetPos = null; }); // 그웬 Q는 앞 465까지 - 400 거리로

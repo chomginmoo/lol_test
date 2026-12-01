@@ -62,7 +62,7 @@ CharacterController.prototype._dfx_qWindup = function(fx) {
   g.add(ring);
   const self = this, life = (q.prepDuration || 0.75) + 0.12;
   fx.add({ obj: g, life, update: (e, dt, k) => {
-    if (self.championId !== 'darius' || !self.root) { e.dead = true; return; }
+    if (self.championId !== 'darius' || texFxOwnerGone(self)) { e.dead = true; return; }
     g.position.set(self.root.position.x, 0, self.root.position.z);
     // 원작: 시전 첫 프레임부터 옅게 보이고 0.2초쯤에 가장 진해져 휘두를 때까지 유지, 휘두르면 바로 사라진다.
     const hold = life - 0.12, peak = 0.9;
@@ -82,7 +82,7 @@ CharacterController.prototype._dfx_qSwing = function(fx) {
   const self = this; let lastA = null, dirSign = 0;
   const head = THREE.MathUtils.degToRad(DARIUS_Q_RING_HEAD_DEG);
   fx.add({ obj: g, life: 0.45, update: (e, dt, k) => {
-    if (self.championId !== 'darius' || !self.root) { e.dead = true; return; }
+    if (self.championId !== 'darius' || texFxOwnerGone(self)) { e.dead = true; return; }
     const c = self.root.position; g.position.set(c.x, 0, c.z);
     const tip = self._dariusAxeTipPos(); const a = Math.atan2(tip.z - c.z, tip.x - c.x);
     if (lastA != null && !dirSign) { let d = a - lastA; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > 0.02) dirSign = d < 0 ? 1 : -1; }
@@ -148,7 +148,7 @@ CharacterController.prototype._dfx_heal = function(fx) {
     sparks.push(s); g.add(s);
   }
   fx.add({ obj: g, life: 1.1, update: (e, dt, k) => {
-    if (!self.root) { e.dead = true; return; }
+    if (texFxOwnerGone(self)) { e.dead = true; return; }
     g.position.set(self.root.position.x, 0, self.root.position.z);
     const env = texFxEnvelope(k, 0.12, 0.45);
     glow.material.opacity = 0.55 * env; core.material.opacity = 0.8 * Math.max(0, 1 - e.t / 0.35);
@@ -166,7 +166,7 @@ CharacterController.prototype._dfx_wArmed = function(fx) {
   g.add(aura, smear);
   const armed = () => self.championId === 'darius' && (self.attackOverrides || []).some((o) => o.id === 'W' || o.slot === 'W');
   fx.add({ obj: g, life: 0.6, until: armed, update: (e, dt, k) => {
-    if (self.championId !== 'darius' || !self.model) { e.dead = true; return; }
+    if (self.championId !== 'darius' || !self.model || texFxOwnerGone(self)) { e.dead = true; return; }
     const tip = self._dariusAxeTipPos(); g.position.copy(tip);
     const on = armed() ? Math.min(1, e.t / 0.15) : Math.max(0, 1 - (e.t - 0.3) / 0.3);
     const pulse = 0.8 + 0.2 * Math.sin(performance.now() / 90);
@@ -241,7 +241,8 @@ CharacterController.prototype._dfx_might = function(fx) {
   const active = () => self.championId === 'darius' && self._darius && self._darius.empoweredUntil > performance.now();
   let crackAcc = 0;
   fx.add({ obj: g, life: 0.8, until: active, update: (e, dt, k) => {
-    if (!self.root) { e.dead = true; return; }
+    if (texFxOwnerGone(self)) e.dead = true; // 죽거나 빠지면 곧바로 끝낸다(아래에서 몸 색을 되돌린다)
+    if (!e.dead) {
     const on = active() ? Math.min(1, e.t / 0.2) : Math.max(0, 1 - (e.t - 0.4) / 0.4);
     const tip = self._dariusAxeTipPos(); tipFire.position.copy(tip).sub(g.position); tipFlare.position.copy(tipFire.position);
     g.position.set(self.root.position.x, 0, self.root.position.z); tipFire.position.copy(tip).sub(g.position); tipFlare.position.copy(tipFire.position);
@@ -258,6 +259,7 @@ CharacterController.prototype._dfx_might = function(fx) {
       cracks.push(c);
     }
     if (on <= 0 && !active()) e.t = e.life;
+    }
     if (e.t >= e.life || e.dead) for (const o of tinted) { const r = o.userData.__dariusMightTint; if (r && o.material && o.material.emissive) { o.material.emissive.copy(r.c); o.material.emissiveIntensity = r.i; } delete o.userData.__dariusMightTint; }
   } });
   return g;
