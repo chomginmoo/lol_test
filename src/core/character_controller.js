@@ -1515,6 +1515,19 @@ class CharacterController {
     if (typeof itemSystemTick === 'function') itemSystemTick(this, dt);
   }
 }
+// 119차: 원작처럼 신발 전용 칸이 없다 - 신발은 6칸 인벤토리의 한 칸을 차지한다(신발은 한 켤레만).
+// 예전 코드가 쓰던 ctrl.boots는 이제 "인벤토리 속 신발 칸"을 가리키는 창이다: 읽으면 그 칸(없으면 null),
+// 넣으면 그 칸의 신발을 바꾸거나(이미 있으면 같은 칸에서 업그레이드) 빈 칸에 넣고, null이면 그 칸을 뺀다.
+Object.defineProperty(CharacterController.prototype, 'boots', {
+  configurable: true,
+  get() { const items = this.items || []; return items.find((s) => s && typeof ITEM_DATA !== 'undefined' && ITEM_DATA[s.id] && ITEM_DATA[s.id].isBoots) || null; },
+  set(v) {
+    if (!Array.isArray(this.items)) this.items = [];
+    const i = this.items.findIndex((s) => s && typeof ITEM_DATA !== 'undefined' && ITEM_DATA[s.id] && ITEM_DATA[s.id].isBoots);
+    if (!v || !v.id) { if (i >= 0) this.items.splice(i, 1); return; }
+    if (i >= 0) this.items[i] = { ...this.items[i], ...v }; else this.items.push({ ...v });
+  },
+});
 // 보호막 합계 접근자(01_status_effect_system.js의 보호막 인스턴스 모델). 읽기는 모든 인스턴스의 합,
 // 직접 대입은 "출처 미상 보호막 하나"로 바꾼다(0 대입 = 전부 제거) - 예전 코드·테스트와의 호환용.
 Object.defineProperty(CharacterController.prototype, 'shield', {

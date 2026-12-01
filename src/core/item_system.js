@@ -161,7 +161,7 @@ function recomputeItemStats(ctrl) {
     }
   };
   for (const slot of (ctrl.items || [])) applyOne(ITEM_DATA[slot.id]);
-  if (ctrl.boots) applyOne(ITEM_DATA[ctrl.boots.id]);
+  if (ctrl.boots && !(ctrl.items || []).includes(ctrl.boots)) applyOne(ITEM_DATA[ctrl.boots.id]); // 119차: 신발은 보통 인벤토리 안(위에서 이미 적용) - 따로 들고 있는 옛 구조(테스트용 가짜 객체)만
   if (typeof itemExtraAfterStats === 'function') itemExtraAfterStats(ctrl); // 71차: 새 아이템(경탄·태초의 빛·큰손) + 시간 버프
   // 약간 신비한 신발에서 넘어온 이동속도 보너스(carryoverMoveSpeedOnUpgrade) -
   // 신발을 "신고 있을 때만" 적용된다(둘 다 벗으면 당연히 0, _buyBoots()에서
@@ -460,6 +460,8 @@ function _buyBoots(ctrl, item) {
   const blockBoots = itemBootsBlockReason(ctrl, item);
   if (blockBoots) { itemWarn(blockBoots); return false; }
   if ((ctrl.gold || 0) < item.cost) { itemWarn('골드가 부족합니다.'); return false; }
+  // 119차: 신발도 인벤토리 한 칸을 쓴다(원작) - 처음 사는 신발은 빈 칸이 있어야 한다.
+  if (!ctrl.boots && (ctrl.items || []).length >= 6) { itemWarn('인벤토리가 가득 찼습니다(최대 6칸).'); return false; }
   if (ctrl.boots) {
     const old = ITEM_DATA[ctrl.boots.id];
     ctrl.gold += (old && old.cost) || 0;

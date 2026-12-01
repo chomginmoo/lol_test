@@ -278,7 +278,7 @@ function _shopPaintTiles() {
   const ownedCount = {};
   if (ctrl) {
     for (const s of ctrl.items || []) ownedCount[s.id] = (ownedCount[s.id] || 0) + (s.count || 1);
-    if (ctrl.boots) ownedCount[ctrl.boots.id] = 1;
+    if (ctrl.boots && !(ctrl.items || []).includes(ctrl.boots)) ownedCount[ctrl.boots.id] = 1;
   }
   document.querySelectorAll('#shopGrid .shop-tile').forEach((tile) => {
     const id = tile.dataset.id;
@@ -380,7 +380,7 @@ function _shopRenderInventory() {
     html += `<div class="shop-inv-slot${data ? '' : ' empty'}${_shopSelectedSlot === i ? ' selected' : ''}" data-slot="${i}" title="${data ? _shopEsc(data.nameKo) : '빈 칸'}"><span class="key">${ITEM_SLOT_KEYS[i]}</span>${data ? _shopIconHtml(data) : ''}${badge !== '' ? `<span class="badge">${badge}</span>` : ''}</div>`;
   }
   const boots = ctrl && ctrl.boots ? ITEM_DATA[ctrl.boots.id] : null;
-  html += `<div class="shop-inv-gap"></div><div class="shop-inv-slot${boots ? '' : ' empty'}${_shopSelectedSlot === 'boots' ? ' selected' : ''}" data-slot="boots" title="${boots ? _shopEsc(boots.nameKo) : '신발 칸'}"><span class="key">신발</span>${boots ? _shopIconHtml(boots) : ''}</div>`;
+  // 119차: 신발 전용 칸 없음(원작) - 신발은 위 6칸 안에 보인다.
   const trinket = ctrl && ctrl.trinket ? ITEM_DATA[ctrl.trinket.id] : null;
   html += `<div class="shop-inv-slot trinket${trinket ? '' : ' empty'}" title="${trinket ? _shopEsc(trinket.nameKo) + ' (4키: 설치)' : '장신구'}"><span class="key">4</span>${trinket ? _shopIconHtml(trinket) : ''}${trinket ? `<span class="badge">${ctrl.trinket.charges}/${trinket.maxCharges}</span>` : ''}</div>`;
   box.innerHTML = html;

@@ -365,7 +365,7 @@ function updateItemUI(ctrl) {
   const tData = trinket ? ITEM_DATA[trinket.id] : null;
   const bData = ctrl && ctrl.boots ? ITEM_DATA[ctrl.boots.id] : null;
   box.innerHTML = `<div class="hud-item-grid">${grid}</div>`
-    + `<div class="hud-item-side">${slotHtml('4', tData, tData ? `${trinket.charges}/${tData.maxCharges}` : '', ' usable trinket')}${slotHtml('신발', bData, '', ' boots')}</div>`;
+    + `<div class="hud-item-side">${slotHtml('4', tData, tData ? `${trinket.charges}/${tData.maxCharges}` : '', ' usable trinket')}</div>`; // 119차: 신발 전용 칸 없음(원작) - 신발은 6칸 중 한 칸
   const cells = box.querySelectorAll('.hud-item-grid .hud-item');
   cells.forEach((el, i) => {
     const slot = items[i];
@@ -388,7 +388,7 @@ function updateItemUI(ctrl) {
       submitPlayerCommand({ type: 'placeWard', point: toCommandPoint(ctrl.root.position.clone().add(forward.multiplyScalar(lolRangeToWorld(300)))) });
     });
   }
-  const bEl = box.querySelector('.hud-item.boots');
+  const bEl = null; // 119차: 신발 전용 칸 없음
   if (bEl) {
     bEl.title = bData ? `${bData.nameKo} (클릭: 상점에서 보기·판매)` : '신발 칸 (상점 신발 분류에서 구매)';
     bEl.addEventListener('click', () => {

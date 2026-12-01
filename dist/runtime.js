@@ -14478,6 +14478,19 @@ class CharacterController {
     if (typeof itemSystemTick === 'function') itemSystemTick(this, dt);
   }
 }
+// 119차: 원작처럼 신발 전용 칸이 없다 - 신발은 6칸 인벤토리의 한 칸을 차지한다(신발은 한 켤레만).
+// 예전 코드가 쓰던 ctrl.boots는 이제 "인벤토리 속 신발 칸"을 가리키는 창이다: 읽으면 그 칸(없으면 null),
+// 넣으면 그 칸의 신발을 바꾸거나(이미 있으면 같은 칸에서 업그레이드) 빈 칸에 넣고, null이면 그 칸을 뺀다.
+Object.defineProperty(CharacterController.prototype, 'boots', {
+  configurable: true,
+  get() { const items = this.items || []; return items.find((s) => s && typeof ITEM_DATA !== 'undefined' && ITEM_DATA[s.id] && ITEM_DATA[s.id].isBoots) || null; },
+  set(v) {
+    if (!Array.isArray(this.items)) this.items = [];
+    const i = this.items.findIndex((s) => s && typeof ITEM_DATA !== 'undefined' && ITEM_DATA[s.id] && ITEM_DATA[s.id].isBoots);
+    if (!v || !v.id) { if (i >= 0) this.items.splice(i, 1); return; }
+    if (i >= 0) this.items[i] = { ...this.items[i], ...v }; else this.items.push({ ...v });
+  },
+});
 // 보호막 합계 접근자(01_status_effect_system.js의 보호막 인스턴스 모델). 읽기는 모든 인스턴스의 합,
 // 직접 대입은 "출처 미상 보호막 하나"로 바꾼다(0 대입 = 전부 제거) - 예전 코드·테스트와의 호환용.
 Object.defineProperty(CharacterController.prototype, 'shield', {
@@ -34395,7 +34408,7 @@ function recomputeItemStats(ctrl) {
     }
   };
   for (const slot of (ctrl.items || [])) applyOne(ITEM_DATA[slot.id]);
-  if (ctrl.boots) applyOne(ITEM_DATA[ctrl.boots.id]);
+  if (ctrl.boots && !(ctrl.items || []).includes(ctrl.boots)) applyOne(ITEM_DATA[ctrl.boots.id]); // 119차: 신발은 보통 인벤토리 안(위에서 이미 적용) - 따로 들고 있는 옛 구조(테스트용 가짜 객체)만
   if (typeof itemExtraAfterStats === 'function') itemExtraAfterStats(ctrl); // 71차: 새 아이템(경탄·태초의 빛·큰손) + 시간 버프
   // 약간 신비한 신발에서 넘어온 이동속도 보너스(carryoverMoveSpeedOnUpgrade) -
   // 신발을 "신고 있을 때만" 적용된다(둘 다 벗으면 당연히 0, _buyBoots()에서
@@ -34694,6 +34707,8 @@ function _buyBoots(ctrl, item) {
   const blockBoots = itemBootsBlockReason(ctrl, item);
   if (blockBoots) { itemWarn(blockBoots); return false; }
   if ((ctrl.gold || 0) < item.cost) { itemWarn('골드가 부족합니다.'); return false; }
+  // 119차: 신발도 인벤토리 한 칸을 쓴다(원작) - 처음 사는 신발은 빈 칸이 있어야 한다.
+  if (!ctrl.boots && (ctrl.items || []).length >= 6) { itemWarn('인벤토리가 가득 찼습니다(최대 6칸).'); return false; }
   if (ctrl.boots) {
     const old = ITEM_DATA[ctrl.boots.id];
     ctrl.gold += (old && old.cost) || 0;
@@ -39069,7 +39084,7 @@ function _shopPaintTiles() {
   const ownedCount = {};
   if (ctrl) {
     for (const s of ctrl.items || []) ownedCount[s.id] = (ownedCount[s.id] || 0) + (s.count || 1);
-    if (ctrl.boots) ownedCount[ctrl.boots.id] = 1;
+    if (ctrl.boots && !(ctrl.items || []).includes(ctrl.boots)) ownedCount[ctrl.boots.id] = 1;
   }
   document.querySelectorAll('#shopGrid .shop-tile').forEach((tile) => {
     const id = tile.dataset.id;
@@ -39171,7 +39186,7 @@ function _shopRenderInventory() {
     html += `<div class="shop-inv-slot${data ? '' : ' empty'}${_shopSelectedSlot === i ? ' selected' : ''}" data-slot="${i}" title="${data ? _shopEsc(data.nameKo) : '빈 칸'}"><span class="key">${ITEM_SLOT_KEYS[i]}</span>${data ? _shopIconHtml(data) : ''}${badge !== '' ? `<span class="badge">${badge}</span>` : ''}</div>`;
   }
   const boots = ctrl && ctrl.boots ? ITEM_DATA[ctrl.boots.id] : null;
-  html += `<div class="shop-inv-gap"></div><div class="shop-inv-slot${boots ? '' : ' empty'}${_shopSelectedSlot === 'boots' ? ' selected' : ''}" data-slot="boots" title="${boots ? _shopEsc(boots.nameKo) : '신발 칸'}"><span class="key">신발</span>${boots ? _shopIconHtml(boots) : ''}</div>`;
+  // 119차: 신발 전용 칸 없음(원작) - 신발은 위 6칸 안에 보인다.
   const trinket = ctrl && ctrl.trinket ? ITEM_DATA[ctrl.trinket.id] : null;
   html += `<div class="shop-inv-slot trinket${trinket ? '' : ' empty'}" title="${trinket ? _shopEsc(trinket.nameKo) + ' (4키: 설치)' : '장신구'}"><span class="key">4</span>${trinket ? _shopIconHtml(trinket) : ''}${trinket ? `<span class="badge">${ctrl.trinket.charges}/${trinket.maxCharges}</span>` : ''}</div>`;
   box.innerHTML = html;
@@ -39397,7 +39412,7 @@ function _sbItemsHtml(ctrl) {
   const t = ctrl && ctrl.trinket && typeof ITEM_DATA !== 'undefined' ? ITEM_DATA[ctrl.trinket.id] : null;
   html += `<div class="sb-item trinket${t ? '' : ' empty'}" title="${t ? _sbEsc(t.nameKo) : ''}">${t && typeof _shopIconHtml === 'function' ? _shopIconHtml(t) : ''}</div>`;
   const b = ctrl && ctrl.boots && typeof ITEM_DATA !== 'undefined' ? ITEM_DATA[ctrl.boots.id] : null;
-  if (b) html += `<div class="sb-item boots" title="${_sbEsc(b.nameKo)}">${_shopIconHtml(b)}</div>`;
+  if (b && !(ctrl.items || []).includes(ctrl.boots)) html += `<div class="sb-item boots" title="${_sbEsc(b.nameKo)}">${_shopIconHtml(b)}</div>`;
   return `<div class="sb-items">${html}</div>`;
 }
 // 36차: 소환사 주문 두 칸(D/F) - 원작 스코어보드처럼 초상화 옆에 위아래로.
@@ -41284,7 +41299,7 @@ function updateItemUI(ctrl) {
   const tData = trinket ? ITEM_DATA[trinket.id] : null;
   const bData = ctrl && ctrl.boots ? ITEM_DATA[ctrl.boots.id] : null;
   box.innerHTML = `<div class="hud-item-grid">${grid}</div>`
-    + `<div class="hud-item-side">${slotHtml('4', tData, tData ? `${trinket.charges}/${tData.maxCharges}` : '', ' usable trinket')}${slotHtml('신발', bData, '', ' boots')}</div>`;
+    + `<div class="hud-item-side">${slotHtml('4', tData, tData ? `${trinket.charges}/${tData.maxCharges}` : '', ' usable trinket')}</div>`; // 119차: 신발 전용 칸 없음(원작) - 신발은 6칸 중 한 칸
   const cells = box.querySelectorAll('.hud-item-grid .hud-item');
   cells.forEach((el, i) => {
     const slot = items[i];
@@ -41307,7 +41322,7 @@ function updateItemUI(ctrl) {
       submitPlayerCommand({ type: 'placeWard', point: toCommandPoint(ctrl.root.position.clone().add(forward.multiplyScalar(lolRangeToWorld(300)))) });
     });
   }
-  const bEl = box.querySelector('.hud-item.boots');
+  const bEl = null; // 119차: 신발 전용 칸 없음
   if (bEl) {
     bEl.title = bData ? `${bData.nameKo} (클릭: 상점에서 보기·판매)` : '신발 칸 (상점 신발 분류에서 구매)';
     bEl.addEventListener('click', () => {
