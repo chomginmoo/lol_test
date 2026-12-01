@@ -467,6 +467,7 @@ class CharacterController {
     this.bonusArmor = 0; this.bonusMr = 0; this._garenCourageStacks = 0;
     this.armorPenPercent = 0;
     this.championId = championId || null;
+    if (typeof texFxPreloadFor === 'function') texFxPreloadFor(this.championId); // 116차: 원작 텍스처 이펙트 그림 미리 받기
     if (!this.championId || !CHAMPION_DATA[this.championId]) return;
     // 52차: 룬 페이지(챔피언마다 저장 - 없으면 역할별 기본). 로비에서 고른 페이지가 있으면 그것.
     if (typeof runePageFor === 'function') { this.runePage = runePageFor(this.championId); runeResetState(this); }

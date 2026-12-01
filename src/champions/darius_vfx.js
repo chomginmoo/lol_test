@@ -12,6 +12,7 @@
  */
 const DARIUS_FX_DIR = 'assets/characters/darius/skins/base/particles/';
 const DFX = (n) => DARIUS_FX_DIR + n;
+TEX_FX_PRELOAD.darius = ['bleed_blood_drop_alpha.png','darius_acidsplatter32.png','darius_aura_self.png','darius_base_p_axe_tip_fill.png','darius_base_p_axe_tip_flare.png','darius_base_p_eraged_rage_trail.png','darius_base_p_icon.png','darius_base_q_darius_axe_spin_trail.png','darius_base_q_innerring_blur.png','darius_base_q_outterring_blur.png','darius_base_r_sion_base_w_hit_circle_swipe.png','darius_base_r_sion_base_w_hit_groundshadow.png','darius_blurdrops_deep_red.png','darius_env_mb_brazierfire_glow.png','darius_hiteffect.png','darius_props_ult_blood_spatter_ground.png','darius_q_axe_blur_05.png','darius_sru_chaos_activation_flash.png','darius_w_buff_weapon_03.png','global_ss_heal_flash_core_2x2.png','global_ss_heal_sparkle_2x2.png','red_flash_01.png','shards_02.png'].map(DFX); // 116차: 미리 받기
 const DARIUS_Q_RING_HEAD_DEG = 15; // outterring 텍스처의 밝은 머리 각도(그림 좌표 atan2(아래, 오른쪽)) - 꼬리는 각도가 커지는 쪽(픽셀로 잼)
 
 // 도끼 머리 뼈: BuffBone_Cstm_Weapon_1~9 중 오른손에서 가장 먼 것(원작 무기 부착 뼈).

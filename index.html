@@ -10040,11 +10040,19 @@ const _texFxCache = new Map();
 function texFxTexture(path) {
   let t = _texFxCache.get(path);
   if (t) return t;
-  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path);
+  // 116차: 그림이 오기 전엔 재질을 숨긴다(처음 쓰는 이펙트가 한두 프레임 흰 네모로 보이던 문제 - 시연 녹화에서 발견).
+  const waiting = [];
+  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path, () => { t.userData.loaded = true; for (const m of waiting) m.visible = true; waiting.length = 0; },
+    undefined, () => { t.userData.failed = true; waiting.length = 0; });
+  t.userData.waiting = waiting;
   if ('colorSpace' in t && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
   _texFxCache.set(path, t);
   return t;
 }
+// 챔피언을 고를 때 그 챔피언 이펙트 그림을 미리 받아 둔다(첫 사용 때 늦게 뜨지 않게).
+function texFxPreload(paths) { for (const p of paths || []) texFxTexture(p); }
+const TEX_FX_PRELOAD = {}; // 챔피언 id → 그림 경로 목록(각 챔피언 *_vfx.js가 채운다)
+function texFxPreloadFor(id) { try { if (id && TEX_FX_PRELOAD[id] && typeof THREE !== 'undefined') texFxPreload(TEX_FX_PRELOAD[id]); } catch (e) {} }
 // 아틀라스(cols×rows) 한 칸만 쓰는 텍스처(칸마다 복제본 캐시 - 그림 데이터는 공유).
 function texFxTextureFrame(path, cols, rows, idx) {
   const key = `${path}#${cols}x${rows}:${idx}`;
@@ -10064,8 +10072,11 @@ function texFxMaterial(path, opts = {}) {
     color: new THREE.Color(opts.color != null ? opts.color : 0xffffff), opacity: opts.opacity != null ? opts.opacity : 1,
     side: THREE.DoubleSide,
   };
-  if (opts.sprite) { delete params.side; return new THREE.SpriteMaterial(params); }
-  return new THREE.MeshBasicMaterial(params);
+  let m;
+  if (opts.sprite) { delete params.side; m = new THREE.SpriteMaterial(params); } else m = new THREE.MeshBasicMaterial(params);
+  const base = path ? texFxTexture(path) : null;
+  if (base && !base.userData.loaded && !base.userData.failed) { m.visible = false; base.userData.waiting.push(m); }
+  return m;
 }
 // 바닥에 눕힌 정사각형(장판·피 자국). size = 한 변(월드). y는 바닥 겹침을 피하는 높이.
 function texFxGroundQuad(path, size, opts = {}) {
@@ -14769,6 +14780,7 @@ class CharacterController {
     this.bonusArmor = 0; this.bonusMr = 0; this._garenCourageStacks = 0;
     this.armorPenPercent = 0;
     this.championId = championId || null;
+    if (typeof texFxPreloadFor === 'function') texFxPreloadFor(this.championId); // 116차: 원작 텍스처 이펙트 그림 미리 받기
     if (!this.championId || !CHAMPION_DATA[this.championId]) return;
     // 52차: 룬 페이지(챔피언마다 저장 - 없으면 역할별 기본). 로비에서 고른 페이지가 있으면 그것.
     if (typeof runePageFor === 'function') { this.runePage = runePageFor(this.championId); runeResetState(this); }
@@ -20192,6 +20204,7 @@ CharacterController.prototype._dariusStartRLeap = function(target) {
  */
 const DARIUS_FX_DIR = 'assets/characters/darius/skins/base/particles/';
 const DFX = (n) => DARIUS_FX_DIR + n;
+TEX_FX_PRELOAD.darius = ['bleed_blood_drop_alpha.png','darius_acidsplatter32.png','darius_aura_self.png','darius_base_p_axe_tip_fill.png','darius_base_p_axe_tip_flare.png','darius_base_p_eraged_rage_trail.png','darius_base_p_icon.png','darius_base_q_darius_axe_spin_trail.png','darius_base_q_innerring_blur.png','darius_base_q_outterring_blur.png','darius_base_r_sion_base_w_hit_circle_swipe.png','darius_base_r_sion_base_w_hit_groundshadow.png','darius_blurdrops_deep_red.png','darius_env_mb_brazierfire_glow.png','darius_hiteffect.png','darius_props_ult_blood_spatter_ground.png','darius_q_axe_blur_05.png','darius_sru_chaos_activation_flash.png','darius_w_buff_weapon_03.png','global_ss_heal_flash_core_2x2.png','global_ss_heal_sparkle_2x2.png','red_flash_01.png','shards_02.png'].map(DFX); // 116차: 미리 받기
 const DARIUS_Q_RING_HEAD_DEG = 15; // outterring 텍스처의 밝은 머리 각도(그림 좌표 atan2(아래, 오른쪽)) - 꼬리는 각도가 커지는 쪽(픽셀로 잼)
 
 // 도끼 머리 뼈: BuffBone_Cstm_Weapon_1~9 중 오른손에서 가장 먼 것(원작 무기 부착 뼈).
@@ -20640,6 +20653,7 @@ CharacterController.prototype._garenCastRDuringE = function() {
  */
 const GAREN_FX_DIR = 'assets/characters/garen/skins/base/particles/';
 const GFX = (n) => GAREN_FX_DIR + 'garen_' + n;
+TEX_FX_PRELOAD.garen = ['ball01.png','base_armorshred_cleaver.png','base_e_spin_topdown.png','base_e_sword_trail.png','base_q_cas_activate.png','base_q_cas_bubble.png','base_q_cas_bubble_2.png','base_q_cas_flare.png','base_q_hit_flash.png','base_q_land_nova_white.png','base_q_tar_ring.png','base_q_tar_slash.png','base_r_ground_decal_gold.png','base_r_impact_dome.png','base_r_lightbar.png','base_r_sword_plane.png','base_r_sword_plane_fire.png','base_r_tar_wings.png','base_w_glow_glint.png','base_w_glow_hoop.png','base_w_ground_glow_gold.png','base_w_wings.png','base_z_slash_flare.png','base_z_smoke_puffs.png','sparks-orange.png'].map(GFX); // 116차: 미리 받기
 const _gfxV = (p) => (p && p.isVector3 ? p : new THREE.Vector3(p ? p.x : 0, p ? p.y : 0, p ? p.z : 0));
 
 CharacterController.prototype._garenSwordPos = function() {
@@ -20679,8 +20693,8 @@ CharacterController.prototype._gfx_qCast = function(fx) {
 // 강화된 동안 검이 금빛으로 빛난다(다음 평타를 쓰면 사라짐).
 CharacterController.prototype._gfx_qSword = function(fx) {
   const U = BASE_UNIT, g = new THREE.Group(), self = this;
-  const glow = texFxSprite(GFX('ball01.png'), U * 0.9, { additive: true, color: 0xffb020, opacity: 0 });
-  const flare = texFxSprite(GFX('base_q_cas_flare.png'), U * 0.9, { additive: true, color: 0xffe080, opacity: 0 });
+  const glow = texFxSprite(GFX('ball01.png'), U * 1.3, { additive: true, color: new THREE.Color(1.8, 1.3, 0.35), opacity: 0 });
+  const flare = texFxSprite(GFX('base_q_cas_flare.png'), U * 1.2, { additive: true, color: new THREE.Color(1.8, 1.5, 0.7), opacity: 0 });
   g.add(glow, flare);
   const armed = () => self.championId === 'garen' && (self.attackOverrides || []).some((o) => o.id === 'Q' || o.slot === 'Q');
   fx.add({ obj: g, life: 0.5, until: armed, update: (e, dt, k) => {
@@ -20688,13 +20702,13 @@ CharacterController.prototype._gfx_qSword = function(fx) {
     g.position.copy(self._garenSwordPos());
     const on = armed() ? Math.min(1, e.t / 0.12) : Math.max(0, 1 - (e.t - 0.25) / 0.25);
     const pulse = 0.85 + 0.15 * Math.sin(performance.now() / 80);
-    glow.material.opacity = 0.7 * on * pulse; flare.material.opacity = 0.8 * on; flare.material.rotation += dt * 2;
+    glow.material.opacity = on * pulse; flare.material.opacity = on; flare.material.rotation += dt * 2;
   } });
   return g;
 };
 CharacterController.prototype._gfx_qHit = function(fx, pos) {
   const p = _gfxV(pos), U = BASE_UNIT, g = new THREE.Group(); g.position.set(p.x, 0, p.z);
-  const slash = texFxSprite(GFX('base_q_tar_slash.png'), U * 3, { additive: true, color: new THREE.Color(1.7, 0.85, 0.12), opacity: 1, overlay: true });
+  const slash = texFxSprite(GFX('base_q_tar_slash.png'), U * 3.6, { additive: true, color: new THREE.Color(1.7, 0.85, 0.12), opacity: 1, overlay: true });
   const flash = texFxSprite(GFX('base_q_hit_flash.png'), U * 1.8, { additive: true, color: 0xffd060, opacity: 1, overlay: true });
   const ring = texFxSprite(GFX('base_q_tar_ring.png'), U * 1.9, { additive: true, color: new THREE.Color(1.3, 0.6, 0.1), opacity: 0.35, overlay: true });
   slash.position.y = flash.position.y = ring.position.y = U * 1.1;
@@ -20733,7 +20747,7 @@ CharacterController.prototype._gfx_wCast = function(fx) {
   const hoop = texFxSprite(GFX('base_w_glow_hoop.png'), U * 1.6, { additive: true, color: new THREE.Color(1.3, 0.85, 0.25), opacity: 0 });
   wings.position.y = h * 0.6; pillar.position.y = h * 0.55; hoop.position.y = h * 0.5;
   // 원작 영상: 시전 뒤 발밑에 몸통만 한 진한 금빛이 남는다(텍스처는 어두운 주황이라 밝기를 알파로 바꾼 금빛판을 쓴다).
-  const ground = texFxGroundQuad(GFX('base_w_ground_glow_gold.png'), U * 2.6, { opacity: 0, additive: true, y: 0.045 });
+  const ground = texFxGroundQuad(GFX('base_w_ground_glow_gold.png'), U * 3.0, { opacity: 0, additive: true, y: 0.045 });
   const glints = [];
   for (let i = 0; i < 4; i++) { const s = texFxSprite(GFX('base_w_glow_glint.png'), U * 1.4, { additive: true, color: 0xfff0c0, opacity: 0 }); s.position.set((Math.random() - 0.5) * U * 0.5, h * (0.3 + i * 0.18), 0); glints.push(s); g.add(s); }
   g.add(ground, wings, hoop, pillar);
@@ -20753,10 +20767,12 @@ CharacterController.prototype._gfx_wCast = function(fx) {
 CharacterController.prototype._gfx_eSpin = function(fx) {
   const U = BASE_UNIT, g = new THREE.Group(), self = this, h = _gfxHeight(this);
   const R = lolRangeToWorld((this._champData() && this._champData().E && this._champData().E.range) || 325);
+  // 원작 E 영상: 보이는 고리 지름은 가렌 키의 두 배쯤(검이 닿는 거리) - 판정 사거리(325)보다 작다. 진한 주황·금빛.
+  const RV = R * 0.62;
   const spin = new THREE.Group(); spin.position.y = h * 0.4; g.add(spin);
-  const trail = texFxGroundQuad(GFX('base_e_sword_trail.png'), R * 2 / 0.8, { color: new THREE.Color(1.7, 0.95, 0.2), opacity: 0, additive: true, y: 0 });
-  const trail2 = texFxGroundQuad(GFX('base_e_sword_trail.png'), R * 2 / 0.8 * 0.82, { color: new THREE.Color(1.2, 1.0, 0.6), opacity: 0, additive: true, y: 0.01 });
-  const blur = texFxGroundQuad(GFX('base_e_spin_topdown.png'), R * 2, { color: 0xffffff, opacity: 0, additive: true, y: 0.02 });
+  const trail = texFxGroundQuad(GFX('base_e_sword_trail.png'), RV * 2 / 0.8, { color: new THREE.Color(2.0, 0.78, 0.08), opacity: 0, additive: true, y: 0 });
+  const trail2 = texFxGroundQuad(GFX('base_e_sword_trail.png'), RV * 2 / 0.8 * 0.8, { color: new THREE.Color(1.9, 1.0, 0.2), opacity: 0, additive: true, y: 0.01 });
+  const blur = texFxGroundQuad(GFX('base_e_spin_topdown.png'), RV * 2, { color: new THREE.Color(1.4, 0.9, 0.35), opacity: 0, additive: true, y: 0.02 });
   spin.add(trail, trail2, blur);
   const spinning = () => self.championId === 'garen' && self.currentActionKey === 'eChannel';
   fx.add({ obj: g, life: 0.4, until: spinning, update: (e, dt, k) => {
@@ -20770,7 +20786,7 @@ CharacterController.prototype._gfx_eSpin = function(fx) {
 };
 CharacterController.prototype._gfx_eHit = function(fx, pos) {
   const p = _gfxV(pos), U = BASE_UNIT, g = new THREE.Group(); g.position.set(p.x, 0, p.z);
-  const flare = texFxSprite(GFX('base_z_slash_flare.png'), U * 1.8, { additive: true, color: 0xffa530, opacity: 1, overlay: true });
+  const flare = texFxSprite(GFX('base_z_slash_flare.png'), U * 1.8, { additive: true, color: new THREE.Color(2.0, 1.6, 0.5), opacity: 1, overlay: true });
   flare.position.y = U * 0.9; flare.material.rotation = Math.random() * 6.28;
   const sparks = texFxSprite(GFX('sparks-orange.png'), U * 1.0, { additive: true, opacity: 1, overlay: true, frame: [2, 2, (Math.random() * 4) | 0] }); sparks.position.y = U * 0.9;
   g.add(flare, sparks);
@@ -20792,25 +20808,34 @@ CharacterController.prototype._gfx_eShred = function(fx, target) {
 
 /* ---------- R ---------- */
 CharacterController.prototype._gfx_rImpact = function(fx, pos) {
+  // 원작 R 영상(10fps로 본 순서, 꽂히는 순간 = 0): 하늘에서 굵은 금빛 불기둥(손잡이를 하늘에 둔 불타는 검 꼴)이 한 프레임에 내리꽂힘 →
+  // 0.1~0.3초 대상 몸의 두세 배 되는 금빛 반구 + 사방으로 뻗는 빛살 → 0.4초 기둥이 가늘어지며 금빛 균열이 드러남 → 0.6초쯤 기둥이 사라지고
+  // 균열만 1초 남짓 남는다. (영상에서 그 뒤에 나오는 청록 빛기둥은 대상이 죽을 때의 공통 효과라 - 다리우스 R 영상에도 똑같이 나온다 - 넣지 않는다.)
   const p = _gfxV(pos), U = BASE_UNIT, g = new THREE.Group(); g.position.set(p.x, 0, p.z);
-  const sword = texFxSprite(GFX('base_r_sword_plane_gold.png'), U * 1.6, { additive: true, color: new THREE.Color(1.35, 1.05, 0.45), opacity: 1 });
-  sword.scale.set(U * 1.6, U * 3.2, 1);
-  const beam = texFxSprite(GFX('base_r_lightbar.png'), U * 3, { additive: true, color: new THREE.Color(2.2, 1.7, 0.4), opacity: 0 }); beam.scale.set(U * 3, U * 10, 1); beam.position.y = U * 5;
-  const wings = texFxSprite(GFX('base_r_tar_wings.png'), U * 3.2, { additive: true, color: 0xffc040, opacity: 0 }); wings.position.y = U * 2.2;
-  const dome = texFxSprite(GFX('base_r_impact_dome.png'), U * 3.6, { additive: true, color: 0xffe080, opacity: 0, overlay: true }); dome.position.y = U * 0.8;
-  const decal = texFxGroundQuad(GFX('base_r_ground_decal_gold.png'), lolRangeToWorld(420), { opacity: 0, additive: true, y: 0.045 }); // 원작: 노란 금빛 균열
+  const H = U * 1.8; // 대상 키 기준(가렌·다리우스 정도)
+  // 빛기둥 높이: 카메라보다 높이 올리면 카메라를 지나쳐 잘려 보인다 - 카메라 높이의 0.7배까지(원작 화면처럼 화면 위쪽 끝까지 닿아 보임).
+  const BH = Math.max(H * 3, Math.min(H * 6, (typeof camera !== 'undefined' && camera ? camera.position.y : H * 6) * 0.7));
+  const fire = texFxSprite(GFX('base_r_sword_plane_fire.png'), U, { additive: true, color: new THREE.Color(2.6, 2.1, 0.9), opacity: 0 });
+  const bar = texFxSprite(GFX('base_r_lightbar.png'), U, { additive: true, color: new THREE.Color(3.0, 2.4, 0.8), opacity: 0 });
+  const sword = texFxSprite(GFX('base_r_sword_plane.png'), U, { additive: true, color: new THREE.Color(1.3, 1.15, 0.7), opacity: 0 });
+  const dome = texFxSprite(GFX('base_r_impact_dome.png'), U, { additive: true, color: new THREE.Color(3.2, 2.6, 1.0), opacity: 0, overlay: true });
+  const rays = texFxSprite(GFX('base_r_tar_wings.png'), U, { additive: true, color: new THREE.Color(1.6, 1.2, 0.35), opacity: 0 });
+  const decal = texFxGroundQuad(GFX('base_r_ground_decal_gold.png'), H * 1.7, { opacity: 0, additive: true, y: 0.045 });
   decal.rotation.z = Math.random() * 6.28;
-  g.add(decal, beam, wings, sword, dome);
-  const T = 0.14; // 검이 떨어지는 시간(원작 영상: 위에서 꽂히기까지 약 4프레임)
-  // 원작 영상 시각: 빛줄기(꽂히기 직전) → 반구 폭발 → 날개 달린 검이 서 있다가 0.5초쯤 흐려지고, 균열만 1초 남짓 남는다.
-  fx.add({ obj: g, life: 1.3, update: (e, dt, k) => {
+  const domeFill = texFxSprite(GFX('base_q_cas_bubble_2.png'), U, { additive: true, color: new THREE.Color(1.6, 1.3, 0.5), opacity: 0, overlay: true }); // 반구 안을 채우는 금빛(원작: 속이 밝게 찬 반구)
+  g.add(decal, fire, bar, sword, rays, domeFill, dome);
+  fx.add({ obj: g, life: 1.6, update: (e, dt, k) => {
     const t = e.t;
-    const f = Math.min(1, t / T); sword.position.y = U * (9 - 7.6 * f); sword.material.opacity = t < T + 0.3 ? 1 : Math.max(0, 1 - (t - T - 0.3) / 0.3);
-    beam.material.opacity = t < T ? t / T : Math.max(0, 1 - (t - T) / 0.4);
-    const hit = Math.max(0, t - T);
-    wings.material.opacity = hit > 0 ? 0.9 * Math.max(0, 1 - hit / 0.55) : 0;
-    dome.material.opacity = hit > 0 ? Math.max(0, 1 - hit / 0.35) : 0; dome.scale.set(U * 3.6 * (0.6 + hit * 1.5), U * 3.6 * (0.6 + hit * 1.5), 1);
-    decal.material.opacity = hit > 0 ? (hit < 0.8 ? 0.9 : Math.max(0, 0.9 * (1 - (hit - 0.8) / 0.35))) : 0;
+    // 불기둥: 처음 한 프레임 굵게 → 0.4초에 절반 → 이후 가늘어지며 0.75초에 사라짐
+    const w = t < 0.1 ? 1.4 : t < 0.4 ? 1.4 - (t - 0.1) / 0.3 * 0.7 : Math.max(0.25, 0.7 - (t - 0.4) * 1.2);
+    fire.scale.set(H * 1.4 * w, BH * 1.1, 1); fire.position.y = BH / 2; fire.material.opacity = t < 0.25 ? 1 : Math.max(0, 1 - (t - 0.25) / 0.2);
+    bar.scale.set(H * 2.2 * w, BH, 1); bar.position.y = BH / 2; bar.material.opacity = t < 0.6 ? 1 : Math.max(0, 1 - (t - 0.6) / 0.25); // 가는 금빛 기둥이 불기둥보다 조금 더 남는다
+    sword.scale.set(H * 0.9, H * 1.8, 1); sword.position.y = H * 0.75; sword.material.opacity = t < 0.15 ? t / 0.15 : Math.max(0, 1 - (t - 0.3) / 0.35);
+    // 반구 + 빛살
+    const dk = Math.min(1, t / 0.25); dome.scale.set(H * (1.2 + 1.0 * dk), H * (1.2 + 1.0 * dk), 1); dome.position.y = H * 0.35;
+    dome.material.opacity = t < 0.05 ? t / 0.05 : Math.max(0, 1 - (t - 0.25) / 0.3); domeFill.scale.copy(dome.scale).multiplyScalar(0.8); domeFill.position.y = H * 0.3; domeFill.material.opacity = 0.8 * dome.material.opacity;
+    rays.scale.set(H * (1.6 + 1.2 * dk), H * (1.2 + 0.8 * dk), 1); rays.position.y = H * 0.45; rays.material.opacity = t < 0.05 ? 0 : Math.max(0, 0.9 * (1 - (t - 0.1) / 0.45));
+    decal.material.opacity = t < 0.15 ? t / 0.15 * 0.75 : t < 0.7 ? 0.75 : Math.max(0, 0.75 * (1 - (t - 0.7) / 0.5));
   } });
   return g;
 };

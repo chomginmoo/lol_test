@@ -12,11 +12,19 @@ const _texFxCache = new Map();
 function texFxTexture(path) {
   let t = _texFxCache.get(path);
   if (t) return t;
-  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path);
+  // 116차: 그림이 오기 전엔 재질을 숨긴다(처음 쓰는 이펙트가 한두 프레임 흰 네모로 보이던 문제 - 시연 녹화에서 발견).
+  const waiting = [];
+  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path, () => { t.userData.loaded = true; for (const m of waiting) m.visible = true; waiting.length = 0; },
+    undefined, () => { t.userData.failed = true; waiting.length = 0; });
+  t.userData.waiting = waiting;
   if ('colorSpace' in t && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
   _texFxCache.set(path, t);
   return t;
 }
+// 챔피언을 고를 때 그 챔피언 이펙트 그림을 미리 받아 둔다(첫 사용 때 늦게 뜨지 않게).
+function texFxPreload(paths) { for (const p of paths || []) texFxTexture(p); }
+const TEX_FX_PRELOAD = {}; // 챔피언 id → 그림 경로 목록(각 챔피언 *_vfx.js가 채운다)
+function texFxPreloadFor(id) { try { if (id && TEX_FX_PRELOAD[id] && typeof THREE !== 'undefined') texFxPreload(TEX_FX_PRELOAD[id]); } catch (e) {} }
 // 아틀라스(cols×rows) 한 칸만 쓰는 텍스처(칸마다 복제본 캐시 - 그림 데이터는 공유).
 function texFxTextureFrame(path, cols, rows, idx) {
   const key = `${path}#${cols}x${rows}:${idx}`;
@@ -36,8 +44,11 @@ function texFxMaterial(path, opts = {}) {
     color: new THREE.Color(opts.color != null ? opts.color : 0xffffff), opacity: opts.opacity != null ? opts.opacity : 1,
     side: THREE.DoubleSide,
   };
-  if (opts.sprite) { delete params.side; return new THREE.SpriteMaterial(params); }
-  return new THREE.MeshBasicMaterial(params);
+  let m;
+  if (opts.sprite) { delete params.side; m = new THREE.SpriteMaterial(params); } else m = new THREE.MeshBasicMaterial(params);
+  const base = path ? texFxTexture(path) : null;
+  if (base && !base.userData.loaded && !base.userData.failed) { m.visible = false; base.userData.waiting.push(m); }
+  return m;
 }
 // 바닥에 눕힌 정사각형(장판·피 자국). size = 한 변(월드). y는 바닥 겹침을 피하는 높이.
 function texFxGroundQuad(path, size, opts = {}) {
