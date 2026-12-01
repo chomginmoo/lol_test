@@ -177,9 +177,11 @@ CharacterController.prototype._yoneEnsureMarkIndicator = function(target) {
   if (!spirit.markIndicators) spirit.markIndicators = new Map();
   const key = target.id || target.uuid || target;
   if (spirit.markIndicators.has(key)) return;
-  const mat = new THREE.SpriteMaterial({ map: _yoneGetMarkTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  // 120차: 원작 표식 그림(e_mark - 붉은 영혼 문양). 예전엔 직접 그린 원 무늬.
+  const useOrig = typeof texFxTexture === 'function' && typeof YFX === 'function';
+  const mat = new THREE.SpriteMaterial({ map: useOrig ? texFxTexture(YFX('yone_base_e_mark.png')) : _yoneGetMarkTexture(), color: useOrig ? new THREE.Color(1.9, 0.35, 0.5) : 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(0.5, 0.5, 1);
+  sprite.scale.set(useOrig ? 0.9 : 0.5, useOrig ? 0.9 : 0.5, 1);
   scene.add(sprite);
   if (typeof netMirror === 'function') netMirror(sprite); // 100차: 온라인 대전 - 참가자 화면에도
   spirit.markIndicators.set(key, sprite);
@@ -257,6 +259,7 @@ CharacterController.prototype._yoneApplyQHit = function(target, { empowered = fa
   const ratio = crit ? q.totalAdRatio * critMult : q.totalAdRatio;
   const raw = base + this.stats.attackDamage * ratio;
   const dealt = applyDamage(target, { rawDamage: raw, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qHit', getWorldPosition(target).clone()); // 120차: 청록 별빛 섬광
   // 적중 시 효과(야스오 Q와 같은 규칙): 한 번의 Q에서 처음 맞은 대상에게만, 주문검 발동은 제외.
   if (!this._yoneQHitConsumed) {
     this._yoneQHitConsumed = true;
@@ -306,7 +309,7 @@ CharacterController.prototype._yoneStartEmpoweredQ = function(dir) {
   // 높으면 쿨다운 1.33초) Q를 다시 쓰면 강화 Q가 또 나갔다.
   this._yone.qStacks = 0; this._yone.qStackExpiresAt = 0;
   if (typeof window !== 'undefined' && window.yoneSetQStacks) window.yoneSetQStacks(0);
-  vfx.spawn('q', origin.clone().addScaledVector(forward, 1.2), forward, { tornado: true, size: 1.25 });
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('q3', origin.clone(), forward.clone()); else vfx.spawn('q', origin.clone().addScaledVector(forward, 1.2), forward, { tornado: true, size: 1.25 }); // 120차: 원작 텍스처 바람 초승달·회오리
 };
 
 CharacterController.prototype._yoneTickEmpoweredQ = function(dt) {
@@ -496,6 +499,7 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
       if (nd.lengthSq() > 1e-6) { dir.copy(nd.normalize()); this.faceDirectionInstant(dir); }
     }
     const targets = this._yoneFindQTargets(dir, q.range);
+    if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qStab', this.root.position.clone(), dir.clone()); // 120차: 청록 칼날 빛줄기(맞히지 못해도)
     if (targets.length) {
       targets.sort((a, b) => this.root.position.distanceToSquared(getWorldPosition(a)) - this.root.position.distanceToSquared(getWorldPosition(b)));
       this._yoneQCritRoll = Math.random() < (this.stats.critChance || 0);
@@ -505,7 +509,7 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
       this._yone.qStacks = Math.min(q.maxStacks || 2, this._yone.qStacks + 1);
       this._yone.qStackExpiresAt = performance.now() + (q.stackDuration || 6) * 1000;
       if (window.yoneSetQStacks) window.yoneSetQStacks(this._yone.qStacks);
-      vfx.spawn('q', this.root.position.clone().addScaledVector(dir, 1.0), dir);
+      if (this._yone.qStacks >= 2 && typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qReady'); // 120차: 폭풍 구름 - 발밑 바람 소용돌이
       debugSkillHit('Yone Q', targets[0]);
     } else {
       debugSkillMiss('Q', '사거리 내 대상 없음');
@@ -543,7 +547,8 @@ CharacterController.prototype._yoneCastW = function(mouseWorldPoint, free = fals
     if (this.currentActionKey !== key) return;
     this.currentPhase = 'ACTIVE';
     // 27차: 판정 부채꼴(사거리·각도)을 바닥에 잠깐 그린다 - 예전엔 맞혔을 때만 작은 반짝임이 있어 범위가 보이지 않았다.
-    if (typeof vfx.groundShapeFlash === 'function') vfx.groundShapeFlash(this.root.position, dir, { kind: 'cone', range: lolRangeToWorld(w.range), angleDeg: w.angleDeg || 80 }, 0x9fc8ff, 0.4);
+    if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('wSlash', this.root.position.clone(), dir.clone()); // 120차: 원작 텍스처 지면 쓸림·베기 호(예전 판정 부채꼴 표시 대신)
+    else if (typeof vfx.groundShapeFlash === 'function') vfx.groundShapeFlash(this.root.position, dir, { kind: 'cone', range: lolRangeToWorld(w.range), angleDeg: w.angleDeg || 80 }, 0x9fc8ff, 0.4);
     const targets = findEnemiesInRadius(this.root.position, w.range, { forward: dir, maxAngleDeg: (w.angleDeg || 80) / 2 })
       .map((h) => h.unit).filter((u) => u && u.hp > 0);
     let championHits = 0;
@@ -573,7 +578,7 @@ CharacterController.prototype._yoneCastW = function(mouseWorldPoint, free = fals
       const wAmt = base * mult * getShieldReceivedMultiplier(this);
       addShield(this, 'yoneW', wAmt, w.shieldDuration || 1.5);
       updateBars(this);
-      vfx.spawn('w', this.root.position.clone());
+      if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('wShield'); else vfx.spawn('w', this.root.position.clone());
       debugSkillHit('Yone W', targets[0]);
     } else {
       debugSkillMiss('W', '사거리 내 대상 없음');
@@ -724,7 +729,9 @@ CharacterController.prototype._yoneUpdateSpiritBeam = function(fromPos, toPos) {
   let beam = this._yone.spiritBeam;
   if (!beam) {
     const geo = new THREE.PlaneGeometry(1, 1);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    // 120차: 원작 영혼 줄 그림(demon_trail4 - 세로 연기 띠)을 붉은·보랏빛으로. 예전엔 단색 빨간 판.
+    const useOrig = typeof texFxTexture === 'function' && typeof YFX === 'function';
+    const mat = new THREE.MeshBasicMaterial({ map: useOrig ? texFxTexture(YFX('yone_base_demon_trail4.png')) : null, color: useOrig ? new THREE.Color(1.7, 0.35, 0.8) : 0xff2222, transparent: true, opacity: useOrig ? 0.8 : 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
     beam = new THREE.Mesh(geo, mat);
     beam.rotation.x = -Math.PI / 2;
     scene.add(beam);
