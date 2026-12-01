@@ -19213,12 +19213,38 @@ CharacterController.prototype._garenCastRDuringE = function() {
  */
 const GAREN_FX_DIR = 'assets/characters/garen/skins/base/particles/';
 const GFX = (n) => GAREN_FX_DIR + 'garen_' + n;
-TEX_FX_PRELOAD.garen = ['ball01.png','base_armorshred_cleaver.png','base_e_spin_topdown.png','base_e_sword_trail.png','base_q_cas_activate.png','base_q_cas_bubble.png','base_q_cas_bubble_2.png','base_q_cas_flare.png','base_q_hit_flash.png','base_q_land_nova_white.png','base_q_tar_ring.png','base_q_tar_slash.png','base_r_ground_decal_gold.png','base_r_impact_dome.png','base_r_lightbar.png','base_r_sword_plane.png','base_r_sword_plane_fire.png','base_r_tar_wings.png','base_w_glow_glint.png','base_w_glow_hoop.png','base_w_ground_glow_gold.png','base_w_wings.png','base_z_slash_flare.png','base_z_smoke_puffs.png','sparks-orange.png'].map(GFX); // 116차: 미리 받기
+TEX_FX_PRELOAD.garen = ['ball01.png','base_armorshred_cleaver.png','base_e_spin_topdown.png','base_e_sword_trail.png','base_q_cas_activate.png','base_q_cas_bubble.png','base_q_cas_bubble_2.png','base_q_cas_flare.png','base_q_hit_flash.png','base_q_land_nova_white.png','base_q_tar_ring.png','base_q_tar_slash.png','base_r_ground_decal_gold.png','base_r_impact_dome.png','base_r_lightbar.png','base_r_spikes.png','base_r_sword_plane.png','base_r_sword_plane_fire.png','base_r_tar_wings.png','base_w_glow_glint.png','base_w_glow_hoop.png','base_w_ground_glow_gold.png','base_w_wings.png','base_z_slash_flare.png','base_z_smoke_puffs.png','sparks-orange.png'].map(GFX); // 116차: 미리 받기
 const _gfxV = (p) => (p && p.isVector3 ? p : new THREE.Vector3(p ? p.x : 0, p ? p.y : 0, p ? p.z : 0));
 
+// 116차: 칼끝 위치. Buffbone_Glb_Weapon_1·Weapon 뼈는 손잡이에 있어(칼날이 손잡이에서 꺾여 뻗음) 그 각도로는 E 고리가 칼날과 90°쯤 어긋났다.
+// Weapon 뼈에 붙은 정점 중 뼈에서 가장 먼 점(칼끝)을 뼈 좌표로 한 번 구해 두고, 매 프레임 뼈 행렬로 옮긴다.
+CharacterController.prototype._garenSwordTipLocal = function(bone) {
+  if (this.__gSwordTip && this.__gSwordTip.bone === bone) return this.__gSwordTip.p;
+  let best = null, bestD = 0;
+  try {
+    this.model.traverse((o) => {
+      if (!o.isSkinnedMesh || !o.skeleton) return;
+      const bi = o.skeleton.bones.indexOf(bone); if (bi < 0) return;
+      const pos = o.geometry.attributes.position, si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight; if (!pos || !si || !sw) return;
+      const toBone = new THREE.Matrix4().multiplyMatrices(o.skeleton.boneInverses[bi], o.bindMatrix), v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        const ix = [si.getX(i), si.getY(i), si.getZ(i), si.getW(i)], wx = [sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)]; // (이 three 판에는 getComponent가 없다)
+        let w = 0; for (let j = 0; j < 4; j++) if (ix[j] === bi) w += wx[j];
+        if (w < 0.5) continue;
+        v.fromBufferAttribute(pos, i).applyMatrix4(toBone); const d = v.lengthSq();
+        if (d > bestD) { bestD = d; best = v.clone(); }
+      }
+    });
+  } catch (e) { best = null; }
+  this.__gSwordTip = { bone, p: best };
+  return best;
+};
 CharacterController.prototype._garenSwordPos = function() {
-  const m = this.model; const b = m && (m.getObjectByName('Buffbone_Glb_Weapon_1') || m.getObjectByName('Weapon'));
-  return b ? b.getWorldPosition(new THREE.Vector3()) : this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT, 0));
+  const m = this.model; const b = m && (m.getObjectByName('Weapon') || m.getObjectByName('Buffbone_Glb_Weapon_1'));
+  if (!b) return this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT, 0));
+  const tip = this._garenSwordTipLocal(b);
+  if (tip) { b.updateWorldMatrix(true, false); return tip.clone().applyMatrix4(b.matrixWorld); }
+  return b.getWorldPosition(new THREE.Vector3());
 };
 CharacterController.prototype._garenFx = function(kind, a, b) {
   const fx = typeof getTexFx === 'function' ? getTexFx() : null; if (!fx) return null;
@@ -19335,11 +19361,20 @@ CharacterController.prototype._gfx_eSpin = function(fx) {
   const blur = texFxGroundQuad(GFX('base_e_spin_topdown.png'), RV * 2, { color: new THREE.Color(1.4, 0.9, 0.35), opacity: 0, additive: true, y: 0.02 });
   spin.add(trail, trail2, blur);
   const spinning = () => self.championId === 'garen' && self.currentActionKey === 'eChannel';
+  // 116차: 고리가 가렌이 실제로 도는 방향·속도를 따른다 - 고리의 밝은 머리를 검 뼈 각도에 붙인다(다리우스 Q와 같은 방식).
+  // 115차는 고리를 일정 속도로 반대 방향(검은 시계 방향 약 3.8바퀴/초, 고리는 반시계 2.4바퀴/초)으로 돌리고 있었다(측정으로 확인).
+  // e_sword_trail 그림: 밝은 머리(날카로운 끝)가 그림 각도 약 5°, 그 반대쪽으로 꼬리가 옅어진다.
+  const HEAD = THREE.MathUtils.degToRad(5); let lastA = null, mirror = 0;
   fx.add({ obj: g, life: 0.4, until: spinning, update: (e, dt, k) => {
     if (self.championId !== 'garen' || texFxOwnerGone(self)) { e.dead = true; return; }
-    g.position.set(self.root.position.x, 0, self.root.position.z);
+    const c = self.root.position; g.position.set(c.x, 0, c.z);
     const on = spinning() ? Math.min(1, e.t / 0.1) : Math.max(0, 1 - (e.t - 0.2) / 0.2);
-    trail.rotation.z -= dt * 15; trail2.rotation.z -= dt * 13; blur.rotation.z -= dt * 18;
+    const sp = self._garenSwordPos(); const a = Math.atan2(sp.z - c.z, sp.x - c.x);
+    if (lastA != null && !mirror) { let d = a - lastA; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > 0.02) mirror = d < 0 ? -1 : 1; } // 그림 그대로면 꼬리가 월드 각도가 작아지는 쪽 - 검이 각도가 작아지는 쪽으로 돌면 뒤집어 꼬리가 칼 뒤를 따르게(칼끝 표시 촬영으로 확인)
+    lastA = a;
+    // 거울(scale z=-1)이면 그림 각도 α → 월드 α - ψ, 아니면 -α - ψ (ψ = spin.rotation.y). 머리 월드 각도 = 검 각도 a.
+    spin.scale.set(1, 1, mirror === -1 ? -1 : 1);
+    spin.rotation.y = mirror === -1 ? HEAD - a : -HEAD - a;
     trail.material.opacity = on; trail2.material.opacity = 0.7 * on; blur.material.opacity = 0.45 * on;
   } });
   return g;
@@ -19368,35 +19403,60 @@ CharacterController.prototype._gfx_eShred = function(fx, target) {
 
 /* ---------- R ---------- */
 CharacterController.prototype._gfx_rImpact = function(fx, pos) {
-  // 원작 R 영상(10fps로 본 순서, 꽂히는 순간 = 0): 하늘에서 굵은 금빛 불기둥(손잡이를 하늘에 둔 불타는 검 꼴)이 한 프레임에 내리꽂힘 →
-  // 0.1~0.3초 대상 몸의 두세 배 되는 금빛 반구 + 사방으로 뻗는 빛살 → 0.4초 기둥이 가늘어지며 금빛 균열이 드러남 → 0.6초쯤 기둥이 사라지고
-  // 균열만 1초 남짓 남는다. (영상에서 그 뒤에 나오는 청록 빛기둥은 대상이 죽을 때의 공통 효과라 - 다리우스 R 영상에도 똑같이 나온다 - 넣지 않는다.)
+  // 원작 R 영상(10fps로 본 순서, 꽂히는 순간 = 0): 하늘에서 거대한 금빛 검이 굵은 불기둥과 함께 한 프레임에 내리꽂힘 →
+  // 0.1~0.3초 속이 밝게 찬 금빛 반구 + 사방으로 뻗는 빛살 + 바닥 섬광 → 0.4초 기둥이 가늘어지며 금빛 균열 → 0.6~0.85초 기둥·검이 사라지고 균열만 남는다.
+  // (영상에서 그 뒤에 나오는 청록 빛기둥은 대상이 죽을 때의 공통 효과라 - 다리우스 R 영상에도 똑같이 나온다 - 넣지 않는다.)
+  // 116차(2): 사용자 지적 "원작에 비해 수수하고 검이 잘 안 보인다" → 검을 크게·밝게 떨어뜨려 꽂고, 기둥·반구·빛살을 키우고 바닥 섬광·불꽃 혀를 더했다.
+  // 기둥·검은 아래 끝이 바닥에 붙은 세로 판(texFxPillar) - 카메라를 보는 판은 뒤로 기울어 대상 앞쪽에 떨어져 보인다.
   const p = _gfxV(pos), U = BASE_UNIT, g = new THREE.Group(); g.position.set(p.x, 0, p.z);
   const H = U * 1.8; // 대상 키 기준(가렌·다리우스 정도)
-  // 빛기둥: 아래 끝이 대상 발밑에 붙은 세로 판(texFxPillar) - 화면 위쪽 끝까지 닿게 길게.
   const BH = H * 8;
-  const fire = texFxPillar(GFX('base_r_sword_plane_fire.png'), { additive: true, color: new THREE.Color(2.6, 2.1, 0.9), opacity: 0 });
-  const bar = texFxPillar(GFX('base_r_lightbar.png'), { additive: true, color: new THREE.Color(3.0, 2.4, 0.8), opacity: 0 });
-  const sword = texFxPillar(GFX('base_r_sword_plane.png'), { additive: true, color: new THREE.Color(1.3, 1.15, 0.7), opacity: 0 });
-  const dome = texFxSprite(GFX('base_r_impact_dome.png'), U, { additive: true, color: new THREE.Color(3.2, 2.6, 1.0), opacity: 0, overlay: true });
-  const rays = texFxSprite(GFX('base_r_tar_wings.png'), U, { additive: true, color: new THREE.Color(1.6, 1.2, 0.35), opacity: 0 });
-  const decal = texFxGroundQuad(GFX('base_r_ground_decal_gold.png'), H * 1.7, { opacity: 0, additive: true, y: 0.045 });
+  const fire = texFxPillar(GFX('base_r_sword_plane_fire.png'), { additive: true, color: new THREE.Color(2.8, 2.2, 0.9), opacity: 0 });
+  const bar = texFxPillar(GFX('base_r_lightbar.png'), { additive: true, color: new THREE.Color(3.4, 2.8, 1.0), opacity: 0 });
+  const bar2 = texFxPillar(GFX('base_r_lightbar.png'), { additive: true, color: new THREE.Color(2.4, 2.4, 1.6), opacity: 0 }); // 하얀 심
+  const swordGlow = texFxPillar(GFX('base_r_sword_plane_fire.png'), { additive: true, color: new THREE.Color(2.4, 1.8, 0.6), opacity: 0 });
+  const sword = texFxPillar(GFX('base_r_sword_plane.png'), { color: new THREE.Color(1.15, 1.05, 0.8), opacity: 0 }); // 일반 섞기 - 밝은 바탕에서도 검 모양이 또렷하게
+  const swordAdd = texFxPillar(GFX('base_r_sword_plane.png'), { additive: true, color: new THREE.Color(1.3, 1.1, 0.5), opacity: 0 });
+  const dome = texFxSprite(GFX('base_r_impact_dome.png'), U, { additive: true, color: new THREE.Color(3.4, 2.8, 1.1), opacity: 0, overlay: true });
+  const domeFill = texFxSprite(GFX('base_q_cas_bubble_2.png'), U, { additive: true, color: new THREE.Color(2.0, 1.6, 0.6), opacity: 0, overlay: true });
+  const rays = texFxSprite(GFX('base_r_tar_wings.png'), U, { additive: true, color: new THREE.Color(2.2, 1.7, 0.5), opacity: 0 });
+  const flash = texFxGroundQuad(GFX('base_w_ground_glow_gold.png'), H * 4.2, { additive: true, opacity: 0, y: 0.05 });
+  const decal = texFxGroundQuad(GFX('base_r_ground_decal_gold.png'), H * 1.9, { opacity: 0, additive: true, y: 0.045 });
   decal.rotation.z = Math.random() * 6.28;
-  const domeFill = texFxSprite(GFX('base_q_cas_bubble_2.png'), U, { additive: true, color: new THREE.Color(1.6, 1.3, 0.5), opacity: 0, overlay: true }); // 반구 안을 채우는 금빛(원작: 속이 밝게 찬 반구)
-  g.add(decal, fire, bar, sword, rays, domeFill, dome);
-  fx.add({ obj: g, life: 1.6, update: (e, dt, k) => {
-    const t = e.t;
-    // 불기둥: 처음 한 프레임 굵게 → 0.4초에 절반 → 이후 가늘어지며 0.75초에 사라짐
-    const w = t < 0.1 ? 1.4 : t < 0.4 ? 1.4 - (t - 0.1) / 0.3 * 0.7 : Math.max(0.25, 0.7 - (t - 0.4) * 1.2);
-    fire.scale.set(H * 1.4 * w, BH, 1); fire.position.y = 0; fire.material.opacity = t < 0.25 ? 1 : Math.max(0, 1 - (t - 0.25) / 0.2);
-    bar.scale.set(H * 2.2 * w, BH, 1); bar.position.y = 0; bar.material.opacity = t < 0.6 ? 1 : Math.max(0, 1 - (t - 0.6) / 0.25); // 가는 금빛 기둥이 불기둥보다 조금 더 남는다
-    sword.scale.set(H * 0.9, H * 1.8, 1); sword.position.y = -H * 0.15; // 검 끝이 바닥에 조금 박힘
-    texFxFaceCamera(fire); texFxFaceCamera(bar); texFxFaceCamera(sword); sword.material.opacity = t < 0.15 ? t / 0.15 : Math.max(0, 1 - (t - 0.3) / 0.35);
-    // 반구 + 빛살
-    const dk = Math.min(1, t / 0.25); dome.scale.set(H * (1.2 + 1.0 * dk), H * (1.2 + 1.0 * dk), 1); dome.position.y = H * 0.35;
-    dome.material.opacity = t < 0.05 ? t / 0.05 : Math.max(0, 1 - (t - 0.25) / 0.3); domeFill.scale.copy(dome.scale).multiplyScalar(0.8); domeFill.position.y = H * 0.3; domeFill.material.opacity = 0.8 * dome.material.opacity;
-    rays.scale.set(H * (1.6 + 1.2 * dk), H * (1.2 + 0.8 * dk), 1); rays.position.y = H * 0.45; rays.material.opacity = t < 0.05 ? 0 : Math.max(0, 0.9 * (1 - (t - 0.1) / 0.45));
-    decal.material.opacity = t < 0.15 ? t / 0.15 * 0.75 : t < 0.7 ? 0.75 : Math.max(0, 0.75 * (1 - (t - 0.7) / 0.5));
+  const tongues = [];
+  for (let i = 0; i < 8; i++) {
+    const t = texFxPillar(GFX('base_r_spikes.png'), { additive: true, color: new THREE.Color(2.2, 1.6, 0.5), opacity: 0, frame: [4, 1, i % 4] });
+    const a = (i / 8) * Math.PI * 2 + Math.random() * 0.3; t.userData.a = a; t.userData.d = Math.random() * 0.06; tongues.push(t); g.add(t);
+  }
+  g.add(flash, decal, fire, bar, bar2, swordGlow, sword, swordAdd, rays, domeFill, dome);
+  const T = 0.12; // 검이 떨어지는 시간(영상: 한두 프레임)
+  fx.add({ obj: g, life: 1.7, update: (e, dt, k) => {
+    const t = e.t, hit = t - T;
+    // 검: 하늘(H*5)에서 떨어져 끝이 바닥에 박힘 → 0.55초 서 있다가 0.3초에 사라짐
+    const f = Math.min(1, t / T), sy = H * 5 * (1 - f) - H * 0.25;
+    const so = hit < 0.55 ? Math.min(1, t / 0.05) : Math.max(0, 1 - (hit - 0.55) / 0.3);
+    for (const m of [sword, swordAdd]) { m.scale.set(H * 1.5, H * 3.0, 1); m.position.y = sy; }
+    swordGlow.scale.set(H * 2.3, H * 3.6, 1); swordGlow.position.y = sy - H * 0.2;
+    sword.material.opacity = so; swordAdd.material.opacity = 0.7 * so; swordGlow.material.opacity = 0.8 * so * (hit < 0.2 ? 1 : 0.6);
+    // 불기둥·빛줄기: 떨어지는 동안 차오르고, 꽂힌 뒤 한 프레임 가장 굵게 → 가늘어지며 사라짐
+    const w = hit < 0 ? 1.2 : hit < 0.1 ? 1.6 : hit < 0.4 ? 1.6 - (hit - 0.1) / 0.3 * 0.8 : Math.max(0.3, 0.8 - (hit - 0.4) * 1.4);
+    fire.scale.set(H * 2.0 * w, BH, 1); fire.material.opacity = hit < 0.3 ? Math.min(1, t / T) : Math.max(0, 1 - (hit - 0.3) / 0.25);
+    bar.scale.set(H * 3.0 * w, BH, 1); bar.material.opacity = hit < 0.6 ? Math.min(1, t / T) : Math.max(0, 1 - (hit - 0.6) / 0.3);
+    bar2.scale.set(H * 1.1 * w, BH, 1); bar2.material.opacity = bar.material.opacity;
+    // 반구 + 빛살 + 바닥 섬광
+    const dk = hit <= 0 ? 0 : Math.min(1, hit / 0.25);
+    dome.scale.set(H * (1.6 + 1.6 * dk), H * (1.6 + 1.6 * dk), 1); dome.position.y = H * 0.4;
+    dome.material.opacity = hit <= 0 ? 0 : hit < 0.04 ? hit / 0.04 : Math.max(0, 1 - (hit - 0.25) / 0.3);
+    domeFill.scale.copy(dome.scale).multiplyScalar(0.85); domeFill.position.y = H * 0.35; domeFill.material.opacity = 0.9 * dome.material.opacity;
+    rays.scale.set(H * (2.2 + 1.8 * dk), H * (1.6 + 1.2 * dk), 1); rays.position.y = H * 0.5; rays.material.opacity = hit <= 0.02 ? 0 : Math.max(0, 1 - (hit - 0.1) / 0.45);
+    flash.material.opacity = hit <= 0 ? 0 : Math.max(0, 1 - hit / 0.5); flash.scale.setScalar(0.7 + 0.5 * dk);
+    for (const tg of tongues) {
+      const a = hit - tg.userData.d, r = H * (0.5 + 0.9 * Math.min(1, Math.max(0, a) / 0.3));
+      tg.position.set(Math.cos(tg.userData.a) * r, 0, Math.sin(tg.userData.a) * r); tg.scale.set(H * 0.6, H * 1.3 * (a < 0.15 ? 1 : Math.max(0.2, 1 - (a - 0.15) / 0.35)), 1);
+      tg.material.opacity = a <= 0 ? 0 : Math.max(0, 1 - a / 0.5); texFxFaceCamera(tg);
+    }
+    decal.material.opacity = hit <= 0 ? 0 : hit < 0.15 ? hit / 0.15 * 0.85 : hit < 0.8 ? 0.85 : Math.max(0, 0.85 * (1 - (hit - 0.8) / 0.5));
+    texFxFaceCamera(fire); texFxFaceCamera(bar); texFxFaceCamera(bar2); texFxFaceCamera(swordGlow); texFxFaceCamera(sword); texFxFaceCamera(swordAdd);
   } });
   return g;
 };
