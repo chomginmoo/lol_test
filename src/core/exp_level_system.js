@@ -877,7 +877,7 @@ function updateMinionAttack(minion, dt) {
     // 59차: 원거리·대포 미니언은 투사체를 쏜다(원작 속도 650/1200) - 날아가는 동안 대상이 죽으면 사라진다.
     const from = minion.mesh.position.clone().add(new THREE.Vector3(0, (minion.modelHeight || MINION_MODEL_HEIGHT_WORLD[minion.type] || 1) * 0.6, 0));
     projectiles.spawn({ from, target, speed: lolRangeToWorld(missileSpeedLol), color: minion.team === 'BLUE' ? 0x9fd0ff : 0xffb08f,
-      realmId: minion.realmId, team: minion.team, scale: minion.type === 'siege' ? 1.4 : 0.8, onHit: (t) => applyHit(t) });
+      realmId: minion.realmId, team: minion.team, scale: minion.type === 'siege' ? 1.4 : 0.8, look: minion.type === 'siege' ? 'siege' : 'caster', onHit: (t) => applyHit(t) }); // 117차: 원작 텍스처 탄
   };
   if (hitDelaySec > 0) minion._pendingHit = { at: minionSimTime + hitDelaySec, fn: dealHit }; // 60차: 게임 시간 기준, 죽으면 취소
   else dealHit(); // 모델 미로딩(폴백 도형) 시에는 기존처럼 즉시 적용 - 회귀 없음

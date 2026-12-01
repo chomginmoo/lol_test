@@ -63,6 +63,7 @@ class ProjectileSystem {
       if (proj.fromTurret) continue;
       if (proj.team) continue; // 94차: 팀이 붙은 투사체(미니언 등 플레이어가 쏘지 않은 것)도 남긴다 - 예전엔 챔피언을 바꾸면 날아가던 미니언 공격이 사라졌다
       proj.done = true;
+      if (proj.look) { proj.look.dispose(); proj.look = null; }
       this._releaseArrowMesh(proj._meshEntry);
       this.projectiles.splice(i, 1);
     }
@@ -76,12 +77,15 @@ class ProjectileSystem {
   // 맞힌다(노틸러스 Q와 같은 판정). 예전엔 발사 순간 직선 위의 대상을 골라 끝까지 따라가서 피할 수 없었고 사거리 밖까지 쫓아갔다.
   // line.pierce: 관통 - 닿는 대상마다 onHit(unit, index)을 부르고 사거리 끝까지 계속 날아간다. line.maxHits(>1): 그만큼 맞히면 사라진다(럭스 Q - 처음 둘).
   // hidden: 화살 모양을 그리지 않는다(자체 이펙트가 있는 스킬).
-  spawn({ from, target, targetPoint, speed = 26, damage = 0, color = 0xdff0ff, realmId, onHit, fromTurret = false, line = null, hidden = false, scale = 1, team = null }) {
+  spawn({ from, target, targetPoint, speed = 26, damage = 0, color = 0xdff0ff, realmId, onHit, fromTurret = false, line = null, hidden = false, scale = 1, team = null, look = null }) {
     const entry = this._acquireArrowMesh(color);
+    // 117차: 원작 텍스처 투사체(포탑·미니언) - 화살 대신 그린다.
+    const lookObj = look && typeof unitProjectileLook === 'function' ? unitProjectileLook(look, team, scale) : null;
+    if (lookObj) { hidden = true; lookObj.group.position.copy(from); this.scene.add(lookObj.group); }
     entry.group.position.copy(from);
     entry.group.scale.setScalar(scale); // 59차: 포탑 가열 단계마다 탄이 굵어진다(풀에서 다시 쓸 때도 매번 새로 맞춘다)
     if (!hidden) this.scene.add(entry.group);
-    const proj = { mesh: entry.group, _meshEntry: entry, speed, damage, target: line ? null : target, targetPoint: targetPoint ? targetPoint.clone() : null, color, realmId, onHit, fromTurret, team, life: 2.5, hasHit: false, done: false };
+    const proj = { look: lookObj, mesh: entry.group, _meshEntry: entry, speed, damage, target: line ? null : target, targetPoint: targetPoint ? targetPoint.clone() : null, color, realmId, onHit, fromTurret, team, life: 2.5, hasHit: false, done: false };
     // 95차: 쏜 쪽 - 행위자(적 봇이면 봇, 플레이어 차례면 null)와 그 팀(팀 없는 플레이어 투사체는 플레이어 팀).
     proj.actor = (typeof __combatActor !== 'undefined' && __combatActor) || null;
     proj.ownerTeam = team || (proj.actor && proj.actor.team) || (typeof controller !== 'undefined' && controller && controller.team) || null;
@@ -102,6 +106,7 @@ class ProjectileSystem {
   _remove(i, missed) {
     const proj = this.projectiles[i];
     if (missed) { this.totalMisses++; this._evMiss(proj); }
+    if (proj.look) { if (!missed) proj.look.impact(proj.mesh.position); proj.look.dispose(); proj.look = null; }
     proj.done = true;
     this._releaseArrowMesh(proj._meshEntry);
     this.projectiles.splice(i, 1);
@@ -183,6 +188,7 @@ class ProjectileSystem {
       // 95차: 쏜 챔피언(적 봇이면 봇)의 입장에서 판정·적중 처리를 한다(직선 스킬샷의 적 목록, 적중 콜백의 피해 출처).
       if (proj.actor && typeof withCombatActor === 'function') withCombatActor(proj.actor, () => this._updateOne(proj, i, dt));
       else this._updateOne(proj, i, dt);
+      if (proj.look && !proj.done) proj.look.update(dt, proj.mesh.position);
     }
   }
   _updateOne(proj, i, dt) {
@@ -218,7 +224,8 @@ class ProjectileSystem {
       const t = proj.target, hittable = !proj._lost && t && t.hp > 0 && !t.isDead && !t.destroyed && !t.isUntargetable;
       if (hittable && proj.onHit && realmOk) { proj.onHit(t); this.totalHits++; }
       else { this.totalMisses++; this._evMiss(proj); }
-      this.vfx.spawn('hit', proj.mesh.position.clone(), new THREE.Vector3(), { color: proj.color });
+      if (proj.look) { if (hittable) proj.look.impact(proj.mesh.position); proj.look.dispose(); proj.look = null; } // 117차: 원작 텍스처 적중 섬광(일반 'hit'은 생략)
+      else this.vfx.spawn('hit', proj.mesh.position.clone(), new THREE.Vector3(), { color: proj.color });
       proj.done = true;
       this._releaseArrowMesh(proj._meshEntry);
       this.projectiles.splice(i, 1);

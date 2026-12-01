@@ -10109,7 +10109,7 @@ function texFxTexture(path) {
 // 챔피언을 고를 때 그 챔피언 이펙트 그림을 미리 받아 둔다(첫 사용 때 늦게 뜨지 않게).
 function texFxPreload(paths) { for (const p of paths || []) texFxTexture(p); }
 const TEX_FX_PRELOAD = {}; // 챔피언 id → 그림 경로 목록(각 챔피언 *_vfx.js가 채운다)
-function texFxPreloadFor(id) { try { if (id && TEX_FX_PRELOAD[id] && typeof THREE !== 'undefined') texFxPreload(TEX_FX_PRELOAD[id]); } catch (e) {} }
+function texFxPreloadFor(id) { try { if (typeof THREE === 'undefined') return; if (TEX_FX_PRELOAD.__units) texFxPreload(TEX_FX_PRELOAD.__units); if (id && TEX_FX_PRELOAD[id]) texFxPreload(TEX_FX_PRELOAD[id]); } catch (e) {} }
 // 아틀라스(cols×rows) 한 칸만 쓰는 텍스처(칸마다 복제본 캐시 - 그림 데이터는 공유).
 function texFxTextureFrame(path, cols, rows, idx) {
   const key = `${path}#${cols}x${rows}:${idx}`;
@@ -10210,6 +10210,70 @@ class TexFxManager {
 }
 let _texFxManager = null;
 function getTexFx() { if (!_texFxManager && typeof scene !== 'undefined') _texFxManager = new TexFxManager(scene); return _texFxManager; }
+
+/* ===== src/vfx/unit_projectile_looks.js ===== */
+/* unit_projectile_looks.js — 117차: 포탑·미니언 투사체를 원작 텍스처로(화살 모양 대신).
+ *  - turret: 팀 색(블루 하늘색 / 레드 주황빛 붉은색) 에너지 구슬(turret_skin0_glow + turret_base_glow01) + 뒤로 흩어지는 불꽃 꼬리(turret_skin0_trail_main),
+ *            포탑이 달아오를수록(가열) 크고 하얗게. 맞으면 섬광(sru_order/chaos_turret1_flare).
+ *  - caster: 원거리 미니언 마법 탄(sru_order_cm_ba_mis_tex_blue/red) + 구슬 꼬리(mfx_orb_trail_blue/red).
+ *  - siege: 대포 미니언 포탄(sru_bluebuff/redbuff_centerglow) + 굵은 꼬리.
+ * 텍스처: assets/lolvfx/assets/characters/{turret,minion}/skins/base/particles (CommunityDragon 원작 파일).
+ * ProjectileSystem.spawn({ look, team })가 만들고, 매 프레임 위치를 따라가며 꼬리 입자를 흘린다.
+ */
+const UPL_T = (n) => 'assets/characters/turret/skins/base/particles/' + n + '.png';
+const UPL_M = (n) => 'assets/characters/minion/skins/base/particles/' + n + '.png';
+TEX_FX_PRELOAD.__units = [UPL_T('turret_skin0_glow'), UPL_T('turret_base_glow01'), UPL_T('turret_skin0_trail_main'), UPL_T('sru_order_turret1_flare'), UPL_T('sru_chaos_turret1_flare'),
+  UPL_M('sru_order_cm_ba_mis_tex_blue'), UPL_M('sru_order_cm_ba_mis_tex_red'), UPL_M('mfx_orb_trail_blue'), UPL_M('mfx_orb_trail_red'), UPL_M('sru_bluebuff_centerglow'), UPL_M('sru_redbuff_centerglow')];
+function unitProjectileLook(look, team, scale = 1) {
+  if (typeof THREE === 'undefined' || typeof texFxSprite !== 'function') return null;
+  const blue = team !== 'RED', U = BASE_UNIT, g = new THREE.Group(), parts = [];
+  let trailEvery = 0.03, trailMake = null, impactMake = null;
+  if (look === 'turret') {
+    const heat = Math.max(0, scale - 1.6) / 1.6; // 가열 단계(0~)
+    const col = blue ? new THREE.Color(0.45, 0.85, 1.6) : new THREE.Color(1.7, 0.55, 0.25);
+    const core = new THREE.Color(1, 1, 1).lerp(col, Math.max(0.2, 0.6 - heat * 0.3));
+    const s = U * (0.55 + heat * 0.25);
+    const halo = texFxSprite(UPL_T('turret_base_glow01'), s * 2.2, { additive: true, color: col, opacity: 0.9 });
+    const orb = texFxSprite(UPL_T('turret_skin0_glow'), s * 1.3, { additive: true, color: core.multiplyScalar(1.6), opacity: 1 });
+    g.add(halo, orb); parts.push(halo, orb);
+    trailMake = () => texFxSprite(UPL_T('turret_skin0_trail_main'), s * (0.9 + Math.random() * 0.5), { additive: true, color: col, opacity: 0.8 });
+    trailEvery = 0.022;
+    impactMake = () => texFxSprite(UPL_T(blue ? 'sru_order_turret1_flare' : 'sru_chaos_turret1_flare'), s * 3.2, { additive: true, color: col, opacity: 1, overlay: true });
+  } else if (look === 'caster') {
+    const col = blue ? new THREE.Color(0.55, 0.85, 1.7) : new THREE.Color(1.8, 0.6, 0.45);
+    const bolt = texFxSprite(UPL_M(blue ? 'sru_order_cm_ba_mis_tex_blue' : 'sru_order_cm_ba_mis_tex_red'), U * 0.55, { additive: true, color: new THREE.Color(1.4, 1.4, 1.4), opacity: 1 });
+    g.add(bolt); parts.push(bolt);
+    trailMake = () => texFxSprite(UPL_M(blue ? 'mfx_orb_trail_blue' : 'mfx_orb_trail_red'), U * 0.42, { additive: true, color: col, opacity: 0.75 });
+    impactMake = () => texFxSprite(UPL_M(blue ? 'mfx_orb_trail_blue' : 'mfx_orb_trail_red'), U * 0.8, { additive: true, color: col, opacity: 1, overlay: true });
+  } else if (look === 'siege') {
+    const col = blue ? new THREE.Color(0.6, 0.9, 1.6) : new THREE.Color(1.7, 0.7, 0.35);
+    const ball = texFxSprite(UPL_M(blue ? 'sru_bluebuff_centerglow' : 'sru_redbuff_centerglow'), U * 0.9, { additive: true, color: new THREE.Color(1.3, 1.3, 1.3), opacity: 1 });
+    g.add(ball); parts.push(ball);
+    trailMake = () => texFxSprite(UPL_M(blue ? 'mfx_orb_trail_blue' : 'mfx_orb_trail_red'), U * 0.6, { additive: true, color: col, opacity: 0.8 });
+    impactMake = () => texFxSprite(UPL_M(blue ? 'sru_bluebuff_centerglow' : 'sru_redbuff_centerglow'), U * 1.5, { additive: true, color: col, opacity: 1, overlay: true });
+  } else return null;
+  let acc = 0;
+  const fx = typeof getTexFx === 'function' ? getTexFx() : null;
+  return {
+    group: g,
+    update(dt, pos) {
+      g.position.copy(pos);
+      for (const p of parts) p.material.rotation += dt * 4;
+      acc += dt;
+      while (fx && trailMake && acc >= trailEvery) {
+        acc -= trailEvery;
+        const t = trailMake(); t.position.copy(pos); t.material.rotation = Math.random() * 6.28; const s0 = t.scale.x;
+        fx.add({ obj: t, life: 0.28, update: (e, ddt, k) => { t.material.opacity = 0.8 * (1 - k); t.scale.setScalar(s0 * (1 - 0.6 * k)); } });
+      }
+    },
+    impact(pos) {
+      if (!fx || !impactMake) return;
+      const f = impactMake(); f.position.copy(pos); const s0 = f.scale.x;
+      fx.add({ obj: f, life: 0.22, update: (e, ddt, k) => { f.material.opacity = 1 - k; f.scale.setScalar(s0 * (0.7 + 0.5 * k)); } });
+    },
+    dispose() { if (g.parent) g.parent.remove(g); g.traverse((n) => { if (n.material) n.material.dispose(); }); },
+  };
+}
 
 /* ===== src/champions/nilah_vfx_assets_and_runtime.js ===== */
 /* ============================================================
@@ -11753,6 +11817,7 @@ class ProjectileSystem {
       if (proj.fromTurret) continue;
       if (proj.team) continue; // 94차: 팀이 붙은 투사체(미니언 등 플레이어가 쏘지 않은 것)도 남긴다 - 예전엔 챔피언을 바꾸면 날아가던 미니언 공격이 사라졌다
       proj.done = true;
+      if (proj.look) { proj.look.dispose(); proj.look = null; }
       this._releaseArrowMesh(proj._meshEntry);
       this.projectiles.splice(i, 1);
     }
@@ -11766,12 +11831,15 @@ class ProjectileSystem {
   // 맞힌다(노틸러스 Q와 같은 판정). 예전엔 발사 순간 직선 위의 대상을 골라 끝까지 따라가서 피할 수 없었고 사거리 밖까지 쫓아갔다.
   // line.pierce: 관통 - 닿는 대상마다 onHit(unit, index)을 부르고 사거리 끝까지 계속 날아간다. line.maxHits(>1): 그만큼 맞히면 사라진다(럭스 Q - 처음 둘).
   // hidden: 화살 모양을 그리지 않는다(자체 이펙트가 있는 스킬).
-  spawn({ from, target, targetPoint, speed = 26, damage = 0, color = 0xdff0ff, realmId, onHit, fromTurret = false, line = null, hidden = false, scale = 1, team = null }) {
+  spawn({ from, target, targetPoint, speed = 26, damage = 0, color = 0xdff0ff, realmId, onHit, fromTurret = false, line = null, hidden = false, scale = 1, team = null, look = null }) {
     const entry = this._acquireArrowMesh(color);
+    // 117차: 원작 텍스처 투사체(포탑·미니언) - 화살 대신 그린다.
+    const lookObj = look && typeof unitProjectileLook === 'function' ? unitProjectileLook(look, team, scale) : null;
+    if (lookObj) { hidden = true; lookObj.group.position.copy(from); this.scene.add(lookObj.group); }
     entry.group.position.copy(from);
     entry.group.scale.setScalar(scale); // 59차: 포탑 가열 단계마다 탄이 굵어진다(풀에서 다시 쓸 때도 매번 새로 맞춘다)
     if (!hidden) this.scene.add(entry.group);
-    const proj = { mesh: entry.group, _meshEntry: entry, speed, damage, target: line ? null : target, targetPoint: targetPoint ? targetPoint.clone() : null, color, realmId, onHit, fromTurret, team, life: 2.5, hasHit: false, done: false };
+    const proj = { look: lookObj, mesh: entry.group, _meshEntry: entry, speed, damage, target: line ? null : target, targetPoint: targetPoint ? targetPoint.clone() : null, color, realmId, onHit, fromTurret, team, life: 2.5, hasHit: false, done: false };
     // 95차: 쏜 쪽 - 행위자(적 봇이면 봇, 플레이어 차례면 null)와 그 팀(팀 없는 플레이어 투사체는 플레이어 팀).
     proj.actor = (typeof __combatActor !== 'undefined' && __combatActor) || null;
     proj.ownerTeam = team || (proj.actor && proj.actor.team) || (typeof controller !== 'undefined' && controller && controller.team) || null;
@@ -11792,6 +11860,7 @@ class ProjectileSystem {
   _remove(i, missed) {
     const proj = this.projectiles[i];
     if (missed) { this.totalMisses++; this._evMiss(proj); }
+    if (proj.look) { if (!missed) proj.look.impact(proj.mesh.position); proj.look.dispose(); proj.look = null; }
     proj.done = true;
     this._releaseArrowMesh(proj._meshEntry);
     this.projectiles.splice(i, 1);
@@ -11873,6 +11942,7 @@ class ProjectileSystem {
       // 95차: 쏜 챔피언(적 봇이면 봇)의 입장에서 판정·적중 처리를 한다(직선 스킬샷의 적 목록, 적중 콜백의 피해 출처).
       if (proj.actor && typeof withCombatActor === 'function') withCombatActor(proj.actor, () => this._updateOne(proj, i, dt));
       else this._updateOne(proj, i, dt);
+      if (proj.look && !proj.done) proj.look.update(dt, proj.mesh.position);
     }
   }
   _updateOne(proj, i, dt) {
@@ -11908,7 +11978,8 @@ class ProjectileSystem {
       const t = proj.target, hittable = !proj._lost && t && t.hp > 0 && !t.isDead && !t.destroyed && !t.isUntargetable;
       if (hittable && proj.onHit && realmOk) { proj.onHit(t); this.totalHits++; }
       else { this.totalMisses++; this._evMiss(proj); }
-      this.vfx.spawn('hit', proj.mesh.position.clone(), new THREE.Vector3(), { color: proj.color });
+      if (proj.look) { if (hittable) proj.look.impact(proj.mesh.position); proj.look.dispose(); proj.look = null; } // 117차: 원작 텍스처 적중 섬광(일반 'hit'은 생략)
+      else this.vfx.spawn('hit', proj.mesh.position.clone(), new THREE.Vector3(), { color: proj.color });
       proj.done = true;
       this._releaseArrowMesh(proj._meshEntry);
       this.projectiles.splice(i, 1);
@@ -33096,6 +33167,27 @@ function updateTurretShieldStageVisual(turret) {
 
 // 59차: 포탑이 플레이어를 노리는 동안 포탑 꼭대기에서 플레이어까지 붉은 조준선을 그린다(원작의 포탑 어그로 표시).
 // 가열 단계가 오를수록 진해진다. 아군 포탑이 적 미니언을 노릴 때는 그리지 않는다(원작도 내 챔피언을 노릴 때만 보인다).
+// 117차: 원작처럼 적 포탑에 가까이 가면(사거리 + 약 350 안) 포탑 공격 사거리(775)가 바닥에 붉은 원으로 보이고, 가까울수록 진해진다.
+// 포탑이 나를 노리면 더 밝게. 아군 포탑·파괴된 포탑·죽어 있을 때는 숨긴다.
+function updateTurretRangeRing(turret, target) {
+  const me = typeof controller !== 'undefined' ? controller : null;
+  let want = 0;
+  if (me && me.root && !turret.destroyed && turret.team !== (me.team || PLAYER_TEAM) && me.hp > 0) {
+    const d = getHorizontalDistance(me.root.position, getWorldPosition(turret));
+    const R = lolRangeToWorld(TURRET_ATTACK_RANGE_LOL), fade = lolRangeToWorld(350);
+    if (d < R + fade) want = Math.min(1, (R + fade - d) / fade) * (target === me ? 1 : 0.6);
+  }
+  if (!turret._rangeRing) {
+    if (want <= 0 || typeof THREE.RingGeometry !== 'function' || typeof scene === 'undefined') return; // (노드 테스트의 THREE 대역에는 없다)
+    const R = lolRangeToWorld(TURRET_ATTACK_RANGE_LOL);
+    const m = new THREE.Mesh(new THREE.RingGeometry(R - 0.07, R, 128, 1), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2; m.position.copy(getWorldPosition(turret)); m.position.y = 0.06; m.renderOrder = 4;
+    scene.add(m); turret._rangeRing = m;
+  }
+  const r = turret._rangeRing;
+  r.material.opacity += (want * 0.85 - r.material.opacity) * 0.25;
+  r.visible = r.material.opacity > 0.01;
+}
 function updateTurretAggroBeam(turret, target) {
   turret._netAggroTarget = target || null; // 100차: 온라인 대전 - 참가자 화면에도 조준선(net_session.js)
   const show = !!(target && typeof controller !== 'undefined' && target === controller && !turret.destroyed);
@@ -33157,6 +33249,7 @@ function updateTurretCombat(turret, dt) {
   if (data.indestructible) { if (turret.mixer) safeMixerUpdate(turret.mixer, dt, `well:${turret.team}`); updateNexusWell(turret, dt); return; } // 우물은 완전히 별도 로직(요청 6) - 항상 매 프레임 그대로 유지
   if (turret.destroyed) {
     updateTurretAggroBeam(turret, null);
+    if (turret._rangeRing) turret._rangeRing.visible = false;
     if (turret.traitsDiv) turret.traitsDiv.innerHTML = '';
     // 파괴 순간/이후도 게임 오브젝트와 모델 가시성을 완전히 분리한다.
     if (turret.usingRealModel && turret.mesh) {
@@ -33214,6 +33307,7 @@ function updateTurretCombat(turret, dt) {
   const target = (typeof gameEnded !== 'undefined' && gameEnded) ? null : getTurretAttackTarget(turret);
   turret.attackTarget = target;
   updateTurretAggroBeam(turret, target);
+  updateTurretRangeRing(turret, target); // 117차: 원작 포탑 사거리 원
   updateTurretTraitBadges(turret, dt);
   if (!target || turret.attackCooldown > 0) return;
   turret.attackCooldown = 1 / data.attackSpeed; // 요청 7: 포탑 자신의 Attack Speed 사용 - Phase 2에서도 절대 변경하지 않음
@@ -33241,6 +33335,7 @@ function updateTurretCombat(turret, dt) {
     color: (result.heatMultiplier || 1) > 1 ? [0xffd27a, 0xff9a3c, 0xff4a1c][Math.min(2, Math.round(((result.heatMultiplier || 1) - 1) / TURRET_HEAT_STEP) - 1)] : (turret.team === 'BLUE' ? 0x8fc7ff : 0xff8f8f),
     scale: 1.6 + ((result.heatMultiplier || 1) - 1) * 1.6,
     realmId: turret.realmId, // Phase 2 요청 17 - 발사 시점 realm 스냅샷(포탑은 realmId가 바뀌지 않지만 대칭성을 위해 항상 넘긴다)
+    look: 'turret', team: turret.team, // 117차: 원작 텍스처 포탑 에너지 구슬(팀 색·가열 단계로 커짐)
     fromTurret: true, // 버그 수정(요청 27): 야스오 바람 장막은 포탑 공격/광선을 막지 않는다 -
     // ProjectileSystem.update()의 windwall 충돌 검사가 이 플래그를 보고 포탑 발사체는 건너뛴다.
     onHit: (t) => { if (t.isMinion) applyDamageToMinion(t, { ...result, source: turret }); else applyDamage(t, { ...result, isBasicAttack: true, source: turret }); },
@@ -35083,7 +35178,7 @@ function updateMinionAttack(minion, dt) {
     // 59차: 원거리·대포 미니언은 투사체를 쏜다(원작 속도 650/1200) - 날아가는 동안 대상이 죽으면 사라진다.
     const from = minion.mesh.position.clone().add(new THREE.Vector3(0, (minion.modelHeight || MINION_MODEL_HEIGHT_WORLD[minion.type] || 1) * 0.6, 0));
     projectiles.spawn({ from, target, speed: lolRangeToWorld(missileSpeedLol), color: minion.team === 'BLUE' ? 0x9fd0ff : 0xffb08f,
-      realmId: minion.realmId, team: minion.team, scale: minion.type === 'siege' ? 1.4 : 0.8, onHit: (t) => applyHit(t) });
+      realmId: minion.realmId, team: minion.team, scale: minion.type === 'siege' ? 1.4 : 0.8, look: minion.type === 'siege' ? 'siege' : 'caster', onHit: (t) => applyHit(t) }); // 117차: 원작 텍스처 탄
   };
   if (hitDelaySec > 0) minion._pendingHit = { at: minionSimTime + hitDelaySec, fn: dealHit }; // 60차: 게임 시간 기준, 죽으면 취소
   else dealHit(); // 모델 미로딩(폴백 도형) 시에는 기존처럼 즉시 적용 - 회귀 없음
@@ -49566,11 +49661,11 @@ function resetGame() {
   minionWaveCounter = 0; redMinionWaveCounter = 0; lastMinionWaveSec = -Infinity; minionSimTime = 0;
   // 2) 구조물(첫 생성 때와 같은 함수로 다시 세운다) + 게임 시계
   if (typeof projectiles !== 'undefined' && projectiles && projectiles.projectiles) { // 포탑 포탄까지 모두(projectiles.clear()는 포탑 것은 남긴다)
-    for (const p of projectiles.projectiles) { p.done = true; if (p._meshEntry && projectiles._releaseArrowMesh) projectiles._releaseArrowMesh(p._meshEntry); else if (p.mesh) _resetDisposeObject3D(p.mesh); }
+    for (const p of projectiles.projectiles) { p.done = true; if (p.look) { p.look.dispose(); p.look = null; } if (p._meshEntry && projectiles._releaseArrowMesh) projectiles._releaseArrowMesh(p._meshEntry); else if (p.mesh) _resetDisposeObject3D(p.mesh); }
     projectiles.projectiles.length = 0;
   }
   // 94차: 분수 테두리 링·포탑 조준선은 장면에 따로 붙어 있어 함께 지운다(예전엔 초기화마다 링 2개씩 쌓였다).
-  for (const s of [...turrets, ...inhibitorBuildings, ...nexusBuildings]) { _resetDisposeObject3D(s.mesh); _resetDisposeObject3D(s._ring); _resetDisposeObject3D(s._aggroBeam); }
+  for (const s of [...turrets, ...inhibitorBuildings, ...nexusBuildings]) { _resetDisposeObject3D(s.mesh); _resetDisposeObject3D(s._ring); _resetDisposeObject3D(s._aggroBeam); _resetDisposeObject3D(s._rangeRing); s._rangeRing = null; }
   turrets.length = 0; inhibitorBuildings.length = 0; nexusBuildings.length = 0;
   if (typeof howlingAbyssStructuresSpawned !== 'undefined') howlingAbyssStructuresSpawned = false;
   gameEnded = false;

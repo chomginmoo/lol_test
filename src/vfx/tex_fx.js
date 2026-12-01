@@ -24,7 +24,7 @@ function texFxTexture(path) {
 // 챔피언을 고를 때 그 챔피언 이펙트 그림을 미리 받아 둔다(첫 사용 때 늦게 뜨지 않게).
 function texFxPreload(paths) { for (const p of paths || []) texFxTexture(p); }
 const TEX_FX_PRELOAD = {}; // 챔피언 id → 그림 경로 목록(각 챔피언 *_vfx.js가 채운다)
-function texFxPreloadFor(id) { try { if (id && TEX_FX_PRELOAD[id] && typeof THREE !== 'undefined') texFxPreload(TEX_FX_PRELOAD[id]); } catch (e) {} }
+function texFxPreloadFor(id) { try { if (typeof THREE === 'undefined') return; if (TEX_FX_PRELOAD.__units) texFxPreload(TEX_FX_PRELOAD.__units); if (id && TEX_FX_PRELOAD[id]) texFxPreload(TEX_FX_PRELOAD[id]); } catch (e) {} }
 // 아틀라스(cols×rows) 한 칸만 쓰는 텍스처(칸마다 복제본 캐시 - 그림 데이터는 공유).
 function texFxTextureFrame(path, cols, rows, idx) {
   const key = `${path}#${cols}x${rows}:${idx}`;
