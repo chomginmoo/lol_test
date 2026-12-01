@@ -441,11 +441,14 @@ function setShopOpen(open) {
   clearInterval(_shopTicker);
   _shopTicker = null;
   if (_shopOpen) {
+    // 117차: 원작처럼 상점을 열면 추천 쪽으로 연다(검색어가 있으면 모든 아이템 그대로).
+    if (!_shopSearch) _shopTab = 'rec';
     _shopRenderCats();
     _shopRenderGrid();
     // 걸어서 기지에 들어가고 나가는 것은 이벤트가 없으니 열려 있는 동안만 가볍게 확인한다.
     _shopTicker = setInterval(() => renderShopPanel(false), 250);
   } else {
+    const tip = document.getElementById('shopTip'); if (tip) tip.style.display = 'none';
     const search = _shopEl('shopSearch');
     if (search && document.activeElement === search) search.blur();
   }
@@ -517,6 +520,27 @@ function isShopOpen() { return _shopOpen; }
       renderShopPanel(true);
     }
   });
+  // 117차: 원작처럼 아이템을 더블클릭해도 산다.
+  overlay.addEventListener('dblclick', (e) => {
+    const t = pick(e);
+    if (t) { e.preventDefault(); _shopSelectedItemId = t.dataset.id; _shopBuy(t.dataset.id); renderShopPanel(true); }
+  });
+  // 117차: 원작처럼 아이템 위에 마우스를 올리면 이름·가격·능력치·효과 말풍선.
+  const tip = document.createElement('div'); tip.id = 'shopTip'; tip.className = 'shop-tip'; document.body.appendChild(tip);
+  overlay.addEventListener('mousemove', (e) => {
+    const t = pick(e); const item = t && ITEM_DATA[t.dataset.id];
+    if (!item) { tip.style.display = 'none'; return; }
+    if (tip.dataset.id !== item.id) {
+      tip.dataset.id = item.id;
+      const cost = _shopPayCost(controller, item);
+      tip.innerHTML = `<div class="tip-head">${_shopIconHtml(item)}<div><div class="tip-name">${_shopEsc(item.nameKo)}</div><div class="tip-cost">${item.trinket ? '기본 장착' : `${cost.toLocaleString()} GOLD`}</div></div></div>${_shopDescHtml(item)}`;
+    }
+    tip.style.display = 'block';
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = `${Math.min(window.innerWidth - w - 8, e.clientX + 16)}px`;
+    tip.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, e.clientY - h / 2))}px`;
+  });
+  overlay.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
   overlay.addEventListener('contextmenu', (e) => {
     const t = pick(e);
     if (t) { e.preventDefault(); _shopSelectedItemId = t.dataset.id; _shopBuy(t.dataset.id); renderShopPanel(true); }

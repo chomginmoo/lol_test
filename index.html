@@ -597,6 +597,14 @@
   @media (max-width:900px){ .sb-head, .sb-row{ grid-template-columns:44px 120px 1fr 90px 44px 64px; gap:6px; padding:0 10px; } .sb-hpbar{ width:80px; } }
 
   /* 56차: 원작처럼 레벨 업 표시는 칸 위(아이콘을 가리지 않게), 랭크 표시는 칸 아래 */
+  /* 117차: 상점 아이템 말풍선(원작) */
+  .shop-tip{ position:fixed; display:none; z-index:200; width:290px; padding:10px 12px; background:#010a13; border:1px solid #785a28; box-shadow:0 0 0 1px #000, 0 6px 18px rgba(0,0,0,0.8); color:#a09b8c; font:12px/1.45 'Noto Sans KR', sans-serif; pointer-events:none; }
+  .shop-tip .tip-head{ display:flex; gap:9px; align-items:center; margin-bottom:6px; padding-bottom:6px; border-bottom:1px solid #1e282d; }
+  .shop-tip .tip-head .shop-icon{ width:40px; height:40px; flex:none; }
+  .shop-tip .tip-name{ color:#f0e6d2; font-weight:700; font-size:14px; }
+  .shop-tip .tip-cost{ color:#c8aa6e; font-weight:700; }
+  .shop-tip .sd-stats{ margin:0 0 4px; padding:0; list-style:none; color:#f0e6d2; }
+  .shop-tip .sd-passives p{ margin:3px 0; }
   /* 117차: 아래 HUD를 원작처럼 - 기본 10% 작게, 레벨 원은 초상화 아래 가운데, 아이템 칸 아래 골드 줄(골드 = 상점 단추) + 귀환 단추, 자원 없는 챔피언은 빈 회색 바 */
   #hud{ zoom:calc(var(--hud-scale,1) * 0.9) !important; }
   .portrait-level{ right:auto !important; left:50%; transform:translateX(-50%); bottom:-2px !important; }
@@ -40596,11 +40604,14 @@ function setShopOpen(open) {
   clearInterval(_shopTicker);
   _shopTicker = null;
   if (_shopOpen) {
+    // 117차: 원작처럼 상점을 열면 추천 쪽으로 연다(검색어가 있으면 모든 아이템 그대로).
+    if (!_shopSearch) _shopTab = 'rec';
     _shopRenderCats();
     _shopRenderGrid();
     // 걸어서 기지에 들어가고 나가는 것은 이벤트가 없으니 열려 있는 동안만 가볍게 확인한다.
     _shopTicker = setInterval(() => renderShopPanel(false), 250);
   } else {
+    const tip = document.getElementById('shopTip'); if (tip) tip.style.display = 'none';
     const search = _shopEl('shopSearch');
     if (search && document.activeElement === search) search.blur();
   }
@@ -40672,6 +40683,27 @@ function isShopOpen() { return _shopOpen; }
       renderShopPanel(true);
     }
   });
+  // 117차: 원작처럼 아이템을 더블클릭해도 산다.
+  overlay.addEventListener('dblclick', (e) => {
+    const t = pick(e);
+    if (t) { e.preventDefault(); _shopSelectedItemId = t.dataset.id; _shopBuy(t.dataset.id); renderShopPanel(true); }
+  });
+  // 117차: 원작처럼 아이템 위에 마우스를 올리면 이름·가격·능력치·효과 말풍선.
+  const tip = document.createElement('div'); tip.id = 'shopTip'; tip.className = 'shop-tip'; document.body.appendChild(tip);
+  overlay.addEventListener('mousemove', (e) => {
+    const t = pick(e); const item = t && ITEM_DATA[t.dataset.id];
+    if (!item) { tip.style.display = 'none'; return; }
+    if (tip.dataset.id !== item.id) {
+      tip.dataset.id = item.id;
+      const cost = _shopPayCost(controller, item);
+      tip.innerHTML = `<div class="tip-head">${_shopIconHtml(item)}<div><div class="tip-name">${_shopEsc(item.nameKo)}</div><div class="tip-cost">${item.trinket ? '기본 장착' : `${cost.toLocaleString()} GOLD`}</div></div></div>${_shopDescHtml(item)}`;
+    }
+    tip.style.display = 'block';
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = `${Math.min(window.innerWidth - w - 8, e.clientX + 16)}px`;
+    tip.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, e.clientY - h / 2))}px`;
+  });
+  overlay.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
   overlay.addEventListener('contextmenu', (e) => {
     const t = pick(e);
     if (t) { e.preventDefault(); _shopSelectedItemId = t.dataset.id; _shopBuy(t.dataset.id); renderShopPanel(true); }
