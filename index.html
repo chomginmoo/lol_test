@@ -597,6 +597,7 @@
   @media (max-width:900px){ .sb-head, .sb-row{ grid-template-columns:44px 120px 1fr 90px 44px 64px; gap:6px; padding:0 10px; } .sb-hpbar{ width:80px; } }
 
   /* 56차: 원작처럼 레벨 업 표시는 칸 위(아이콘을 가리지 않게), 랭크 표시는 칸 아래 */
+  .skillSlot.unlearned{ box-shadow: inset 0 0 0 200px rgba(0,0,0,0.62) !important; } /* 117차: 배우지 않은 스킬은 어둡게(원작) - 배경 그림 위·글자 아래 */
   .skillSlot .lvlUp{
     position:absolute; left:50%; top:-21px; transform:translateX(-50%); width:30px; height:17px; z-index:4; padding:0; cursor:pointer;
     border:1px solid #f0d899; border-radius:3px 3px 0 0; background:linear-gradient(180deg,#e9cd86,#b8954f); color:#1a1408;
@@ -1582,6 +1583,11 @@ const BASE_UNIT = 1.0;
    싸우는 아군/적군 유닛을 추가하지 않는다(요청 시 확인된 범위).
    ============================================================ */
 const PLAYER_TEAM = 'BLUE';
+// 117차: 실전 시작인가(로비·사이트 접속) - 시험용 주소(?nolobby, 브라우저 점검 도구)와 노드 단위 테스트는 예전 연습장 규칙
+// (가운데 시작·허수아비 3개·Q/W/E/R 1랭크)을 그대로 쓴다. ?match=1이면 시험 주소에서도 실전 규칙.
+function isMatchMode() {
+  try { if (typeof location === 'undefined') return false; const q = new URLSearchParams(location.search); return q.has('match') || !q.has('nolobby'); } catch (e) { return false; }
+}
 const ENEMY_TEAM = 'RED';
 // 두 유닛이 같은 팀인지/다른 팀인지 - `.team` 필드가 있는 어떤 유닛
 // 쌍에도 쓸 수 있는 generic 판정(플레이어/더미/미니언/포탑/억제기/넥서스
@@ -14932,6 +14938,11 @@ class CharacterController {
     // 요청 1: "R은 레벨 6/11/16에서만 랭크업 가능" - 1랭크는 위 생성자
     // 주석대로 이미 미리 지급돼 있으므로(테스트 편의), 이 게이트는 2/3
     // 랭크(레벨 11/16)에만 실질적으로 걸린다.
+    // 117차: 실전 규칙(원작) - 기본 스킬 N랭크는 레벨 2N-1부터, R 1랭크는 6레벨부터.
+    if (typeof isMatchMode === 'function' && isMatchMode()) {
+      const need = slot === 'R' ? ({ 1: 6, 2: 11, 3: 16 })[current + 1] : 2 * (current + 1) - 1;
+      if (need && this.champLevel < need) { if (typeof controller !== 'undefined' && this === controller) showSkillToast(`${slot} ${current + 1}랭크는 레벨 ${need}부터 배울 수 있습니다`); return false; }
+    }
     if (slot === 'R') {
       const requiredLevel = R_RANK_LEVEL_GATE[current + 1];
       if (requiredLevel && this.champLevel < requiredLevel) {
@@ -31942,7 +31953,9 @@ function _updateSkillLevelUpButtons(champion) {
     const cur = (champion.skillLevels && champion.skillLevels[key]) || 0;
     const cap = key === 'R' ? 3 : 5;
     const gate = key === 'R' ? R_RANK_LEVEL_GATE[cur + 1] : null;
-    const can = sp > 0 && cur < cap && !(gate && champion.champLevel < gate);
+    const mGate = (typeof isMatchMode === 'function' && isMatchMode()) ? (key === 'R' ? ({ 1: 6, 2: 11, 3: 16 })[cur + 1] : 2 * (cur + 1) - 1) : null; // 117차: 원작 랭크 해금 레벨
+    const can = sp > 0 && cur < cap && !(gate && champion.champLevel < gate) && !(mGate && champion.champLevel < mGate);
+    slot.classList.toggle('unlearned', cur <= 0); // 117차: 배우지 않은 스킬은 어둡게(원작)
     let btn = slot.querySelector('.lvlUp');
     if (!btn) {
       btn = document.createElement('button');
@@ -43642,9 +43655,12 @@ async function bootstrapChampion(gltf, fileName) {
   if (dummy) removeDummyVisual(dummy);
   dummy = null;
   if (typeof clearPlacedDummies === 'function') clearPlacedDummies();
-  dummy = createDummyEnemy(new THREE.Vector3(0, 0, -6));
-  placedDummies.push(createDummyEnemy(new THREE.Vector3(-4, 0, -6)));
-  placedDummies.push(createDummyEnemy(new THREE.Vector3(4, 0, -6)));
+  // 117차: 실전 시작에서는 맵에 허수아비를 두지 않는다(원작). 시험 주소(?nolobby)는 점검 도구가 쓰므로 그대로 둔다.
+  if (!(typeof isMatchMode === 'function' && isMatchMode())) {
+    dummy = createDummyEnemy(new THREE.Vector3(0, 0, -6));
+    placedDummies.push(createDummyEnemy(new THREE.Vector3(-4, 0, -6)));
+    placedDummies.push(createDummyEnemy(new THREE.Vector3(4, 0, -6)));
+  }
   // 칼바람 나락 포탑을 새 얼음 라인(HOWLING ABYSS MAP, X=0 중앙선)을 따라
   // RED/BLUE 양 진영에 대칭 배치한다(요청 문서 2/3절 - 방향 통일 + 양쪽 기지).
   // 요청(사용자 재지적 - 실제 미니맵 확인) - 우물(기지)은 소환/귀환
@@ -43665,6 +43681,11 @@ async function bootstrapChampion(gltf, fileName) {
     controller.recomputeStats(); controller.hp = controller.maxHp; controller.mp = controller.maxMp;
     updateBars(controller); if (typeof updateExpUI === 'function') updateExpUI(controller);
   }
+  // 117차: 실전 시작은 원작처럼 스킬을 하나도 배우지 않은 채 레벨만큼 스킬 포인트를 갖고 시작한다(칼바람 3레벨 → 3개).
+  if (typeof isMatchMode === 'function' && isMatchMode()) {
+    controller.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; controller.skillPoints = controller.champLevel || 1;
+    if (typeof updateExpUI === 'function') updateExpUI(controller);
+  }
   applyChampionCarry(controller, carry); // 90차: 이전 챔피언의 골드·아이템·점수·소환사 주문·죽음 상태
   updateGoldDisplay(); if (typeof updateItemUI === 'function') updateItemUI(controller); updateBars(controller);
   if (typeof updateSummonerUI === 'function') updateSummonerUI(controller);
@@ -43674,8 +43695,11 @@ async function bootstrapChampion(gltf, fileName) {
   // 설계대로 항상 PLAYER_TEAM(BLUE) 소속이다. 위에서 우물(NEXUS_WELL)이
   // 이미 다 만들어진 뒤라 실제 좌표를 그대로 읽어올 수 있다 - 좌표를
   // 또 하드코딩하지 않고, 우물 위치가 나중에 바뀌어도 자동으로 따라간다.
-  // 연습용 허수아비가 다리 가운데에 있으므로 중앙에서 시작한다(원작 출발점은 분수 - 20차에도 바꾸지 않음).
-  root.position.set(0, 0, 0);
+  // 117차: 실전 시작은 원작처럼 자기 진영 우물(분수)에서 시작한다. 시험 주소는 예전처럼 허수아비 앞 가운데.
+  if (typeof isMatchMode === 'function' && isMatchMode() && typeof getTeamSpawnPosition === 'function') {
+    root.position.copy(getTeamSpawnPosition(controller.team || PLAYER_TEAM));
+    if (typeof snapCameraTo === 'function') snapCameraTo(root.position);
+  } else root.position.set(0, 0, 0);
 
   loadingEl.classList.remove('show');
   glbEntryEl.classList.remove('show');
@@ -45659,6 +45683,7 @@ function _buildEnemyBot(gltf, championId, opts) {
 function _botResetForGame(bot, opts = {}) {
   const level = opts.level || ((typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned) ? 3 : bot.champLevel || 1);
   bot.champLevel = Math.max(1, Math.min(18, level)); bot.currentExp = 0; bot.skillPoints = 0;
+  if (typeof isMatchMode === 'function' && isMatchMode()) { bot.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; bot.skillPoints = bot.champLevel; if (bot.brain && bot.brain._spendSkillPoints) bot.brain._spendSkillPoints(); } // 117차: 플레이어와 같은 시작 규칙
   bot.items = []; bot.gold = 0; bot._startingGoldGiven = false; bot.score = { kills: 0, deaths: 0, assists: 0, cs: 0 }; bot._bounty = 0;
   if (typeof grantStartingGold === 'function' && typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned) grantStartingGold(bot);
   if (typeof recomputeItemStats === 'function') recomputeItemStats(bot);

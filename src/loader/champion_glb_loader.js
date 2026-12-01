@@ -371,9 +371,12 @@ async function bootstrapChampion(gltf, fileName) {
   if (dummy) removeDummyVisual(dummy);
   dummy = null;
   if (typeof clearPlacedDummies === 'function') clearPlacedDummies();
-  dummy = createDummyEnemy(new THREE.Vector3(0, 0, -6));
-  placedDummies.push(createDummyEnemy(new THREE.Vector3(-4, 0, -6)));
-  placedDummies.push(createDummyEnemy(new THREE.Vector3(4, 0, -6)));
+  // 117차: 실전 시작에서는 맵에 허수아비를 두지 않는다(원작). 시험 주소(?nolobby)는 점검 도구가 쓰므로 그대로 둔다.
+  if (!(typeof isMatchMode === 'function' && isMatchMode())) {
+    dummy = createDummyEnemy(new THREE.Vector3(0, 0, -6));
+    placedDummies.push(createDummyEnemy(new THREE.Vector3(-4, 0, -6)));
+    placedDummies.push(createDummyEnemy(new THREE.Vector3(4, 0, -6)));
+  }
   // 칼바람 나락 포탑을 새 얼음 라인(HOWLING ABYSS MAP, X=0 중앙선)을 따라
   // RED/BLUE 양 진영에 대칭 배치한다(요청 문서 2/3절 - 방향 통일 + 양쪽 기지).
   // 요청(사용자 재지적 - 실제 미니맵 확인) - 우물(기지)은 소환/귀환
@@ -394,6 +397,11 @@ async function bootstrapChampion(gltf, fileName) {
     controller.recomputeStats(); controller.hp = controller.maxHp; controller.mp = controller.maxMp;
     updateBars(controller); if (typeof updateExpUI === 'function') updateExpUI(controller);
   }
+  // 117차: 실전 시작은 원작처럼 스킬을 하나도 배우지 않은 채 레벨만큼 스킬 포인트를 갖고 시작한다(칼바람 3레벨 → 3개).
+  if (typeof isMatchMode === 'function' && isMatchMode()) {
+    controller.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; controller.skillPoints = controller.champLevel || 1;
+    if (typeof updateExpUI === 'function') updateExpUI(controller);
+  }
   applyChampionCarry(controller, carry); // 90차: 이전 챔피언의 골드·아이템·점수·소환사 주문·죽음 상태
   updateGoldDisplay(); if (typeof updateItemUI === 'function') updateItemUI(controller); updateBars(controller);
   if (typeof updateSummonerUI === 'function') updateSummonerUI(controller);
@@ -403,8 +411,11 @@ async function bootstrapChampion(gltf, fileName) {
   // 설계대로 항상 PLAYER_TEAM(BLUE) 소속이다. 위에서 우물(NEXUS_WELL)이
   // 이미 다 만들어진 뒤라 실제 좌표를 그대로 읽어올 수 있다 - 좌표를
   // 또 하드코딩하지 않고, 우물 위치가 나중에 바뀌어도 자동으로 따라간다.
-  // 연습용 허수아비가 다리 가운데에 있으므로 중앙에서 시작한다(원작 출발점은 분수 - 20차에도 바꾸지 않음).
-  root.position.set(0, 0, 0);
+  // 117차: 실전 시작은 원작처럼 자기 진영 우물(분수)에서 시작한다. 시험 주소는 예전처럼 허수아비 앞 가운데.
+  if (typeof isMatchMode === 'function' && isMatchMode() && typeof getTeamSpawnPosition === 'function') {
+    root.position.copy(getTeamSpawnPosition(controller.team || PLAYER_TEAM));
+    if (typeof snapCameraTo === 'function') snapCameraTo(root.position);
+  } else root.position.set(0, 0, 0);
 
   loadingEl.classList.remove('show');
   glbEntryEl.classList.remove('show');

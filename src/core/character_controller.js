@@ -603,6 +603,11 @@ class CharacterController {
     // 요청 1: "R은 레벨 6/11/16에서만 랭크업 가능" - 1랭크는 위 생성자
     // 주석대로 이미 미리 지급돼 있으므로(테스트 편의), 이 게이트는 2/3
     // 랭크(레벨 11/16)에만 실질적으로 걸린다.
+    // 117차: 실전 규칙(원작) - 기본 스킬 N랭크는 레벨 2N-1부터, R 1랭크는 6레벨부터.
+    if (typeof isMatchMode === 'function' && isMatchMode()) {
+      const need = slot === 'R' ? ({ 1: 6, 2: 11, 3: 16 })[current + 1] : 2 * (current + 1) - 1;
+      if (need && this.champLevel < need) { if (typeof controller !== 'undefined' && this === controller) showSkillToast(`${slot} ${current + 1}랭크는 레벨 ${need}부터 배울 수 있습니다`); return false; }
+    }
     if (slot === 'R') {
       const requiredLevel = R_RANK_LEVEL_GATE[current + 1];
       if (requiredLevel && this.champLevel < requiredLevel) {

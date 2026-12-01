@@ -225,7 +225,9 @@ function _updateSkillLevelUpButtons(champion) {
     const cur = (champion.skillLevels && champion.skillLevels[key]) || 0;
     const cap = key === 'R' ? 3 : 5;
     const gate = key === 'R' ? R_RANK_LEVEL_GATE[cur + 1] : null;
-    const can = sp > 0 && cur < cap && !(gate && champion.champLevel < gate);
+    const mGate = (typeof isMatchMode === 'function' && isMatchMode()) ? (key === 'R' ? ({ 1: 6, 2: 11, 3: 16 })[cur + 1] : 2 * (cur + 1) - 1) : null; // 117차: 원작 랭크 해금 레벨
+    const can = sp > 0 && cur < cap && !(gate && champion.champLevel < gate) && !(mGate && champion.champLevel < mGate);
+    slot.classList.toggle('unlearned', cur <= 0); // 117차: 배우지 않은 스킬은 어둡게(원작)
     let btn = slot.querySelector('.lvlUp');
     if (!btn) {
       btn = document.createElement('button');
