@@ -59,7 +59,15 @@ const CHAMP = process.env.CHAMP || 'gwen';
   const bot = (fn) => host.evaluate(fn);
   r.champ = await guest.evaluate(() => window.controller.championId);
   check('guest plays ' + CHAMP, r.champ === CHAMP);
-  if (CHAMP === 'gwen') {
+  if (CHAMP === 'darius') { // 114차: 다리우스 원작 텍스처 이펙트가 참가자 화면에도 만들어지는가(netMirror via → 참가자 쪽 _dariusFx)
+    const m0 = await guest.evaluate(() => window.netState.mirrors ? window.netState.mirrors.size : 0);
+    await cast('Q'); await realWait(guest, 500 + 4 * LAG);
+    const m1 = await guest.evaluate(() => window.netState.mirrors ? window.netState.mirrors.size : 0);
+    await realWait(guest, 900);
+    const hp0 = await hostHp();
+    r.dariusQ = { m0, m1 };
+    check('guest Q (Darius): windup ring / swing / hit effects are mirrored to the guest', m1 > m0);
+  } else if (CHAMP === 'gwen') {
     // Q: 방장 가렌(앞 600)이 맞고, 쿨이 참가자에게 보인다
     await host.evaluate(() => { const c = window.controller; c.root.position.set(window.__e2e.lolRangeToWorld(50), 0, 0); c.targetPos = null; }); // 그웬 Q는 앞 465까지 - 400 거리로
     await realWait(guest, 300 + 4 * LAG);

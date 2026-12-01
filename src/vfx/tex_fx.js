@@ -56,7 +56,8 @@ function texFxGroundRing(path, outer, innerFrac, opts = {}) {
 // 카메라를 보는 판(섬광·핏방울).
 function texFxSprite(path, size, opts = {}) {
   const s = new THREE.Sprite(texFxMaterial(path, Object.assign({}, opts, { sprite: true })));
-  s.scale.set(size, size, 1); s.renderOrder = opts.renderOrder != null ? opts.renderOrder : 5;
+  if (opts.overlay) s.material.depthTest = false; // 섬광: 캐릭터 몸에 가려지지 않게 위에 덮어 그린다(원작 적중 섬광)
+  s.scale.set(size, size, 1); s.renderOrder = opts.renderOrder != null ? opts.renderOrder : (opts.overlay ? 20 : 5);
   return s;
 }
 // 0→1→0 모양 봉우리(t0까지 올라가 t1부터 내려감).

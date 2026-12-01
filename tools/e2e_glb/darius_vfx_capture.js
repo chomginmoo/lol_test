@@ -1,6 +1,7 @@
 // 114차: 다리우스 원작 이펙트 확인용 연속 촬영 - 원작 위키 영상과 같은 장면(적 둘: 날 거리·자루 거리)을 만들고 스킬을 써서
 // 매 프레임 화면을 찍는다. 결과: <outdir>/<skill>_NN.png, <outdir>/<skill>_meta.json(프레임별 게임 시각·이펙트 수·오류).
 // 사용법: THREE_DIR=<three package> node tools/e2e_glb/darius_vfx_capture.js <outdir> [Q|W|E|R|P ...]   (E2E_HIDE_MAP=1이면 맵 없이 빠르게)
+// 주의: 가상 시간을 쓴 뒤엔 실제 시간으로 못 돌아오므로 스킬 하나씩 따로 실행한다(for s in Q W E R P; do ... $s; done).
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const fs = require('fs');
 const path = require('path');

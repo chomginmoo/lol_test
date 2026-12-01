@@ -8629,7 +8629,8 @@ function texFxGroundRing(path, outer, innerFrac, opts = {}) {
 // 카메라를 보는 판(섬광·핏방울).
 function texFxSprite(path, size, opts = {}) {
   const s = new THREE.Sprite(texFxMaterial(path, Object.assign({}, opts, { sprite: true })));
-  s.scale.set(size, size, 1); s.renderOrder = opts.renderOrder != null ? opts.renderOrder : 5;
+  if (opts.overlay) s.material.depthTest = false; // 섬광: 캐릭터 몸에 가려지지 않게 위에 덮어 그린다(원작 적중 섬광)
+  s.scale.set(size, size, 1); s.renderOrder = opts.renderOrder != null ? opts.renderOrder : (opts.overlay ? 20 : 5);
   return s;
 }
 // 0→1→0 모양 봉우리(t0까지 올라가 t1부터 내려감).
@@ -18816,13 +18817,21 @@ CharacterController.prototype._dfx_qSwing = function(fx) {
 CharacterController.prototype._dfx_hit = function(fx, pos, blade) {
   const p = _dfxV(pos); const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
   const U = BASE_UNIT;
-  const white = texFxSprite(DFX('darius_hiteffect.png'), U * (blade ? 1.5 : 0.9), { additive: true, opacity: 0.9 });
+  // 원작 영상: 날에 맞은 적에게 몸집만 한 흰 별빛 섬광(약 0.2초) + 붉은 십자 별빛, 그 뒤 몸 주변으로 붉은 피가 크게 튄다(약 1초).
+  const W0 = U * (blade ? 2.6 : 1.1), S0 = U * (blade ? 2.8 : 1.2);
+  const white = texFxSprite(DFX('darius_hiteffect.png'), W0, { additive: true, opacity: 1 , overlay: true });
   white.position.y = U * 0.8;
-  const star = texFxSprite(DFX('red_flash_01.png'), U * (blade ? 1.9 : 1.0), { additive: true, color: 0xff3a24, opacity: 0.9 });
+  const star = texFxSprite(DFX('red_flash_01.png'), S0, { additive: true, color: 0xff4a30, opacity: 1 , overlay: true });
   star.position.y = U * 0.85; g.add(white, star);
+  const spray = [];
+  if (blade) for (let i = 0; i < 4; i++) { // 서 있는 높이에서 튀는 피(카메라를 보는 판)
+    const s = texFxSprite(DFX('darius_acidsplatter32.png'), U * (0.7 + Math.random() * 0.5), { color: 0xc00808, opacity: 0 });
+    s.material.rotation = Math.random() * 6.28; s.position.set((Math.random() - 0.5) * U * 0.6, U * (0.6 + Math.random() * 0.6), (Math.random() - 0.5) * U * 0.6);
+    s.userData.d = i * 0.03; spray.push(s); g.add(s);
+  }
   let splat = null; const drops = [];
   if (blade) {
-    splat = texFxGroundQuad(DFX('darius_acidsplatter32.png'), lolRangeToWorld(170), { color: 0x6e0505, opacity: 0.85, y: 0.035 });
+    splat = texFxGroundQuad(DFX('darius_acidsplatter32.png'), lolRangeToWorld(230), { color: 0x9a0606, opacity: 0.9, y: 0.035 });
     splat.rotation.z = Math.random() * Math.PI * 2; g.add(splat);
     for (let i = 0; i < 7; i++) {
       const s = texFxSprite(DFX('darius_blurdrops_deep_red.png'), U * (0.22 + Math.random() * 0.14), { opacity: 1, color: 0xd01010, frame: [4, 4, (Math.random() * 16) | 0] }); // 투명 배경 핏방울(bleed_blood_drop은 검은 배경 아이콘)
@@ -18833,9 +18842,10 @@ CharacterController.prototype._dfx_hit = function(fx, pos, blade) {
   }
   fx.add({ obj: g, life: blade ? 1.3 : 0.3, update: (e, dt, k) => {
     const tf = e.t;
-    const pop = Math.max(0, 1 - tf / 0.18);
-    white.material.opacity = 0.95 * pop; white.scale.setScalar(U * (blade ? 1.5 : 0.9) * (0.7 + 0.5 * (1 - pop)));
-    star.material.opacity = 0.9 * Math.max(0, 1 - tf / 0.25); star.material.rotation = tf * 2;
+    const pop = Math.max(0, 1 - tf / 0.22);
+    white.material.opacity = pop; white.scale.setScalar(W0 * (0.75 + 0.45 * (1 - pop)));
+    star.material.opacity = Math.max(0, 1 - tf / 0.3); star.material.rotation = tf * 2;
+    for (const s of spray) { const t = tf - s.userData.d; s.material.opacity = t < 0 ? 0 : 0.95 * (t < 0.5 ? 1 : Math.max(0, 1 - (t - 0.5) / 0.5)); s.scale.setScalar(s.scale.x * (1 + dt * 0.6)); s.position.y -= dt * U * 0.5; }
     if (splat) { const grow = Math.min(1, tf / 0.12); splat.scale.setScalar(0.5 + 0.5 * grow); splat.material.opacity = 0.85 * (tf < 0.8 ? 1 : Math.max(0, 1 - (tf - 0.8) / 0.5)); }
     for (const s of drops) { if (s.position.y <= 0.02) { s.material.opacity = Math.max(0, s.material.opacity - dt * 2); continue; } s.userData.v.y -= U * 9 * dt; s.position.addScaledVector(s.userData.v, dt); if (s.position.y < 0.02) s.position.y = 0.02; }
   } });
@@ -18888,9 +18898,9 @@ CharacterController.prototype._dfx_wHit = function(fx, pos) { return this._dfx_h
 CharacterController.prototype._dfx_ePull = function(fx, pos, toward) {
   const p = _dfxV(pos), t = _dfxV(toward), U = BASE_UNIT;
   const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
-  const fire = texFxSprite(DFX('darius_env_mb_brazierfire_glow.png'), U * 1.4, { additive: true, color: 0xffb070, opacity: 0.95 });
+  const fire = texFxSprite(DFX('darius_env_mb_brazierfire_glow.png'), U * 1.4, { additive: true, color: 0xffb070, opacity: 0.95, overlay: true });
   fire.position.y = U * 0.8;
-  const star = texFxSprite(DFX('red_flash_01.png'), U * 1.4, { additive: true, color: 0xff2a1a, opacity: 0.9 });
+  const star = texFxSprite(DFX('red_flash_01.png'), U * 1.4, { additive: true, color: 0xff2a1a, opacity: 0.9, overlay: true });
   star.position.y = U * 0.85; g.add(fire, star);
   const dx = t.x - p.x, dz = t.z - p.z, drops = [];
   for (let i = 0; i < 6; i++) {
@@ -18913,8 +18923,8 @@ CharacterController.prototype._dfx_rImpact = function(fx, pos) {
   const blood = texFxGroundQuad(DFX('darius_props_ult_blood_spatter_ground.png'), lolRangeToWorld(520), { color: 0xffffff, opacity: 0, y: 0.036 });
   blood.rotation.z = Math.random() * 6.28;
   const swipe = texFxGroundQuad(DFX('darius_base_r_sion_base_w_hit_circle_swipe.png'), lolRangeToWorld(420), { color: 0xff3020, opacity: 0, additive: true, y: 0.045 });
-  const star = texFxSprite(DFX('red_flash_01.png'), U * 3.2, { additive: true, color: 0xff2414, opacity: 1 }); star.position.y = U * 0.9;
-  const flash = texFxSprite(DFX('darius_sru_chaos_activation_flash.png'), U * 2.6, { additive: true, color: 0xff4030, opacity: 1 }); flash.position.y = U * 1.2;
+  const star = texFxSprite(DFX('red_flash_01.png'), U * 3.2, { additive: true, color: 0xff2414, opacity: 1, overlay: true }); star.position.y = U * 0.9;
+  const flash = texFxSprite(DFX('darius_sru_chaos_activation_flash.png'), U * 2.6, { additive: true, color: 0xff4030, opacity: 1, overlay: true }); flash.position.y = U * 1.2;
   g.add(shadow, blood, swipe, star, flash);
   const shards = [];
   for (let i = 0; i < 12; i++) {
