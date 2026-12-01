@@ -516,6 +516,7 @@ async function _netHostStartMatch(st) {
   _netStatus(`${st.guestName} 참가 - 게임 준비 중`);
   try {
     if (st.remote) { removeEnemyBot(st.remote); st.remote = null; }
+    if (typeof window !== 'undefined') window.__matchMode = false; // 117차: 온라인 1:1은 아직 예전 시작 규칙(스킬 1랭크씩) - 실전 규칙은 로비 혼자 하기
     await _netResetGameAndWait();
     if (netState !== st) return;
     _netClearPracticeUnits();

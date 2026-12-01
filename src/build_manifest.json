@@ -98,6 +98,7 @@
     "src/core/game_screen_ui.js",
     "src/core/death_screen_ui.js",
     "src/core/announcer_ui.js",
+    "src/core/world_hud_rings.js",
     "src/loader/champion_glb_loader.js",
     "src/core/bot_brain.js",
     "src/world/enemy_bot.js",

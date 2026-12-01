@@ -129,8 +129,21 @@ const BASE_UNIT = 1.0;
 const PLAYER_TEAM = 'BLUE';
 // 117차: 실전 시작인가(로비·사이트 접속) - 시험용 주소(?nolobby, 브라우저 점검 도구)와 노드 단위 테스트는 예전 연습장 규칙
 // (가운데 시작·허수아비 3개·Q/W/E/R 1랭크)을 그대로 쓴다. ?match=1이면 시험 주소에서도 실전 규칙.
+// 117차(수정): 로비에서 "게임 시작"을 눌렀을 때만 실전(점검 도구는 로비를 거치지 않고 챔피언 목록으로 불러오므로 예전 규칙 그대로).
 function isMatchMode() {
-  try { if (typeof location === 'undefined') return false; const q = new URLSearchParams(location.search); return q.has('match') || !q.has('nolobby'); } catch (e) { return false; }
+  if (typeof window !== 'undefined' && window.__matchMode != null) return !!window.__matchMode;
+  try { if (typeof location === 'undefined') return false; return new URLSearchParams(location.search).has('match'); } catch (e) { return false; }
+}
+// 실전 시작 상태로(로비 시작 - 같은 챔피언이라 다시 불러오지 않을 때도): 허수아비 치우기, 3레벨·스킬 0개·포인트 3, 우물로.
+function applyMatchStart(ctrl) {
+  if (!ctrl) return;
+  if (typeof dummy !== 'undefined' && dummy && typeof removeDummyVisual === 'function') { removeDummyVisual(dummy); dummy = null; }
+  if (typeof clearPlacedDummies === 'function') clearPlacedDummies();
+  if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && ctrl.champLevel < 3) { ctrl.champLevel = 3; ctrl.currentExp = 0; ctrl.recomputeStats(); ctrl.hp = ctrl.maxHp; ctrl.mp = ctrl.maxMp; }
+  ctrl.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; ctrl.skillPoints = ctrl.champLevel || 1;
+  if (typeof getTeamSpawnPosition === 'function' && ctrl.root) { ctrl.root.position.copy(getTeamSpawnPosition(ctrl.team || PLAYER_TEAM)); ctrl.targetPos = null; if (typeof snapCameraTo === 'function') snapCameraTo(ctrl.root.position); }
+  if (typeof updateBars === 'function') updateBars(ctrl);
+  if (typeof updateExpUI === 'function') updateExpUI(ctrl);
 }
 const ENEMY_TEAM = 'RED';
 // 두 유닛이 같은 팀인지/다른 팀인지 - `.team` 필드가 있는 어떤 유닛
@@ -42106,6 +42119,42 @@ function _annFeed(killer, victim) {
 }
 function resetAnnouncer() { _announce.queue = []; _announce.firstBloodDone = false; _announce.stats = new WeakMap(); if (_announce.feed) _announce.feed.innerHTML = ''; }
 
+/* ===== src/core/world_hud_rings.js ===== */
+/* world_hud_rings.js — 117차: 원작 사거리 UI + 게임 시작 알림.
+ *  - 평타 사거리 원: A(공격 이동)를 누른 동안(또는 설정 "평타 사거리 항상 표시") 내 챔피언 둘레에 얇은 하늘색 원.
+ *    반경 = 평타 사거리 + 내 몸 반경(원작처럼 가장자리끼리 재는 사거리이므로 원 가장자리에 대상이 닿으면 칠 수 있다).
+ *  - 게임 시작 알림(칼바람): "칼바람 나락에 오신 것을 환영합니다!" → 첫 웨이브 30초 전 "미니언 생성까지 30초 남았습니다!" → "미니언이 생성되었습니다!"
+ */
+let _aaRing = null, _aaRingR = -1;
+function tickAttackRangeRing() {
+  const c = typeof controller !== 'undefined' ? controller : null;
+  if (!c || !c.root || typeof THREE === 'undefined' || typeof THREE.RingGeometry !== 'function') return;
+  const always = typeof optionsState !== 'undefined' && optionsState && optionsState.showAttackRange;
+  const armed = typeof attackMoveArmed !== 'undefined' && attackMoveArmed;
+  const show = (always || armed) && c.hp > 0 && c.stats && c.stats.attackRange > 0;
+  if (!show) { if (_aaRing) _aaRing.visible = false; return; }
+  const R = c.stats.attackRange + (typeof getCollisionRadius === 'function' ? getCollisionRadius(c) : 0);
+  if (!_aaRing || Math.abs(R - _aaRingR) > 1e-3) {
+    if (_aaRing) { _aaRing.parent && _aaRing.parent.remove(_aaRing); _aaRing.geometry.dispose(); }
+    else { _aaRing = null; }
+    const geo = new THREE.RingGeometry(Math.max(0.01, R - 0.045), R, 128, 1);
+    const mat = _aaRing ? _aaRing.material : new THREE.MeshBasicMaterial({ color: 0x9ad8ff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
+    _aaRing = new THREE.Mesh(geo, mat); _aaRing.rotation.x = -Math.PI / 2; _aaRing.renderOrder = 4; scene.add(_aaRing); _aaRingR = R;
+  }
+  _aaRing.visible = true; _aaRing.material.opacity = armed ? 0.9 : 0.55;
+  _aaRing.position.set(c.root.position.x, 0.07, c.root.position.z);
+}
+const _gameStartAnn = { welcome: false, t30: false, spawned: false };
+function tickGameStartAnnouncements() {
+  if (typeof announceText !== 'function' || typeof getTurretGameTimeSec !== 'function') return;
+  if (typeof howlingAbyssStructuresSpawned === 'undefined' || !howlingAbyssStructuresSpawned) return;
+  const t = getTurretGameTimeSec(), first = typeof MINION_FIRST_WAVE_SEC !== 'undefined' ? MINION_FIRST_WAVE_SEC : 50;
+  if (t < 0.5) { _gameStartAnn.welcome = _gameStartAnn.t30 = _gameStartAnn.spawned = false; return; } // 게임 초기화
+  if (!_gameStartAnn.welcome) { _gameStartAnn.welcome = true; if (t < 8) announceText('칼바람 나락에 오신 것을 환영합니다!'); }
+  if (!_gameStartAnn.t30 && t >= first - 30) { _gameStartAnn.t30 = true; if (t < first - 25) announceText('미니언 생성까지 30초 남았습니다!'); }
+  if (!_gameStartAnn.spawned && t >= first) { _gameStartAnn.spawned = true; if (t < first + 5) announceText('미니언이 생성되었습니다!'); }
+}
+
 /* ===== src/loader/champion_glb_loader.js ===== */
 /* ============================================================
    6. CHAMPION GLB LOADING (범용 로더 - 추가 수정사항 10/21/24/25)
@@ -43871,6 +43920,8 @@ function animate() {
     updateDyingMinions(dt);
     if (typeof tickHudItemCooldowns === 'function') tickHudItemCooldowns(controller); // 63차: HUD 아이템 재사용 대기 표시
     if (typeof tickChampionBars === 'function') tickChampionBars(); // 67차: 허수아비 체력바(회복·보호막·리스폰 즉시 반영)
+    if (typeof tickAttackRangeRing === 'function') tickAttackRangeRing(); // 117차: 평타 사거리 원
+    if (typeof tickGameStartAnnouncements === 'function') tickGameStartAnnouncements(); // 117차: 게임 시작 알림
     if (typeof tickDeathScreen === 'function') tickDeathScreen(); // 117차: 죽으면 흑백 화면·부활 시간·체력 바 숨김
     if (typeof tickGameScreen === 'function') tickGameScreen(dt); // 68차: 오른쪽 위 전적 줄·미니맵
     updateInhibitorBuildingAnim(dt);
@@ -45119,6 +45170,7 @@ async function _netHostStartMatch(st) {
   _netStatus(`${st.guestName} 참가 - 게임 준비 중`);
   try {
     if (st.remote) { removeEnemyBot(st.remote); st.remote = null; }
+    if (typeof window !== 'undefined') window.__matchMode = false; // 117차: 온라인 1:1은 아직 예전 시작 규칙(스킬 1랭크씩) - 실전 규칙은 로비 혼자 하기
     await _netResetGameAndWait();
     if (netState !== st) return;
     _netClearPracticeUnits();
@@ -47598,7 +47650,8 @@ function lobbyStart() {
   runeSavePage(champ, page);
   _lobbySave(LOBBY_CHAMP_KEY, champ); _lobbySave(LOBBY_SPELLS_KEY, lobbyState.spells);
   closeLobby();
-  if (typeof controller !== 'undefined' && controller && controller.championId === champ) { runeSetPage(controller, page); lobbyApplyPending(controller, lobbyState.spells); return; }
+  if (typeof window !== 'undefined') window.__matchMode = true; // 117차: 로비 시작 = 실전 규칙
+  if (typeof controller !== 'undefined' && controller && controller.championId === champ) { runeSetPage(controller, page); lobbyApplyPending(controller, lobbyState.spells); if (typeof applyMatchStart === 'function') applyMatchStart(controller); return; }
   lobbyState.pendingSpells = lobbyState.spells.slice();
   if (typeof loadChampionFromLibrary === 'function') loadChampionFromLibrary(champ);
 }
@@ -47959,7 +48012,7 @@ if (typeof window !== 'undefined') { window.openNetLobby = openNetLobby; window.
    ============================================================ */
 const OPTIONS_STORAGE_KEY = 'lolsim.options.v1';
 const OPTIONS_DEFAULTS = {
-  castMode: 'normal', cameraLocked: true, edgeSpeed: 1, rangeIndicator: false, autoAttack: true, attackMoveOnCursor: false, // 83차
+  castMode: 'normal', showAttackRange: false, cameraLocked: true, edgeSpeed: 1, rangeIndicator: false, autoAttack: true, attackMoveOnCursor: false, // 83차
   hudScale: 1, minimapScale: 1, showChampBars: true, showMinionBars: true, showStructBars: true, showFps: true, showRewardText: true,
   showTurretTraits: false, renderScale: 1,
 };
@@ -48038,6 +48091,7 @@ function _optBodyHtml() {
         + _optRow('미니언 체력바', _optCheck('showMinionBars'))
         + _optRow('포탑·억제기·넥서스 체력바', _optCheck('showStructBars'))
         + `<h3>표시</h3>`
+        + _optRow('평타 사거리 항상 표시', _optCheck('showAttackRange'), '끄면 A(공격 이동)를 누른 동안만 - 원작과 같음')
         + _optRow('골드 획득 글자', _optCheck('showRewardText'))
         + _optRow('포탑 상태 글자', _optCheck('showTurretTraits'), '요새화·방패·가열 등(원작에는 없음)');
     case 'video':

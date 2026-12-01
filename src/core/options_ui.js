@@ -9,7 +9,7 @@
    ============================================================ */
 const OPTIONS_STORAGE_KEY = 'lolsim.options.v1';
 const OPTIONS_DEFAULTS = {
-  castMode: 'normal', cameraLocked: true, edgeSpeed: 1, rangeIndicator: false, autoAttack: true, attackMoveOnCursor: false, // 83차
+  castMode: 'normal', showAttackRange: false, cameraLocked: true, edgeSpeed: 1, rangeIndicator: false, autoAttack: true, attackMoveOnCursor: false, // 83차
   hudScale: 1, minimapScale: 1, showChampBars: true, showMinionBars: true, showStructBars: true, showFps: true, showRewardText: true,
   showTurretTraits: false, renderScale: 1,
 };
@@ -88,6 +88,7 @@ function _optBodyHtml() {
         + _optRow('미니언 체력바', _optCheck('showMinionBars'))
         + _optRow('포탑·억제기·넥서스 체력바', _optCheck('showStructBars'))
         + `<h3>표시</h3>`
+        + _optRow('평타 사거리 항상 표시', _optCheck('showAttackRange'), '끄면 A(공격 이동)를 누른 동안만 - 원작과 같음')
         + _optRow('골드 획득 글자', _optCheck('showRewardText'))
         + _optRow('포탑 상태 글자', _optCheck('showTurretTraits'), '요새화·방패·가열 등(원작에는 없음)');
     case 'video':
