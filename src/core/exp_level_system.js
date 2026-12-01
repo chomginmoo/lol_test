@@ -707,6 +707,19 @@ function computeStructureAvoidance(minion, dirX, dirZ) {
   }
   return { x: ax, z: az };
 }
+function minionSkipPassedWaypoints(minion, waypoints) {
+  const p = minion.mesh.position;
+  for (let guard = 0; guard < 8 && minion.waypointIndex < waypoints.length; guard++) {
+    const i = minion.waypointIndex, cur = waypoints[i];
+    const prev = i > 0 ? waypoints[i - 1] : null, next = waypoints[i + 1];
+    // 진행 방향: 이전 → 지금 웨이포인트(처음이면 지금 → 다음)
+    let dx, dz;
+    if (prev) { dx = cur.x - prev.x; dz = cur.z - prev.z; } else if (next) { dx = next.x - cur.x; dz = next.z - cur.z; } else return;
+    const l = Math.hypot(dx, dz); if (l < 1e-4) { minion.waypointIndex++; continue; }
+    const ahead = ((p.x - cur.x) * dx + (p.z - cur.z) * dz) / l; // + 이면 이 웨이포인트보다 앞(지나감)
+    if (ahead > -0.6) minion.waypointIndex++; else return;
+  }
+}
 function updateMinionMovement(minion, dt) {
   if (minion.isDead) return;
   resolveMinionStructureCollisions(minion); // 이동 여부와 상관없이 매 프레임 겹침을 즉시 풀어준다
@@ -747,6 +760,9 @@ function updateMinionMovement(minion, dt) {
     dirX = tp.x - minion.mesh.position.x; dirZ = tp.z - minion.mesh.position.z;
   } else {
     const waypoints = getMinionLaneWaypoints(minion.team);
+    // 117차: 싸우다 적이 없어지면 원작처럼 그 자리에서 계속 전진한다. 예전엔 전투로 앞으로 나간 뒤에도 지나간 웨이포인트로
+    // 되돌아가(뒤로 걸어가) 줄을 다시 맞췄다 → 지금 위치가 이미 지난 웨이포인트는 건너뛴다(구간 방향으로 투영해 앞이면 통과).
+    minionSkipPassedWaypoints(minion, waypoints);
     const wpBase = waypoints[minion.waypointIndex];
     // 65차: 대형 자리(laneOffset)만큼 옆으로 비낀 지점을 따라간다 - 모두 한가운데 한 점을 향해 모여들지 않는다.
     const wp = wpBase ? new THREE.Vector3(wpBase.x + (minion.laneOffset || 0), 0, wpBase.z) : null;
