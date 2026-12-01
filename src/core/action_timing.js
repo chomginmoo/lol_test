@@ -110,7 +110,7 @@ function buildActionData(resolver, abilityResolver) {
     if (existing.length) attackVariants = existing;
   }
   // 107차: 그웬·아트록스 평타는 Attack1~3(전환 클립 Attack1_To_Idle·변신 평타 Attack1_Ult 제외).
-  if (abilityResolver.championId === 'gwen' || abilityResolver.championId === 'aatrox') {
+  if (abilityResolver.championId === 'gwen' || abilityResolver.championId === 'aatrox' || abilityResolver.championId === 'ornn') { // 126차: 오른
     const existing = (championAbilityDatabase[abilityResolver.championId].attackAnimationNames || []).filter((n) => resolver.clipByName(n));
     if (existing.length) attackVariants = existing;
   }
@@ -345,7 +345,7 @@ function buildActionData(resolver, abilityResolver) {
   }
   // 107차: 그웬·아트록스 - 이름에 idle/run/attack이 들어간 전환·변신·감정 표현 클립(Spell3_Into_IDLE, Idle_Ult_Base, Run_Ult,
   // Attack1_To_Idle, Attack1_Ult 등)이 많아 자동 채점이 엉뚱한 것을 고를 수 있다 - DB에 적은 진짜 반복 클립으로 고정한다.
-  if (abilityResolver.championId === 'gwen' || abilityResolver.championId === 'aatrox') {
+  if (abilityResolver.championId === 'gwen' || abilityResolver.championId === 'aatrox' || abilityResolver.championId === 'ornn') { // 126차: 오른(Idle_In·Run_Haste·Spell1_ToIdle 등)
     const gdb = championAbilityDatabase[abilityResolver.championId];
     if (resolver.clipByName(gdb.idleAnimationNames?.[0])) data.idle = { clips: [gdb.idleAnimationNames[0]] };
     if (resolver.clipByName(gdb.moveAnimationNames?.[0])) data.move = { clips: [gdb.moveAnimationNames[0]] };

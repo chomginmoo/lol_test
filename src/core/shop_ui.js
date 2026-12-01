@@ -89,6 +89,7 @@ function _shopIconHtml(item, cls) {
 function _shopInBase(ctrl) {
   if (!ctrl || !ctrl.root) return false;
   if (ctrl.hp <= 0 || (typeof STATE !== 'undefined' && ctrl.state === STATE.DEAD)) return true; // 83차: 죽어 있으면 어디서든 상점 이용(원작)
+  if (typeof ornnCanForgeHere === 'function' && ornnCanForgeHere(ctrl)) return true; // 126차: 오른 패시브 - 전투 중이 아니면 어디서나(소모품은 buyItem이 막는다)
   return typeof isPositionInBaseZone !== 'function' || isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM);
 }
 // 90차(QA): 하위템 일부만 있어도 그만큼 깎인 값(itemPurchasePlan)을 보여 주고 받는다 - buildOrBuyItem과 같은 계산.

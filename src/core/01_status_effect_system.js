@@ -51,6 +51,10 @@ function applyStatus(target, effect) {
   ensureStatusHost(target);
   // 95차: 건 쪽(source)이 비어 있으면 지금 행동 중인 챔피언(플레이어 또는 적 봇)으로 채운다 - 피해 출처 기본값(resolveDamageSource)과
   // 같은 규칙. 예전엔 다리우스 출혈처럼 source 없이 건 지속 피해가 틱마다 "출처 없음"이 돼, 봇이 건 출혈이 처치·관통에 잡히지 않았다.
+  // 126차: 오른 W(불꽃 풀무질) 중 저지 불가 - 남이 건 군중 제어를 받지 않는다(세트 R과 같은 방식)
+  if (CC_TYPES.has(effect.type) && effect.source !== target && typeof ornnIsUnstoppable === 'function' && ornnIsUnstoppable(target)) return null;
+  // 126차: 오른 불안정 - 이동 불가 효과가 걸리면 지속 +30%·추가 마법 피해(한 번). 출처를 채우기 전에 본다(강제 이동은 출처가 없다).
+  if (typeof ornnBrittleOnImmobilize === 'function' && target.statusEffects.length) effect = ornnBrittleOnImmobilize(target, effect);
   if (!effect.source && typeof combatPerspective === 'function') { const a = combatPerspective(); if (a && a !== target) effect = { ...effect, source: a }; }
   // 요청 7/8/34: 세트 R 시퀀스 진행 중(캐스트~착지 완료)에는 세트 자신이
   // Unstoppable(저지불가) 상태다 - 새 CC 면역 시스템을 따로 만들지 않고,

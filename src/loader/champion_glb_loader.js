@@ -460,6 +460,7 @@ const CHAMPION_MODEL_LIBRARY = [
   ['ezreal', '이즈리얼'], ['ashe', '애쉬'], ['varus', '바루스'], ['ahri', '아리'], ['vex', '벡스'], ['rammus', '람머스'], ['lux', '럭스'],
   ['shen', '쉔'], // 105차
   ['gwen', '그웬'], ['aatrox', '아트록스'], // 107차
+  ['ornn', '오른'], // 126차
 ];
 const CHAMPION_MODEL_DIR = 'assets/champions/';
 function loadChampionFromLibrary(id) {

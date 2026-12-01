@@ -26,6 +26,8 @@ const SKILL_AIM_STYLE = {
 //       wall(야스오 W) | unit(적 대상) | ally(아군 대상, 없으면 자기 시전) | selfAim(자기 중심 원 + 방향) | charge(바루스 Q)
 // instantIf(c): 재시전 등으로 지금은 조준 없이 바로 나가는 상태.
 // 107차: 아트록스 Q 다음 시전 단계(1~3) - 조준·사거리 표시가 단계별 모양을 따른다.
+// 126차: 오른 R 재시전(박치기) 창인가 - ornn.js 없이도(테스트) 돈다
+function ornnAimRecast(c) { return !!(c && c._ornn && c._ornn.r && c._ornn.r.recastable); }
 function aatroxAimStage(c) {
   const q = c && c._aatrox && c._aatrox.q;
   return q && performance.now() < (q.windowUntil || 0) ? Math.min(3, q.stage || 1) : 1;
@@ -106,6 +108,12 @@ const SKILL_AIM = {
     Q: { type: 'instant' }, W: { type: 'instant' },
     E: { type: 'unit', range: (c, d) => d.range },
     R: { type: 'circleAt', range: (c) => (typeof c._rammusRRangeLol === 'function' ? c._rammusRRangeLol() : 800), radius: (c, d) => d.radius },
+  },
+  ornn: { // 126차 - Q 균열 750×130, W 불꽃 500×175, E 돌진 650(폭 350), R 정령 소환 2500(재시전: 박치기 450)
+    Q: { type: 'line', range: (c, d) => d.range, width: (c, d) => d.width },
+    W: { type: 'line', range: (c, d) => d.length, width: (c, d) => d.width },
+    E: { type: 'line', range: (c, d) => d.range, width: (c, d) => d.dashWidth },
+    R: { type: 'circleAt', range: (c, d) => (ornnAimRecast(c) ? d.recastDashRange : d.range), radius: (c, d) => (ornnAimRecast(c) ? 80 : d.width / 2) },
   },
   chogath: {
     Q: { type: 'circleAt', range: (c, d) => d.range, radius: (c, d) => d.radius },

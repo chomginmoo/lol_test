@@ -236,6 +236,7 @@ const IMMOBILIZING_SKILL_SLOTS = {
   ahri: ['E'], ashe: ['R'], chogath: ['Q'], leesin: ['R'], nautilus: ['Q', 'R'], nilah: ['R'],
   renekton: ['W'], sett: ['E', 'R'], varus: ['R'], yasuo: ['Q'], yone: ['Q', 'R'], rammus: ['Q', 'E', 'R'], lux: ['Q'], shen: ['E'],
   aatrox: ['Q', 'W'], // 107차: Q 강타 지점 공중에 뜸, W 끌어오기
+  ornn: ['E', 'R'], // 126차: E 충격파 공중에 뜸, R 박치기한 정령 공중에 뜸
 };
 function abilityHasteCooldown(ctrl, baseCd, slot) {
   // itemDynamicAbilityHaste - 끝없는 갈망(기아)처럼 추가 공격력에 비례해
@@ -275,8 +276,9 @@ function _itemLegendaryDuplicate(ctrl, item) {
 function buyItem(ctrl, itemId) {
   const item = ITEM_DATA[itemId];
   if (!item) { console.warn('[ITEM] 알 수 없는 아이템:', itemId); return false; }
-  if (typeof isPositionInBaseZone === 'function' && !isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM) && !(ctrl.hp <= 0 || ctrl.state === STATE.DEAD)) { // 83차: 죽어 있는 동안에도 구매·판매 가능(원작)
-    itemWarn('기지(상점 구역) 안에서만 구매할 수 있습니다.');
+  if (typeof isPositionInBaseZone === 'function' && !isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM) && !(ctrl.hp <= 0 || ctrl.state === STATE.DEAD)
+      && !(typeof ornnCanForgeHere === 'function' && ornnCanForgeHere(ctrl, item))) { // 83차: 죽어 있는 동안에도 구매·판매 가능(원작). 126차: 오른 패시브(전투 중이 아니면 어디서나, 소모품 제외)
+    itemWarn(ctrl.championId === 'ornn' ? '전투 중이거나 소모품이면 기지(상점 구역) 안에서만 살 수 있습니다.' : '기지(상점 구역) 안에서만 구매할 수 있습니다.');
     return false;
   }
   // 유일 아이템(티아맷/히드라류, 여신의 눈물/마나무네/무라마나 등) - 같은
@@ -389,7 +391,8 @@ function buildOrBuyItem(ctrl, itemId) {
   if (!plan.consume.length || (item.upgradeOnly && !hasComponents(ctrl, item.recipe))) {
     return buyItem(ctrl, itemId);
   }
-  if (typeof isPositionInBaseZone === 'function' && !isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM) && !(ctrl.hp <= 0 || ctrl.state === STATE.DEAD)) { // 83차: 죽어 있는 동안에도 구매·판매 가능(원작)
+  if (typeof isPositionInBaseZone === 'function' && !isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM) && !(ctrl.hp <= 0 || ctrl.state === STATE.DEAD)
+      && !(typeof ornnCanForgeHere === 'function' && ornnCanForgeHere(ctrl, item))) { // 83차: 죽어 있는 동안에도 구매·판매 가능(원작). 126차: 오른 패시브
     itemWarn('기지(상점 구역) 안에서만 조합할 수 있습니다.');
     return false;
   }

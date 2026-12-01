@@ -95,6 +95,10 @@ const SKILL_TIMING_DATABASE = {
   aatrox: {
     R: { eventTime: 0.25, recovery: ENGINE_BUFFER, lockMove: false, lockAbility: false },
   },
+  // 126차: 오른 GLB에도 Channel 클립(대장간 정신 집중)이 있지만 R은 채널형이 아니다(실제 시전은 ornn.js).
+  ornn: {
+    R: { eventTime: 0.5, recovery: ENGINE_BUFFER, lockMove: true, lockAbility: true },
+  },
   ashe: {
     W: { eventTime: 0.25, recovery: ENGINE_BUFFER, lockMove: true, lockAbility: true },
     E: { eventTime: 0.25, recovery: ENGINE_BUFFER, lockMove: true, lockAbility: true },
@@ -147,7 +151,8 @@ const CHAMPION_ALIASES = {
   'lux':'lux', '럭스':'lux',
   'shen':'shen', '쉔':'shen',
   'gwen':'gwen', '그웬':'gwen',
-  'aatrox':'aatrox', '아트록스':'aatrox',
+  'aatrox':'aatrox', '아트록스':'aatrox', 'ornn':'ornn', '오른':'ornn', // 126차
+ 
   'blitzcrank':'blitzcrank', '블리츠크랭크':'blitzcrank',
   'leesin':'leesin', '리신':'leesin',
   'masteryi':'masteryi', '마스터이':'masteryi',
