@@ -679,6 +679,30 @@
   .ann-text{ background:url('assets/ux/announce/line_blue.png') center bottom/100% 22px no-repeat !important; border:none !important; padding:4px 40px 12px !important; font-family:'Beaufort for LOL','Noto Serif KR',serif !important; font-size:24px !important; }
   .ann-banner.bad .ann-text{ background-image:url('assets/ux/announce/line_red.png') !important; color:#f0e6d2 !important; }
   .ann-feed-row{ background:linear-gradient(90deg, rgba(1,10,19,0.85), rgba(1,10,19,0.6)) !important; border:1px solid #463714 !important; }
+  /* 118차: 원작 상점 그림(assets/ux/shop - CommunityDragon ux/itemshop/itemshop_texture_atlas*.png): 금테 창(모서리 장식), 청록 탭 막대, 아이템 칸 테(보통·마우스·선택·보유), 오른쪽 정보 패널, 되돌리기 원 단추. */
+  #shopWindow{ border:none !important; background:#010a13 !important; border-image:url('assets/ux/shop/box_gold.png') 16 fill / 16px stretch !important; box-shadow:0 22px 70px rgba(0,0,0,0.75) !important; font-family:'Spiegel','Noto Sans KR',sans-serif !important; }
+  #shopWindow .shop-head{ background:url('assets/ux/shop/tab2.png') 0 0/100% 100% no-repeat !important; border-bottom:none !important; margin:6px 6px 0; }
+  .shop-tabs button{ font-family:'Beaufort for LOL','Noto Serif KR',serif !important; font-size:14px !important; letter-spacing:0.08em; }
+  .shop-tabs button.active{ background:url('assets/ux/shop/btn_wide.png') center bottom/100% 100% no-repeat; color:#f0e6d2 !important; }
+  .shop-tabs button.active::after{ display:none !important; }
+  #shopWindow .shop-tile .shop-icon{ border:none !important; box-shadow:none !important; outline:none; }
+  #shopWindow .shop-tile{ position:relative; }
+  #shopWindow .shop-tile::before{ content:''; position:absolute; left:0; top:0; width:52px; height:52px; margin-left:calc(50% - 26px); margin-top:-2px; background:url('assets/ux/shop/frame0.png') 0 0/100% 100% no-repeat; pointer-events:none; z-index:0; }
+  #shopWindow .shop-tile .shop-icon{ position:relative; z-index:1; }
+  #shopWindow .shop-tile:hover::before{ background-image:url('assets/ux/shop/frame1.png'); }
+  #shopWindow .shop-tile.selected::before{ background-image:url('assets/ux/shop/frame2.png'); }
+  #shopWindow .shop-tile.owned::before{ background-image:url('assets/ux/shop/frame4.png'); }
+  #shopWindow .shop-tile.selected .shop-icon{ border:none !important; box-shadow:none !important; }
+  #shopWindow .shop-tile .st-cost{ font-family:'Beaufort for LOL',serif; font-weight:700; color:#c8aa6e; }
+  #shopWindow .shop-detail{ background:none !important; border-left:none !important; border-image:url('assets/ux/shop/detail_bg.png') 14 fill / 14px stretch !important; margin:4px; }
+  #shopWindow .sd-name{ font-family:'Beaufort for LOL','Noto Serif KR',serif; font-size:17px !important; }
+  #shopWindow .sd-buy{ border:none !important; background:url('assets/ux/shop/tab0.png') 0 0/100% 100% no-repeat !important; box-shadow:none !important; font-family:'Beaufort for LOL','Noto Serif KR',serif; font-size:15px; }
+  #shopWindow .sd-buy:hover{ background-image:url('assets/ux/shop/tab1.png') !important; }
+  #shopWindow .sd-buy.blocked, #shopWindow .sd-buy.blocked:hover{ background-image:url('assets/ux/shop/tab3.png') !important; }
+  #shopWindow .shop-foot{ background:url('assets/ux/shop/panel_small.png') 0 0/100% 100% no-repeat !important; border-top:none !important; margin:0 6px 6px; }
+  #shopWindow #shopUndoBtn{ width:38px; height:38px; padding:0; font-size:0; border:none; border-radius:50%; background:url('assets/ux/shop/undo.png') 0 0/100% 100% no-repeat; }
+  #shopWindow #shopUndoBtn:disabled{ background-image:url('assets/ux/shop/undo_off.png'); }
+  #shopWindow .shop-gold #shopGold{ font-family:'Beaufort for LOL',serif; }
   /* 117차: 상점 아이템 말풍선(원작) */
   .shop-tip{ position:fixed; display:none; z-index:200; width:290px; padding:10px 12px; background:#010a13; border:1px solid #785a28; box-shadow:0 0 0 1px #000, 0 6px 18px rgba(0,0,0,0.8); color:#a09b8c; font:12px/1.45 'Noto Sans KR', sans-serif; pointer-events:none; }
   .shop-tip .tip-head{ display:flex; gap:9px; align-items:center; margin-bottom:6px; padding-bottom:6px; border-bottom:1px solid #1e282d; }

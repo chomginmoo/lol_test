@@ -2984,3 +2984,7 @@ PC 위키 Minion 기준이다(검색 요약 대조).
   체력/자원 바 무늬·레벨 업 단추를 잘라(`assets/ux/hud/`) 그대로 깔고, 그림 속 칸 위치를 픽셀로 재서 스킬(패시브 48·Q~R 66×68·D/F 46)·아이템(46칸 3×2·장신구·신발)·바(463×19/18)를 맞췄다.
   글꼴도 원작(Beaufort for LOL·Spiegel, `assets/ux/fonts/`). 경험치는 초상화 고리 바깥 보라색 호, 레벨은 고리의 레벨 원 안.
 - **처치 알림도 원작 그림(`assets/ux/announce/`, ux/announcements/announcementicons.png):** 초상화 금테, 가운데 문장(우리 팀 처치 파랑·당함 빨강, 트리플킬 이상 큰 방패 문장), 글자 아래 팀 색 빛줄.
+- **상점도 원작 그림(`assets/ux/shop/`, ux/itemshop/itemshop_texture_atlas*.png):** 금테 창(모서리 장식), 청록 탭 막대(선택 탭 빛), 아이템 칸 테(보통·마우스 올림 파랑·선택·보유 주황), 오른쪽 정보 패널, 구매 단추 막대, 되돌리기 원 단추.
+- **점검:** 단위 테스트 전체, `minion_ai_check`, `minion_click_check`, `shop_check`, `qa_item_shop`, `game_screen_check`, `hp_bars_check`, `qa_champ_switch`, `keys_check` 통과. HUD·상점·알림을 화면 촬영으로 확인.
+- **원작과 다른 점(솔직히):** 원작 UI 설정 파일(칸 위치 정의)은 공개돼 있지 않아 그림 속 칸을 픽셀로 재서 맞췄다. 신발 칸(원작은 따로 없음)은 아이템 창의 귀환 원 자리에, 귀환 단추는 골드 줄 오른쪽 끝에 두었다.
+  머리 위 체력 바·미니맵 테두리·스코어보드는 아직 원작 그림으로 바꾸지 않았다.
