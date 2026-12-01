@@ -1,0 +1,97 @@
+/* tex_fx.js — 114차: 원작 텍스처로 만드는 짧은 이펙트(장판·섬광·피 튀김·궤적)를 돌리는 작은 관리자.
+ * 원작 파티클 정의(VfxSystemDefinitionData)가 공개 자료에 없는 챔피언(다리우스 - 공용 Multi bin이 CommunityDragon에 없음)은
+ * 원작 텍스처(assets/lolvfx/assets/characters/<id>/skins/base/particles)를 three.js 메시에 입혀, 원작 영상(위키 스킬 영상)과
+ * 같은 시각·크기·색으로 맞춘다.
+ *  - texFxTexture(path): 텍스처 캐시(같은 그림은 한 번만 불러온다).
+ *  - texFxMaterial(path, opts): 이펙트마다 새 재질(불투명도·색을 이펙트마다 따로 바꾸므로 - 온라인 복제도 재질 불투명도를 옮긴다).
+ *  - getTexFx().add({ obj, life, update(fx, dt, k) }): 장면에 붙이고 매 프레임 update(k = 0~1 진행도). 수명이 끝나면 떼고 정리한다.
+ *    fx.until(pred)로 조건이 끝날 때까지 늘일 수 있다(예: W 강화 동안 도끼 빛).
+ */
+const TEX_FX_ROOT = 'assets/lolvfx/';
+const _texFxCache = new Map();
+function texFxTexture(path) {
+  let t = _texFxCache.get(path);
+  if (t) return t;
+  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path);
+  if ('colorSpace' in t && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+  _texFxCache.set(path, t);
+  return t;
+}
+// 아틀라스(cols×rows) 한 칸만 쓰는 텍스처(칸마다 복제본 캐시 - 그림 데이터는 공유).
+function texFxTextureFrame(path, cols, rows, idx) {
+  const key = `${path}#${cols}x${rows}:${idx}`;
+  let t = _texFxCache.get(key);
+  if (t) return t;
+  t = texFxTexture(path).clone();
+  t.repeat.set(1 / cols, 1 / rows);
+  t.offset.set((idx % cols) / cols, 1 - (Math.floor(idx / cols) + 1) / rows);
+  t.needsUpdate = true;
+  _texFxCache.set(key, t);
+  return t;
+}
+function texFxMaterial(path, opts = {}) {
+  const params = {
+    map: opts.frame ? texFxTextureFrame(path, opts.frame[0], opts.frame[1], opts.frame[2]) : path ? texFxTexture(path) : null, transparent: true, depthWrite: false,
+    blending: opts.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    color: new THREE.Color(opts.color != null ? opts.color : 0xffffff), opacity: opts.opacity != null ? opts.opacity : 1,
+    side: THREE.DoubleSide,
+  };
+  if (opts.sprite) { delete params.side; return new THREE.SpriteMaterial(params); }
+  return new THREE.MeshBasicMaterial(params);
+}
+// 바닥에 눕힌 정사각형(장판·피 자국). size = 한 변(월드). y는 바닥 겹침을 피하는 높이.
+function texFxGroundQuad(path, size, opts = {}) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), texFxMaterial(path, opts));
+  m.rotation.x = -Math.PI / 2; m.position.y = opts.y != null ? opts.y : 0.03;
+  m.renderOrder = opts.renderOrder != null ? opts.renderOrder : 3;
+  return m;
+}
+// 바닥 고리(텍스처 전체가 바깥 반경 outer에 맞춰 입혀지고 innerFrac×outer 안쪽은 비운다 - 고리 그림의 한 줄만 쓸 때).
+function texFxGroundRing(path, outer, innerFrac, opts = {}) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(outer * innerFrac, outer, 96, 1), texFxMaterial(path, opts));
+  m.rotation.x = -Math.PI / 2; m.position.y = opts.y != null ? opts.y : 0.03;
+  m.renderOrder = opts.renderOrder != null ? opts.renderOrder : 3;
+  return m;
+}
+// 카메라를 보는 판(섬광·핏방울).
+function texFxSprite(path, size, opts = {}) {
+  const s = new THREE.Sprite(texFxMaterial(path, Object.assign({}, opts, { sprite: true })));
+  s.scale.set(size, size, 1); s.renderOrder = opts.renderOrder != null ? opts.renderOrder : 5;
+  return s;
+}
+// 0→1→0 모양 봉우리(t0까지 올라가 t1부터 내려감).
+function texFxEnvelope(k, rise = 0.15, fall = 0.6) {
+  if (k <= 0 || k >= 1) return 0;
+  if (k < rise) return k / rise;
+  if (k > fall) return Math.max(0, (1 - k) / (1 - fall));
+  return 1;
+}
+class TexFxManager {
+  constructor(scene) { this.scene = scene; this.list = []; }
+  add(fx) {
+    fx.t = 0; fx.life = Math.max(0.01, fx.life || 1);
+    if (fx.obj && !fx.obj.parent) this.scene.add(fx.obj);
+    fx.until = fx.until || null;
+    this.list.push(fx);
+    return fx;
+  }
+  update(dt) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const fx = this.list[i];
+      fx.t += dt;
+      const holding = fx.until && fx.until();
+      if (holding && fx.t > fx.life * 0.5) fx.t = fx.life * 0.5; // 조건이 이어지는 동안 가운데(가장 진한 때)에 머문다
+      const k = Math.min(1, fx.t / fx.life);
+      try { if (fx.update) fx.update(fx, dt, k); } catch (e) { console.warn('[TEXFX]', e); fx.t = fx.life; }
+      if (fx.t >= fx.life || fx.dead) { this.list.splice(i, 1); this._dispose(fx); }
+    }
+  }
+  _dispose(fx) {
+    const o = fx.obj; if (!o) return;
+    if (o.parent) o.parent.remove(o);
+    o.traverse((n) => { if (n.geometry) n.geometry.dispose(); const ms = Array.isArray(n.material) ? n.material : n.material ? [n.material] : []; for (const m of ms) m.dispose(); }); // 텍스처는 캐시라 남긴다
+  }
+  clear() { for (const fx of this.list) this._dispose(fx); this.list = []; }
+}
+let _texFxManager = null;
+function getTexFx() { if (!_texFxManager && typeof scene !== 'undefined') _texFxManager = new TexFxManager(scene); return _texFxManager; }

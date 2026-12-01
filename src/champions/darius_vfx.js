@@ -1,0 +1,251 @@
+/* darius_vfx.js — 114차: 다리우스 스킬 이펙트(원작 텍스처 + 위키 스킬 영상 대조).
+ * 원작 파티클 정의는 공용 Multi bin에 있어 공개 자료(CommunityDragon)로 받을 수 없다 - 원작 텍스처를 쓰고, 모양·시각·색은
+ * 위키 스킬 영상(Darius_QVideo/WVideo/EVideo/RVideo.ogv)을 프레임 단위로 보고 맞췄다(README 114차에 장면별 대조).
+ *  - Q 학살: 시전(0.75초) 동안 바닥 붉은 고리(innerring) → 휘두를 때 도끼날 띠(outterring, 밝은 머리가 실제 도끼 뼈 각도를 따라 돈다)
+ *    + 흰 도끼 잔상(q_axe_blur) + 흰 회전 선(axe_spin_trail). 날에 맞은 적: 흰 섬광 + 붉은 별빛 + 바닥 피 튀김 + 핏방울.
+ *    자루에 맞은 적: 작은 섬광만. 회복하면 다리우스에게 초록 회복(소환사 회복과 같은 global_ss_heal 텍스처).
+ *  - W 마비의 일격: 강화 동안 도끼날 붉은 빛, 맞히면 붉은 별빛 + 피 튀김.
+ *  - E 포획: 끌려오는 적마다 주황·붉은 섬광 + 끌려온 길에 핏방울.
+ *  - R 녹서스의 단두대: 내려찍는 곳에 검붉은 원형 폭발(groundshadow) + 붉은 섬광 + 바닥 피(ult_blood_spatter_ground) + 피 조각(shards).
+ *  - 패시브 녹서스의 힘: 몸이 붉게 빛나고(원작 red_overlay - 재질 발광색) 도끼 끝 불꽃 + 발밑 붉은 균열.
+ * 온라인: 방장이 만든 이펙트는 netMirror(obj, { via: [다리우스, '_dariusFx', 종류, 인자…] })로 참가자 화면에서 같은 함수를 불러 만든다.
+ */
+const DARIUS_FX_DIR = 'assets/characters/darius/skins/base/particles/';
+const DFX = (n) => DARIUS_FX_DIR + n;
+const DARIUS_Q_RING_HEAD_DEG = 15; // outterring 텍스처의 밝은 머리 각도(그림 좌표 atan2(아래, 오른쪽)) - 꼬리는 각도가 커지는 쪽(픽셀로 잼)
+
+// 도끼 머리 뼈: BuffBone_Cstm_Weapon_1~9 중 오른손에서 가장 먼 것(원작 무기 부착 뼈).
+CharacterController.prototype._dariusAxeTipBone = function() {
+  if (this._dariusTipBone && this._dariusTipBone.parent) return this._dariusTipBone;
+  const m = this.model; if (!m) return null;
+  const hand = m.getObjectByName('R_Hand'); let best = null, bestD = -1;
+  const hp = hand ? hand.getWorldPosition(new THREE.Vector3()) : null;
+  for (let i = 1; i <= 9; i++) {
+    const b = m.getObjectByName('BuffBone_Cstm_Weapon_' + i); if (!b) continue;
+    const d = hp ? b.getWorldPosition(new THREE.Vector3()).distanceTo(hp) : i;
+    if (d > bestD) { bestD = d; best = b; }
+  }
+  this._dariusTipBone = best || m.getObjectByName('BuffBone_Glb_Weapon_1') || m.getObjectByName('Weapon');
+  return this._dariusTipBone;
+};
+CharacterController.prototype._dariusAxeTipPos = function() {
+  const b = this._dariusAxeTipBone();
+  return b ? b.getWorldPosition(new THREE.Vector3()) : this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT, 0));
+};
+// 방장이 만든 이펙트를 참가자 화면에도(같은 함수 호출로) 만든다.
+CharacterController.prototype._dariusFxShare = function(obj, kind, ...args) {
+  if (obj && typeof netMirror === 'function') netMirror(obj, { via: [this, '_dariusFx', kind, ...args] });
+  return obj;
+};
+CharacterController.prototype._dariusFx = function(kind, a, b) {
+  const fx = getTexFx(); if (!fx) return null;
+  const f = this['_dfx_' + kind]; if (typeof f !== 'function') return null;
+  return f.call(this, fx, a, b);
+};
+// 이펙트 생성 + (방장이면) 공유
+CharacterController.prototype._dariusFxPlay = function(kind, a, b) {
+  const obj = this._dariusFx(kind, a, b);
+  return this._dariusFxShare(obj, kind, a, b);
+};
+const _dfxV = (p) => (p && p.isVector3 ? p : new THREE.Vector3(p ? p.x : 0, p ? p.y : 0, p ? p.z : 0));
+const _dfxQ = () => (CHAMPION_DATA.darius && CHAMPION_DATA.darius.Q) || { range: 425, handleRange: 205, prepDuration: 0.75 };
+
+/* ---------- Q ---------- */
+// 시전 동안 바닥 고리: 날 구간에 검붉은 고리가 점점 진해지다(0.75초) 휘두르면 사라진다. 다리우스를 따라간다.
+CharacterController.prototype._dfx_qWindup = function(fx) {
+  const q = _dfxQ(), R = lolRangeToWorld(q.range);
+  const g = new THREE.Group();
+  // 원작은 날 바깥쪽 한 줄(검붉은 얇은 고리)만 보인다 - innerring 그림의 바깥 띠만 남긴다(안쪽 띠는 링 도형으로 잘라 냄).
+  const ring = texFxGroundRing(DFX('darius_base_q_innerring_blur.png'), R / 0.95, 0.72, { color: 0xb01008, opacity: 0, y: 0.04 });
+  g.add(ring);
+  const self = this, life = (q.prepDuration || 0.75) + 0.12;
+  fx.add({ obj: g, life, update: (e, dt, k) => {
+    if (self.championId !== 'darius' || !self.root) { e.dead = true; return; }
+    g.position.set(self.root.position.x, 0, self.root.position.z);
+    const ramp = Math.min(1, e.t / (life - 0.12)); ring.material.opacity = e.t < life - 0.12 ? 0.25 + 0.6 * ramp : Math.max(0, 0.85 * (1 - (e.t - (life - 0.12)) / 0.12));
+  } });
+  return g;
+};
+// 휘두르기: 날 띠의 밝은 머리가 도끼 머리 뼈의 각도를 따라 한 바퀴 돈다(0.45초).
+CharacterController.prototype._dfx_qSwing = function(fx) {
+  const q = _dfxQ(), R = lolRangeToWorld(q.range), size = R * 2 / 0.95;
+  const g = new THREE.Group(); const spin = new THREE.Group(); g.add(spin);
+  const band = texFxGroundQuad(DFX('darius_base_q_outterring_blur.png'), size, { color: 0xffffff, opacity: 0, y: 0.05 });
+  const glow = texFxGroundQuad(DFX('darius_base_q_outterring_blur.png'), size, { color: 0xff7a40, opacity: 0, additive: true, y: 0.06 });
+  const blur = texFxGroundQuad(DFX('darius_q_axe_blur_05.png'), size * 0.98, { color: 0xffffff, opacity: 0, additive: true, y: 0.07 });
+  const trail = texFxGroundQuad(DFX('darius_base_q_darius_axe_spin_trail.png'), size * 1.02, { color: 0xffe9d0, opacity: 0, additive: true, y: 0.08 });
+  spin.add(band, glow, blur, trail);
+  const self = this; let lastA = null, dirSign = 0;
+  const head = THREE.MathUtils.degToRad(DARIUS_Q_RING_HEAD_DEG);
+  fx.add({ obj: g, life: 0.45, update: (e, dt, k) => {
+    if (self.championId !== 'darius' || !self.root) { e.dead = true; return; }
+    const c = self.root.position; g.position.set(c.x, 0, c.z);
+    const tip = self._dariusAxeTipPos(); const a = Math.atan2(tip.z - c.z, tip.x - c.x);
+    if (lastA != null && !dirSign) { let d = a - lastA; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > 0.02) dirSign = d < 0 ? 1 : -1; }
+    lastA = a;
+    // 텍스처 꼬리는 각도가 커지는 쪽 - 도끼가 각도가 커지는 쪽으로 돌면 거울로 뒤집어 꼬리가 뒤를 따르게 한다.
+    spin.scale.set(1, 1, dirSign === -1 ? -1 : 1);
+    const headNow = dirSign === -1 ? -head : head;
+    spin.rotation.y = headNow - a; // 회전 φ: 그림 각도 θ → 월드 θ - φ
+    const env = texFxEnvelope(k, 0.12, 0.55);
+    band.material.opacity = 0.95 * env; glow.material.opacity = 0.55 * env; blur.material.opacity = 0.45 * env; trail.material.opacity = 0.8 * env;
+  } });
+  return g;
+};
+// 적중: blade=true면 날(큰 섬광·피 튀김), 아니면 자루(작은 섬광).
+CharacterController.prototype._dfx_hit = function(fx, pos, blade) {
+  const p = _dfxV(pos); const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
+  const U = BASE_UNIT;
+  const white = texFxSprite(DFX('darius_hiteffect.png'), U * (blade ? 1.5 : 0.9), { additive: true, opacity: 0.9 });
+  white.position.y = U * 0.8;
+  const star = texFxSprite(DFX('red_flash_01.png'), U * (blade ? 1.9 : 1.0), { additive: true, color: 0xff3a24, opacity: 0.9 });
+  star.position.y = U * 0.85; g.add(white, star);
+  let splat = null; const drops = [];
+  if (blade) {
+    splat = texFxGroundQuad(DFX('darius_acidsplatter32.png'), lolRangeToWorld(170), { color: 0x6e0505, opacity: 0.85, y: 0.035 });
+    splat.rotation.z = Math.random() * Math.PI * 2; g.add(splat);
+    for (let i = 0; i < 7; i++) {
+      const s = texFxSprite(DFX('darius_blurdrops_deep_red.png'), U * (0.22 + Math.random() * 0.14), { opacity: 1, color: 0xd01010, frame: [4, 4, (Math.random() * 16) | 0] }); // 투명 배경 핏방울(bleed_blood_drop은 검은 배경 아이콘)
+      const ang = Math.random() * Math.PI * 2, sp = U * (1.2 + Math.random() * 1.6);
+      s.userData.v = new THREE.Vector3(Math.cos(ang) * sp, U * (1.6 + Math.random() * 1.6), Math.sin(ang) * sp);
+      s.position.set(0, U * 0.8, 0); drops.push(s); g.add(s);
+    }
+  }
+  fx.add({ obj: g, life: blade ? 1.3 : 0.3, update: (e, dt, k) => {
+    const tf = e.t;
+    const pop = Math.max(0, 1 - tf / 0.18);
+    white.material.opacity = 0.95 * pop; white.scale.setScalar(U * (blade ? 1.5 : 0.9) * (0.7 + 0.5 * (1 - pop)));
+    star.material.opacity = 0.9 * Math.max(0, 1 - tf / 0.25); star.material.rotation = tf * 2;
+    if (splat) { const grow = Math.min(1, tf / 0.12); splat.scale.setScalar(0.5 + 0.5 * grow); splat.material.opacity = 0.85 * (tf < 0.8 ? 1 : Math.max(0, 1 - (tf - 0.8) / 0.5)); }
+    for (const s of drops) { if (s.position.y <= 0.02) { s.material.opacity = Math.max(0, s.material.opacity - dt * 2); continue; } s.userData.v.y -= U * 9 * dt; s.position.addScaledVector(s.userData.v, dt); if (s.position.y < 0.02) s.position.y = 0.02; }
+  } });
+  return g;
+};
+// 회복(초록): 몸을 감싸는 빛 + 위로 오르는 반짝이 + 가운데 섬광.
+CharacterController.prototype._dfx_heal = function(fx) {
+  const U = BASE_UNIT, g = new THREE.Group(), self = this;
+  const glow = texFxSprite('assets/characters/darius/skins/base/particles/global_ss_heal_glow-soft.png', U * 2.4, { additive: true, color: 0x43ff6a, opacity: 0 });
+  glow.position.y = U * 0.9; g.add(glow);
+  const core = texFxSprite(DFX('global_ss_heal_flash_core_2x2.png'), U * 1.6, { additive: true, color: 0x9dffb0, opacity: 0, frame: [2, 2, 0] });
+  core.position.y = U * 0.9; g.add(core);
+  const sparks = [];
+  for (let i = 0; i < 8; i++) {
+    const s = texFxSprite(DFX('global_ss_heal_sparkle_2x2.png'), U * 0.35, { additive: true, color: 0x7dff8a, opacity: 0, frame: [2, 2, i % 4] });
+    const ang = (i / 8) * Math.PI * 2; s.userData.a = ang; s.userData.r = U * (0.35 + Math.random() * 0.25); s.userData.d = Math.random() * 0.3;
+    sparks.push(s); g.add(s);
+  }
+  fx.add({ obj: g, life: 1.1, update: (e, dt, k) => {
+    if (!self.root) { e.dead = true; return; }
+    g.position.set(self.root.position.x, 0, self.root.position.z);
+    const env = texFxEnvelope(k, 0.12, 0.45);
+    glow.material.opacity = 0.55 * env; core.material.opacity = 0.8 * Math.max(0, 1 - e.t / 0.35);
+    for (const s of sparks) { const t = Math.max(0, e.t - s.userData.d); s.userData.a += dt * 3; s.position.set(Math.cos(s.userData.a) * s.userData.r, U * (0.2 + t * 1.6), Math.sin(s.userData.a) * s.userData.r); s.material.opacity = t > 0 ? 0.9 * texFxEnvelope(Math.min(1, t / 0.8), 0.15, 0.5) : 0; }
+  } });
+  return g;
+};
+
+/* ---------- W ---------- */
+// 강화 동안 도끼날 붉은 빛(맞히거나 강화가 끝나면 사라진다).
+CharacterController.prototype._dfx_wArmed = function(fx) {
+  const U = BASE_UNIT, g = new THREE.Group(), self = this;
+  const aura = texFxSprite(DFX('darius_aura_self.png'), U * 1.1, { additive: true, color: 0xff2a18, opacity: 0 });
+  const smear = texFxSprite(DFX('darius_w_buff_weapon_03.png'), U * 1.0, { additive: true, color: 0xff5040, opacity: 0, frame: [2, 2, 0] });
+  g.add(aura, smear);
+  const armed = () => self.championId === 'darius' && (self.attackOverrides || []).some((o) => o.id === 'W' || o.slot === 'W');
+  fx.add({ obj: g, life: 0.6, until: armed, update: (e, dt, k) => {
+    if (self.championId !== 'darius' || !self.model) { e.dead = true; return; }
+    const tip = self._dariusAxeTipPos(); g.position.copy(tip);
+    const on = armed() ? Math.min(1, e.t / 0.15) : Math.max(0, 1 - (e.t - 0.3) / 0.3);
+    const pulse = 0.8 + 0.2 * Math.sin(performance.now() / 90);
+    aura.material.opacity = 0.75 * on * pulse; smear.material.opacity = 0.6 * on; smear.material.rotation += dt * 4;
+  } });
+  return g;
+};
+CharacterController.prototype._dfx_wHit = function(fx, pos) { return this._dfx_hit(fx, pos, true); };
+
+/* ---------- E ---------- */
+// 끌려오는 적: 주황·붉은 섬광 + 다리우스 쪽으로 핏방울 줄.
+CharacterController.prototype._dfx_ePull = function(fx, pos, toward) {
+  const p = _dfxV(pos), t = _dfxV(toward), U = BASE_UNIT;
+  const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
+  const fire = texFxSprite(DFX('darius_env_mb_brazierfire_glow.png'), U * 1.4, { additive: true, color: 0xffb070, opacity: 0.95 });
+  fire.position.y = U * 0.8;
+  const star = texFxSprite(DFX('red_flash_01.png'), U * 1.4, { additive: true, color: 0xff2a1a, opacity: 0.9 });
+  star.position.y = U * 0.85; g.add(fire, star);
+  const dx = t.x - p.x, dz = t.z - p.z, drops = [];
+  for (let i = 0; i < 6; i++) {
+    const s = texFxGroundQuad(DFX('darius_acidsplatter32.png'), lolRangeToWorld(40 + Math.random() * 40), { color: 0x700808, opacity: 0, y: 0.035 });
+    const f = (i + 0.5) / 6; s.position.set(dx * f * 0.85 + (Math.random() - 0.5) * U * 0.3, 0.035, dz * f * 0.85 + (Math.random() - 0.5) * U * 0.3); s.rotation.z = Math.random() * 6.28;
+    s.userData.at = f * 0.3; drops.push(s); g.add(s);
+  }
+  fx.add({ obj: g, life: 1.2, update: (e, dt, k) => {
+    fire.material.opacity = 0.95 * Math.max(0, 1 - e.t / 0.3); fire.scale.setScalar(U * 1.4 * (0.8 + e.t));
+    star.material.opacity = 0.9 * Math.max(0, 1 - e.t / 0.25);
+    for (const s of drops) s.material.opacity = e.t < s.userData.at ? 0 : 0.8 * (e.t < 0.8 ? 1 : Math.max(0, 1 - (e.t - 0.8) / 0.4));
+  } });
+  return g;
+};
+
+/* ---------- R ---------- */
+CharacterController.prototype._dfx_rImpact = function(fx, pos) {
+  const p = _dfxV(pos), U = BASE_UNIT; const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
+  const shadow = texFxGroundQuad(DFX('darius_base_r_sion_base_w_hit_groundshadow.png'), lolRangeToWorld(700), { color: 0x400000, opacity: 0, y: 0.033 });
+  const blood = texFxGroundQuad(DFX('darius_props_ult_blood_spatter_ground.png'), lolRangeToWorld(520), { color: 0xffffff, opacity: 0, y: 0.036 });
+  blood.rotation.z = Math.random() * 6.28;
+  const swipe = texFxGroundQuad(DFX('darius_base_r_sion_base_w_hit_circle_swipe.png'), lolRangeToWorld(420), { color: 0xff3020, opacity: 0, additive: true, y: 0.045 });
+  const star = texFxSprite(DFX('red_flash_01.png'), U * 3.2, { additive: true, color: 0xff2414, opacity: 1 }); star.position.y = U * 0.9;
+  const flash = texFxSprite(DFX('darius_sru_chaos_activation_flash.png'), U * 2.6, { additive: true, color: 0xff4030, opacity: 1 }); flash.position.y = U * 1.2;
+  g.add(shadow, blood, swipe, star, flash);
+  const shards = [];
+  for (let i = 0; i < 12; i++) {
+    const s = texFxSprite(DFX('shards_02.png'), U * (0.25 + Math.random() * 0.2), { color: 0xc01010, opacity: 1, frame: [4, 2, i % 8] });
+    const ang = Math.random() * Math.PI * 2, sp = U * (2 + Math.random() * 3);
+    s.userData.v = new THREE.Vector3(Math.cos(ang) * sp, U * (2 + Math.random() * 3), Math.sin(ang) * sp); s.position.y = U * 0.7; shards.push(s); g.add(s);
+  }
+  fx.add({ obj: g, life: 2.6, update: (e, dt, k) => {
+    const t = e.t;
+    shadow.material.opacity = 0.85 * (t < 0.08 ? t / 0.08 : Math.max(0, 1 - (t - 0.08) / 0.9)); shadow.scale.setScalar(0.6 + 0.4 * Math.min(1, t / 0.12));
+    blood.material.opacity = t < 0.1 ? t / 0.1 : t < 1.9 ? 1 : Math.max(0, 1 - (t - 1.9) / 0.7);
+    swipe.material.opacity = 0.9 * Math.max(0, 1 - t / 0.35); swipe.rotation.z = t * 5;
+    star.material.opacity = Math.max(0, 1 - t / 0.3); star.material.rotation = t * 1.5;
+    flash.material.opacity = Math.max(0, 1 - t / 0.22);
+    for (const s of shards) { if (s.position.y <= 0.02) { s.material.opacity = Math.max(0, s.material.opacity - dt * 1.5); continue; } s.userData.v.y -= U * 12 * dt; s.position.addScaledVector(s.userData.v, dt); if (s.position.y < 0.02) s.position.y = 0.02; }
+  } });
+  return g;
+};
+
+/* ---------- 패시브: 녹서스의 힘 ---------- */
+// 몸 붉은 빛(재질 발광색 - 끝나면 되돌린다) + 도끼 끝 불꽃 + 발밑 붉은 균열(0.35초마다).
+CharacterController.prototype._dfx_might = function(fx) {
+  const U = BASE_UNIT, g = new THREE.Group(), self = this;
+  const tipFire = texFxSprite(DFX('darius_base_p_axe_tip_fill.png'), U * 0.9, { additive: true, color: 0xff3a20, opacity: 0 });
+  const tipFlare = texFxSprite(DFX('darius_base_p_axe_tip_flare.png'), U * 0.7, { additive: true, color: 0xff5030, opacity: 0 });
+  const aura = texFxGroundQuad(DFX('darius_aura_self.png'), lolRangeToWorld(260), { color: 0xff1a10, opacity: 0, additive: true, y: 0.04 });
+  g.add(tipFire, tipFlare, aura);
+  const cracks = [];
+  const tinted = [];
+  if (self.model) self.model.traverse((o) => { if (o.isMesh && o.material && o.material.emissive && !o.userData.__dariusMightTint) { o.userData.__dariusMightTint = { c: o.material.emissive.clone(), i: o.material.emissiveIntensity }; tinted.push(o); } });
+  const active = () => self.championId === 'darius' && self._darius && self._darius.empoweredUntil > performance.now();
+  let crackAcc = 0;
+  fx.add({ obj: g, life: 0.8, until: active, update: (e, dt, k) => {
+    if (!self.root) { e.dead = true; return; }
+    const on = active() ? Math.min(1, e.t / 0.2) : Math.max(0, 1 - (e.t - 0.4) / 0.4);
+    const tip = self._dariusAxeTipPos(); tipFire.position.copy(tip).sub(g.position); tipFlare.position.copy(tipFire.position);
+    g.position.set(self.root.position.x, 0, self.root.position.z); tipFire.position.copy(tip).sub(g.position); tipFlare.position.copy(tipFire.position);
+    const pulse = 0.85 + 0.15 * Math.sin(performance.now() / 70);
+    tipFire.material.opacity = 0.8 * on * pulse; tipFlare.material.opacity = 0.7 * on; tipFlare.material.rotation += dt * 3;
+    aura.material.opacity = 0.35 * on * pulse;
+    for (const o of tinted) { const m = o.material; if (!m || !m.emissive) continue; m.emissive.setRGB(0.55 * on, 0.02 * on, 0.0); m.emissiveIntensity = 1; }
+    crackAcc += dt;
+    if (on > 0.5 && crackAcc > 0.35) {
+      crackAcc = 0;
+      const c = texFxGroundQuad(DFX('darius_base_p_eraged_rage_trail.png'), lolRangeToWorld(160), { color: 0xff2010, opacity: 0.9, additive: true, y: 0.045 });
+      c.position.set(self.root.position.x + (Math.random() - 0.5) * U * 0.8, 0.045, self.root.position.z + (Math.random() - 0.5) * U * 0.8); c.rotation.z = Math.random() * 6.28;
+      fx.add({ obj: c, life: 0.6, update: (ce, cdt, ck) => { c.material.opacity = 0.9 * (1 - ck); } });
+      cracks.push(c);
+    }
+    if (on <= 0 && !active()) e.t = e.life;
+    if (e.t >= e.life || e.dead) for (const o of tinted) { const r = o.userData.__dariusMightTint; if (r && o.material && o.material.emissive) { o.material.emissive.copy(r.c); o.material.emissiveIntensity = r.i; } delete o.userData.__dariusMightTint; }
+  } });
+  return g;
+};

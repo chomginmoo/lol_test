@@ -912,14 +912,16 @@ CharacterController.prototype._castQ = function(mouseWorldPoint, free = false) {
         if (startedMoving) chainClips.forEach((c) => this._beginTransientMoveClip(c.name));
         // 학살 예고(원작 패치 기록: 0.75초 지연 동안 유효 반경을 표시): 손잡이(205)~날(425) 고리, 다리우스를 따라간다.
         { const dq = this._champData() && this._champData().Q;
-          if (dq && typeof skillTelegraphs !== 'undefined') skillTelegraphs.spawn({ shape: 'ring', center: this.root.position, radius: dq.range, innerRadius: dq.handleRange, duration: dq.prepDuration || 0.75, color: 0xff3020, team: this.team, owner: this, follow: this, opacity: 0.55, pulse: true }); }
+          if (dq && this.championId === 'darius' && typeof this._dariusFxPlay === 'function') this._dariusFxPlay('qWindup'); // 114차: 원작 텍스처 고리(위키 영상 대조)
+          else if (dq && typeof skillTelegraphs !== 'undefined') skillTelegraphs.spawn({ shape: 'ring', center: this.root.position, radius: dq.range, innerRadius: dq.handleRange, duration: dq.prepDuration || 0.75, color: 0xff3020, team: this.team, owner: this, follow: this, opacity: 0.55, pulse: true }); }
         let damageApplied = false;
         const impactIndex = Math.min(castChain.impactStepIndex ?? (chainClips.length - 1), chainClips.length - 1);
         const fireImpact = () => {
           if (damageApplied) return;
           damageApplied = true;
           this.currentPhase = 'ACTIVE';
-          vfx.spawn('q', this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0)));
+          if (this.championId === 'darius' && typeof this._dariusFxPlay === 'function') this._dariusFxPlay('qSwing'); // 114차
+          else vfx.spawn('q', this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0)));
           // 버그 수정(논타겟 스킬 Hit Detection): 다리우스 Q(학살)는 자기중심
           // 범위 스킬(Self-centered Area)이라 "currentTarget 잠금 여부"와
           // 무관하게 실제로 사거리 안에 있는 모든 적에게 맞아야 한다. 이제
@@ -931,9 +933,14 @@ CharacterController.prototype._castQ = function(mouseWorldPoint, free = false) {
             const cd = this._champData();
             const hits = findEnemiesInRadius(this.root.position, cd.Q.range);
             let healHits = 0;
-            if (hits.length) hits.forEach((h) => { if (this._dariusQOnHit(h.unit, h.distance)) healHits++; debugSkillHit('Darius Q', h.unit, { distance: Math.round(h.distance), zone: h.distance > lolRangeToWorld(cd.Q.handleRange) ? 'BLADE' : 'HANDLE' }); });
+            if (hits.length) hits.forEach((h) => {
+              if (this._dariusQOnHit(h.unit, h.distance)) healHits++;
+              if (typeof this._dariusFxPlay === 'function') this._dariusFxPlay('hit', getWorldPosition(h.unit).clone(), h.distance > lolRangeToWorld(cd.Q.handleRange)); // 114차: 날/자루 적중 이펙트
+              debugSkillHit('Darius Q', h.unit, { distance: Math.round(h.distance), zone: h.distance > lolRangeToWorld(cd.Q.handleRange) ? 'BLADE' : 'HANDLE' });
+            });
             else debugSkillMiss('Darius Q', 'no target in range');
             this._dariusQHeal(healHits);
+            if (healHits > 0 && typeof this._dariusFxPlay === 'function') this._dariusFxPlay('heal'); // 114차: 초록 회복
           } else if (this.currentTarget && this.currentTarget.hp > 0) {
             const dmg = this.actionData.qForward ? this.actionData.qForward.dmg : 18;
             applyDamage(this.currentTarget, { rawDamage: dmg, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1 });
@@ -1281,7 +1288,7 @@ CharacterController.prototype._castW = function(mouseWorldPoint, free = false) {
       // 않는다.
       // 원작: "4초 안의 다음 기본 공격" 강화(예전 6.0초는 임시 상한값이었다).
       this._activateAttackOverrideFromDb('W', this._champData().W.empowerWindow || 4.0);
-      vfx.spawn('w', this.root.position.clone());
+      if (typeof this._dariusFxPlay === 'function') this._dariusFxPlay('wArmed'); else vfx.spawn('w', this.root.position.clone()); // 114차: 도끼날 붉은 빛
       // 버그 수정(실제 다리우스.glb로 확인): 평타를 끊은 뒤 아무도 다시 교전을
       // 시작하지 않아, 대상이 선택된 채 IDLE로 멈춰 강화 평타가 나가지 않았다.
       // W는 평타 초기화 스킬이라 곧바로 다시 대상을 공격한다.
@@ -1659,7 +1666,7 @@ CharacterController.prototype._castE = function(mouseWorldPoint, free = false) {
       faceDir: facing,
       dataOverride: clipsOverride ? { ...data, clips: clipsOverride } : undefined,
       onFire: () => {
-        vfx.spawn('e', this.root.position.clone().addScaledVector(facing || new THREE.Vector3(0,0,1), 1.5));
+        if (this.championId !== 'darius') vfx.spawn('e', this.root.position.clone().addScaledVector(facing || new THREE.Vector3(0,0,1), 1.5)); // 114차: 다리우스는 끌려오는 적마다 원작 이펙트(_dariusEOnCast)
         // 버그 수정(논타겟 스킬 Hit Detection): 다리우스 E(포획)는 직선
         // 스킬샷이라 "지금 currentTarget이 잠겨있는가"가 아니라 실제
         // 조준 방향(마우스 방향, 없으면 현재 정면)에 실제로 걸리는 첫 대상을
@@ -1956,7 +1963,7 @@ CharacterController.prototype._castR = function(free = false) {
       }
       this.runAction('rCast', STATE.R_CAST, {
         onFire: () => {
-          vfx.spawn('r', this.root.position.clone());
+          if (this.championId !== 'darius') vfx.spawn('r', this.root.position.clone()); // 114차: 다리우스는 _dariusROnHit에서 원작 이펙트
           if (lockedRTarget && lockedRTarget.hp > 0) {
             if (this.championId === 'garen') { this._garenROnHit(lockedRTarget); debugSkillHit('Garen R', lockedRTarget); }
             else if (this.championId === 'darius') { this._dariusROnHit(lockedRTarget); debugSkillHit('Darius R', lockedRTarget); this._dariusRQeLockUntil = performance.now() + 250; }

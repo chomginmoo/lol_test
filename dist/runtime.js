@@ -8570,6 +8570,105 @@ function lolVfxDefaultTexturePath(path) {
   return 'assets/lolvfx/' + path.replace(/\\/g, '/').toLowerCase().replace(/^\/+/, '').replace(/\.(tex|dds|tga)$/i, '.png');
 }
 
+/* ===== src/vfx/tex_fx.js ===== */
+/* tex_fx.js — 114차: 원작 텍스처로 만드는 짧은 이펙트(장판·섬광·피 튀김·궤적)를 돌리는 작은 관리자.
+ * 원작 파티클 정의(VfxSystemDefinitionData)가 공개 자료에 없는 챔피언(다리우스 - 공용 Multi bin이 CommunityDragon에 없음)은
+ * 원작 텍스처(assets/lolvfx/assets/characters/<id>/skins/base/particles)를 three.js 메시에 입혀, 원작 영상(위키 스킬 영상)과
+ * 같은 시각·크기·색으로 맞춘다.
+ *  - texFxTexture(path): 텍스처 캐시(같은 그림은 한 번만 불러온다).
+ *  - texFxMaterial(path, opts): 이펙트마다 새 재질(불투명도·색을 이펙트마다 따로 바꾸므로 - 온라인 복제도 재질 불투명도를 옮긴다).
+ *  - getTexFx().add({ obj, life, update(fx, dt, k) }): 장면에 붙이고 매 프레임 update(k = 0~1 진행도). 수명이 끝나면 떼고 정리한다.
+ *    fx.until(pred)로 조건이 끝날 때까지 늘일 수 있다(예: W 강화 동안 도끼 빛).
+ */
+const TEX_FX_ROOT = 'assets/lolvfx/';
+const _texFxCache = new Map();
+function texFxTexture(path) {
+  let t = _texFxCache.get(path);
+  if (t) return t;
+  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path);
+  if ('colorSpace' in t && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+  _texFxCache.set(path, t);
+  return t;
+}
+// 아틀라스(cols×rows) 한 칸만 쓰는 텍스처(칸마다 복제본 캐시 - 그림 데이터는 공유).
+function texFxTextureFrame(path, cols, rows, idx) {
+  const key = `${path}#${cols}x${rows}:${idx}`;
+  let t = _texFxCache.get(key);
+  if (t) return t;
+  t = texFxTexture(path).clone();
+  t.repeat.set(1 / cols, 1 / rows);
+  t.offset.set((idx % cols) / cols, 1 - (Math.floor(idx / cols) + 1) / rows);
+  t.needsUpdate = true;
+  _texFxCache.set(key, t);
+  return t;
+}
+function texFxMaterial(path, opts = {}) {
+  const params = {
+    map: opts.frame ? texFxTextureFrame(path, opts.frame[0], opts.frame[1], opts.frame[2]) : path ? texFxTexture(path) : null, transparent: true, depthWrite: false,
+    blending: opts.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    color: new THREE.Color(opts.color != null ? opts.color : 0xffffff), opacity: opts.opacity != null ? opts.opacity : 1,
+    side: THREE.DoubleSide,
+  };
+  if (opts.sprite) { delete params.side; return new THREE.SpriteMaterial(params); }
+  return new THREE.MeshBasicMaterial(params);
+}
+// 바닥에 눕힌 정사각형(장판·피 자국). size = 한 변(월드). y는 바닥 겹침을 피하는 높이.
+function texFxGroundQuad(path, size, opts = {}) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), texFxMaterial(path, opts));
+  m.rotation.x = -Math.PI / 2; m.position.y = opts.y != null ? opts.y : 0.03;
+  m.renderOrder = opts.renderOrder != null ? opts.renderOrder : 3;
+  return m;
+}
+// 바닥 고리(텍스처 전체가 바깥 반경 outer에 맞춰 입혀지고 innerFrac×outer 안쪽은 비운다 - 고리 그림의 한 줄만 쓸 때).
+function texFxGroundRing(path, outer, innerFrac, opts = {}) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(outer * innerFrac, outer, 96, 1), texFxMaterial(path, opts));
+  m.rotation.x = -Math.PI / 2; m.position.y = opts.y != null ? opts.y : 0.03;
+  m.renderOrder = opts.renderOrder != null ? opts.renderOrder : 3;
+  return m;
+}
+// 카메라를 보는 판(섬광·핏방울).
+function texFxSprite(path, size, opts = {}) {
+  const s = new THREE.Sprite(texFxMaterial(path, Object.assign({}, opts, { sprite: true })));
+  s.scale.set(size, size, 1); s.renderOrder = opts.renderOrder != null ? opts.renderOrder : 5;
+  return s;
+}
+// 0→1→0 모양 봉우리(t0까지 올라가 t1부터 내려감).
+function texFxEnvelope(k, rise = 0.15, fall = 0.6) {
+  if (k <= 0 || k >= 1) return 0;
+  if (k < rise) return k / rise;
+  if (k > fall) return Math.max(0, (1 - k) / (1 - fall));
+  return 1;
+}
+class TexFxManager {
+  constructor(scene) { this.scene = scene; this.list = []; }
+  add(fx) {
+    fx.t = 0; fx.life = Math.max(0.01, fx.life || 1);
+    if (fx.obj && !fx.obj.parent) this.scene.add(fx.obj);
+    fx.until = fx.until || null;
+    this.list.push(fx);
+    return fx;
+  }
+  update(dt) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const fx = this.list[i];
+      fx.t += dt;
+      const holding = fx.until && fx.until();
+      if (holding && fx.t > fx.life * 0.5) fx.t = fx.life * 0.5; // 조건이 이어지는 동안 가운데(가장 진한 때)에 머문다
+      const k = Math.min(1, fx.t / fx.life);
+      try { if (fx.update) fx.update(fx, dt, k); } catch (e) { console.warn('[TEXFX]', e); fx.t = fx.life; }
+      if (fx.t >= fx.life || fx.dead) { this.list.splice(i, 1); this._dispose(fx); }
+    }
+  }
+  _dispose(fx) {
+    const o = fx.obj; if (!o) return;
+    if (o.parent) o.parent.remove(o);
+    o.traverse((n) => { if (n.geometry) n.geometry.dispose(); const ms = Array.isArray(n.material) ? n.material : n.material ? [n.material] : []; for (const m of ms) m.dispose(); }); // 텍스처는 캐시라 남긴다
+  }
+  clear() { for (const fx of this.list) this._dispose(fx); this.list = []; }
+}
+let _texFxManager = null;
+function getTexFx() { if (!_texFxManager && typeof scene !== 'undefined') _texFxManager = new TexFxManager(scene); return _texFxManager; }
+
 /* ===== src/champions/nilah_vfx_assets_and_runtime.js ===== */
 /* ============================================================
    0-D. VFX SYSTEM (챔피언과 무관하게 동일하게 재사용)
@@ -11239,10 +11338,16 @@ class SkillTelegraphSystem {
    사거리 밖 커서를 최대 사거리로 당겨서 그린다. 표시만 할 뿐 판정은 바꾸지 않는다.
    ============================================================ */
 const CAST_MODES = ['normal', 'indicator', 'quick'];
+// 114차: 원작 조준 표시 텍스처(게임 파일 assets/spells/textures - CommunityDragon)로 그린다. 검은 바탕 그림이라 더하기 섞기.
+//  사거리 원 circularrangeindicator(원 테두리가 그림 반경 0.97), 부채꼴 conicrangeindicator(꼭짓점 아래 가운데, 반각 약 27.5°, 반경 0.98),
+//  지점 범위 aoe(0.98), 스킬샷 skillshot_rectangle_base/tip(몸통 128px 중 테두리 15~112px, 머리 512px 중 64~449px),
+//  다리우스 Q darius_cleave_outside(바깥 0.97). 텍스처가 없는 모양(사다리꼴·벽 등)은 원작과 같은 청록색 도형으로 그린다.
+const SKILL_AIM_TEX = 'assets/spells/textures/';
+const SKILL_AIM_TEXGEO = { ring: 0.97, aoe: 0.98, cleave: 0.97, coneHalfDeg: 27.5, coneRadius: 0.98, rectBaseInner: 97 / 128, rectTipInner: 385 / 512 };
 const SKILL_AIM_STYLE = {
-  fill: 0x5fc8ff, fillOpacity: 0.32,     // 조준 영역(밝은 하늘색 반투명 - 어두운 맵 바닥에서도 보이게)
-  edge: 0xc4ecff, edgeOpacity: 0.85,     // 테두리
-  range: 0x9fdcff, rangeOpacity: 0.55,   // 사거리 링
+  fill: 0x1fd8e8, fillOpacity: 0.22,     // 114차: 원작 조준 청록색(텍스처 없는 모양)
+  edge: 0x6ff6ff, edgeOpacity: 0.85,     // 테두리
+  range: 0x58e6f2, rangeOpacity: 0.55,   // 사거리 링(텍스처를 못 쓸 때)
   bad: 0xff5a5a,                         // 대상이 사거리 밖
   ringLol: 8,                            // 링 두께(LoL 단위 - 화면 표시용)
 };
@@ -11259,7 +11364,7 @@ function aatroxAimStage(c) {
 const SKILL_AIM = {
   garen: { Q: { type: 'instant' }, W: { type: 'instant' }, E: { type: 'instant' }, R: { type: 'unit', range: (c, d) => d.range } },
   darius: {
-    Q: { type: 'instant' }, W: { type: 'instant' },
+    Q: { type: 'selfCircle', radius: (c, d) => d.range, tex: 'darius_cleave_outside.png' }, W: { type: 'instant' }, // 114차: 원작 Q 범위 표시(키를 누르는 동안)
     E: { type: 'cone', range: (c, d) => d.range, angleDeg: (c, d) => d.coneAngleDeg },             // findEnemiesInRadius(cone)
     R: { type: 'unit', range: (c, d) => d.range },
   },
@@ -11393,9 +11498,10 @@ function skillAimValue(v, c, d, lvl, extra) {
   return v;
 }
 // 조준이 필요 없는(지금 바로 시전하는) 스킬인가.
-function skillAimIsInstant(c, slot) {
+function skillAimIsInstant(c, slot, forPlayerInput = false) {
   const spec = c && skillAimSpec(c.championId, slot);
   if (!spec || spec.type === 'instant') return true;
+  if (spec.type === 'selfCircle') return !forPlayerInput; // 114차: 자기 중심 범위 미리 보기 - 플레이어가 표시기 방식으로 누를 때만 표시, 봇·판정에는 즉시 스킬
   return !!(spec.instantIf && spec.instantIf(c));
 }
 // 조준 기하(월드 좌표, 순수 계산 - 단위 테스트 대상). point = 커서 지면 좌표.
@@ -11413,6 +11519,7 @@ function computeSkillAim(c, slot, point) {
   const W = (lol) => lolRangeToWorld(lol || 0);
   const aim = { type: spec.type, origin: new THREE.Vector3(o.x, 0, o.z), dir, rangeWorld: 0 };
   switch (spec.type) {
+    case 'selfCircle': aim.radiusWorld = W(V('radius')); aim.tex = spec.tex; break;
     case 'line': {
       aim.rangeWorld = W(V('range'));
       const segs = spec.segments ? V('segments') : null;
@@ -11524,7 +11631,7 @@ class SkillAimSystem {
   }
 
   update(c, point, clientXY) {
-    this._used = 0;
+    this._used = 0; this._texUsed = 0;
     // 챔피언이 바뀌었거나 죽었으면 조준을 끝낸다. 바루스 Q는 충전이 끝나면(발사·취소·시간 초과) 함께 끝난다.
     if (this.slot && (!c || !c.root || c.hp <= 0 || (this.owner && this.owner !== c))) this.cancel();
     if (!this.slot) { this._hideAll(); return; }
@@ -11533,25 +11640,27 @@ class SkillAimSystem {
     if (!aim || (aim.type === 'charge' && !aim.charging)) { this.cancel(); return; }
     const S = SKILL_AIM_STYLE, ringW = lolRangeToWorld(S.ringLol);
     const yaw = Math.atan2(aim.dir.x, aim.dir.z);
-    if (aim.rangeWorld > 0 && aim.rangeWorld <= lolRangeToWorld(SKILL_AIM_MAX_DRAW_LOL)) this._ring(aim.origin, aim.rangeWorld, ringW, S.range, S.rangeOpacity);
+    // 114차: 원작은 지점·대상 지정·자기 중심 스킬에만 사거리 원을 띄운다 - 부채꼴·스킬샷·돌진은 그 모양 자체가 사거리다(다리우스 E 영상 대조).
+    const ringTypes = { circleAt: 1, blink: 1, unit: 1, ally: 1, selfAim: 1, wall: 1 };
+    if (ringTypes[aim.type] && aim.rangeWorld > 0 && aim.rangeWorld <= lolRangeToWorld(SKILL_AIM_MAX_DRAW_LOL)) this._texCircle('circularrangeindicator.png', aim.origin, aim.rangeWorld / SKILL_AIM_TEXGEO.ring, 0.9);
     const maxDraw = lolRangeToWorld(SKILL_AIM_MAX_DRAW_LOL);
     switch (aim.type) {
       case 'line': case 'lineToPoint': case 'charge': case 'dash': case 'rectAtPoint': {
         let z = 0;
-        for (const s of aim.segments) {
+        const last = aim.segments.length - 1;
+        aim.segments.forEach((s, i) => {
           const z0 = s.start != null ? s.start : z, z1 = Math.min(z0 + s.len, maxDraw);
-          this._rect(aim.origin, yaw, z0, z1, s.width / 2);
+          this._texSkillshot(aim.origin, yaw, z0, z1, s.width, i === last); // 114차: 원작 스킬샷 몸통·머리
           z = z0 + s.len;
-        }
-        if (aim.arrow) this._arrow(aim.origin, yaw, Math.min(z, maxDraw), aim.segments[0].width);
+        });
         break;
       }
       case 'circleAt': case 'blink':
         if (aim.path) this._rect(aim.origin, yaw, 0, aim.origin.distanceTo(aim.center), lolRangeToWorld(10));
-        this._disc(aim.center, aim.radiusWorld);
-        this._ring(aim.center, aim.radiusWorld, ringW, S.edge, S.edgeOpacity);
+        this._texCircle('aoe.png', aim.center, aim.radiusWorld / SKILL_AIM_TEXGEO.aoe, 0.95); // 114차: 원작 지점 범위
         break;
-      case 'cone': this._cone(aim.origin, yaw, aim.rangeWorld, aim.angleDeg); break;
+      case 'cone': this._texCone(aim.origin, yaw, aim.rangeWorld, aim.angleDeg); break; // 114차: 원작 부채꼴
+      case 'selfCircle': this._texCircle(aim.tex || 'aoe.png', aim.origin, aim.radiusWorld / SKILL_AIM_TEXGEO.cleave, 0.95); break;
       case 'trapezoid':
         this._trap(aim.origin, yaw, aim.rangeWorld, aim.startHalfWidth || aim.centerHalfWidth, aim.endHalfWidth);
         this._lane(aim.origin, yaw, aim.rangeWorld, aim.centerHalfWidth); // 세트 W 중앙(고정 피해) 띠
@@ -11579,6 +11688,7 @@ class SkillAimSystem {
       }
     }
     for (let i = this._used; i < this._meshes.length; i++) this._meshes[i].visible = false;
+    if (this._tex) for (let i = this._texUsed; i < this._tex.length; i++) this._tex[i].visible = false;
   }
 
   // ---- 그리기 도우미(메시 재사용) ----
@@ -11642,7 +11752,44 @@ class SkillAimSystem {
     const g = new THREE.RingGeometry(Math.max(0, r - w / 2), r + w / 2, 72); g.rotateX(-Math.PI / 2);
     this._setGeo(m, g); m.position.set(center.x, 0.05, center.z);
   }
-  _hideAll() { for (const m of this._meshes) m.visible = false; }
+  // ---- 114차: 원작 텍스처 판(메시 재사용, 더하기 섞기). 판의 +Z가 그림 위쪽(조준 방향) ----
+  _texQuad(file) {
+    if (!this._tex) this._tex = [];
+    let m = this._tex[this._texUsed];
+    if (!m) {
+      const g = new THREE.PlaneGeometry(1, 1); g.rotateX(Math.PI / 2); // 그림 위쪽(+v)이 +Z
+      m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      m.renderOrder = 3; this.group.add(m); this._tex.push(m);
+    }
+    this._texUsed++;
+    const map = typeof texFxTexture === 'function' ? texFxTexture(SKILL_AIM_TEX + file) : null;
+    if (m.material.map !== map) { m.material.map = map; m.material.needsUpdate = true; }
+    m.material.opacity = 1; m.material.color.setScalar(1); m.visible = true; m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1);
+    return m;
+  }
+  _texCircle(file, center, halfSize, opacity) {
+    const m = this._texQuad(file); m.material.opacity = opacity;
+    m.position.set(center.x, 0.05, center.z); m.scale.set(halfSize * 2, 1, halfSize * 2);
+  }
+  // 부채꼴: 그림 꼭짓점(아래 가운데)을 시전자에, 반각이 다르면 가로로 늘인다.
+  _texCone(origin, yaw, r, angleDeg) {
+    const G = SKILL_AIM_TEXGEO, h = r / G.coneRadius;
+    const w = h * Math.tan(THREE.MathUtils.degToRad(angleDeg / 2)) / Math.tan(THREE.MathUtils.degToRad(G.coneHalfDeg));
+    const m = this._texQuad('conicrangeindicator.png'); m.material.color.setScalar(1.8); // 원작 화면처럼 부채꼴 안이 고르게 보이게(그림 끝쪽이 어두워 맵 위에서 흐렸다)
+    m.rotation.y = yaw; m.scale.set(w, 1, h);
+    m.position.set(origin.x + Math.sin(yaw) * h / 2, 0.05, origin.z + Math.cos(yaw) * h / 2);
+  }
+  // 스킬샷: 몸통(테두리 선 두 줄 + 채움)을 z0~z1로 늘이고, 끝(head=true)에는 화살 머리 그림.
+  _texSkillshot(origin, yaw, z0, z1, width, head) {
+    if (!(z1 > z0)) return;
+    const G = SKILL_AIM_TEXGEO;
+    const tipLen = head ? Math.min(z1 - z0, width / G.rectTipInner) : 0; // 머리 그림은 정사각형
+    const bodyEnd = z1 - tipLen * 0.5; // 머리 아래쪽 절반은 몸통과 겹친다(그림 속 테두리가 이어짐)
+    const place = (m, a, b, w) => { const len = b - a, mid = (a + b) / 2; m.rotation.y = yaw; m.scale.set(w, 1, len); m.position.set(origin.x + Math.sin(yaw) * mid, 0.05, origin.z + Math.cos(yaw) * mid); };
+    if (bodyEnd > z0) { const b = this._texQuad('skillshot_rectangle_base_r01_v01.png'); b.material.color.setScalar(2.2); place(b, z0, bodyEnd, width / G.rectBaseInner); } // 몸통 채움이 아주 어두운 그림이라 밝힌다
+    if (head) { const t = this._texQuad('skillshot_rectangle_tip_r01_v01.png'); t.material.color.setScalar(1.6); place(t, z1 - tipLen, z1, width / G.rectTipInner); }
+  }
+  _hideAll() { for (const m of this._meshes) m.visible = false; if (this._tex) for (const m of this._tex) m.visible = false; }
 }
 
 /* ===== src/rendering/status_indicator_system.js ===== */
@@ -16894,14 +17041,16 @@ CharacterController.prototype._castQ = function(mouseWorldPoint, free = false) {
         if (startedMoving) chainClips.forEach((c) => this._beginTransientMoveClip(c.name));
         // 학살 예고(원작 패치 기록: 0.75초 지연 동안 유효 반경을 표시): 손잡이(205)~날(425) 고리, 다리우스를 따라간다.
         { const dq = this._champData() && this._champData().Q;
-          if (dq && typeof skillTelegraphs !== 'undefined') skillTelegraphs.spawn({ shape: 'ring', center: this.root.position, radius: dq.range, innerRadius: dq.handleRange, duration: dq.prepDuration || 0.75, color: 0xff3020, team: this.team, owner: this, follow: this, opacity: 0.55, pulse: true }); }
+          if (dq && this.championId === 'darius' && typeof this._dariusFxPlay === 'function') this._dariusFxPlay('qWindup'); // 114차: 원작 텍스처 고리(위키 영상 대조)
+          else if (dq && typeof skillTelegraphs !== 'undefined') skillTelegraphs.spawn({ shape: 'ring', center: this.root.position, radius: dq.range, innerRadius: dq.handleRange, duration: dq.prepDuration || 0.75, color: 0xff3020, team: this.team, owner: this, follow: this, opacity: 0.55, pulse: true }); }
         let damageApplied = false;
         const impactIndex = Math.min(castChain.impactStepIndex ?? (chainClips.length - 1), chainClips.length - 1);
         const fireImpact = () => {
           if (damageApplied) return;
           damageApplied = true;
           this.currentPhase = 'ACTIVE';
-          vfx.spawn('q', this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0)));
+          if (this.championId === 'darius' && typeof this._dariusFxPlay === 'function') this._dariusFxPlay('qSwing'); // 114차
+          else vfx.spawn('q', this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0)));
           // 버그 수정(논타겟 스킬 Hit Detection): 다리우스 Q(학살)는 자기중심
           // 범위 스킬(Self-centered Area)이라 "currentTarget 잠금 여부"와
           // 무관하게 실제로 사거리 안에 있는 모든 적에게 맞아야 한다. 이제
@@ -16913,9 +17062,14 @@ CharacterController.prototype._castQ = function(mouseWorldPoint, free = false) {
             const cd = this._champData();
             const hits = findEnemiesInRadius(this.root.position, cd.Q.range);
             let healHits = 0;
-            if (hits.length) hits.forEach((h) => { if (this._dariusQOnHit(h.unit, h.distance)) healHits++; debugSkillHit('Darius Q', h.unit, { distance: Math.round(h.distance), zone: h.distance > lolRangeToWorld(cd.Q.handleRange) ? 'BLADE' : 'HANDLE' }); });
+            if (hits.length) hits.forEach((h) => {
+              if (this._dariusQOnHit(h.unit, h.distance)) healHits++;
+              if (typeof this._dariusFxPlay === 'function') this._dariusFxPlay('hit', getWorldPosition(h.unit).clone(), h.distance > lolRangeToWorld(cd.Q.handleRange)); // 114차: 날/자루 적중 이펙트
+              debugSkillHit('Darius Q', h.unit, { distance: Math.round(h.distance), zone: h.distance > lolRangeToWorld(cd.Q.handleRange) ? 'BLADE' : 'HANDLE' });
+            });
             else debugSkillMiss('Darius Q', 'no target in range');
             this._dariusQHeal(healHits);
+            if (healHits > 0 && typeof this._dariusFxPlay === 'function') this._dariusFxPlay('heal'); // 114차: 초록 회복
           } else if (this.currentTarget && this.currentTarget.hp > 0) {
             const dmg = this.actionData.qForward ? this.actionData.qForward.dmg : 18;
             applyDamage(this.currentTarget, { rawDamage: dmg, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1 });
@@ -17263,7 +17417,7 @@ CharacterController.prototype._castW = function(mouseWorldPoint, free = false) {
       // 않는다.
       // 원작: "4초 안의 다음 기본 공격" 강화(예전 6.0초는 임시 상한값이었다).
       this._activateAttackOverrideFromDb('W', this._champData().W.empowerWindow || 4.0);
-      vfx.spawn('w', this.root.position.clone());
+      if (typeof this._dariusFxPlay === 'function') this._dariusFxPlay('wArmed'); else vfx.spawn('w', this.root.position.clone()); // 114차: 도끼날 붉은 빛
       // 버그 수정(실제 다리우스.glb로 확인): 평타를 끊은 뒤 아무도 다시 교전을
       // 시작하지 않아, 대상이 선택된 채 IDLE로 멈춰 강화 평타가 나가지 않았다.
       // W는 평타 초기화 스킬이라 곧바로 다시 대상을 공격한다.
@@ -17641,7 +17795,7 @@ CharacterController.prototype._castE = function(mouseWorldPoint, free = false) {
       faceDir: facing,
       dataOverride: clipsOverride ? { ...data, clips: clipsOverride } : undefined,
       onFire: () => {
-        vfx.spawn('e', this.root.position.clone().addScaledVector(facing || new THREE.Vector3(0,0,1), 1.5));
+        if (this.championId !== 'darius') vfx.spawn('e', this.root.position.clone().addScaledVector(facing || new THREE.Vector3(0,0,1), 1.5)); // 114차: 다리우스는 끌려오는 적마다 원작 이펙트(_dariusEOnCast)
         // 버그 수정(논타겟 스킬 Hit Detection): 다리우스 E(포획)는 직선
         // 스킬샷이라 "지금 currentTarget이 잠겨있는가"가 아니라 실제
         // 조준 방향(마우스 방향, 없으면 현재 정면)에 실제로 걸리는 첫 대상을
@@ -17938,7 +18092,7 @@ CharacterController.prototype._castR = function(free = false) {
       }
       this.runAction('rCast', STATE.R_CAST, {
         onFire: () => {
-          vfx.spawn('r', this.root.position.clone());
+          if (this.championId !== 'darius') vfx.spawn('r', this.root.position.clone()); // 114차: 다리우스는 _dariusROnHit에서 원작 이펙트
           if (lockedRTarget && lockedRTarget.hp > 0) {
             if (this.championId === 'garen') { this._garenROnHit(lockedRTarget); debugSkillHit('Garen R', lockedRTarget); }
             else if (this.championId === 'darius') { this._dariusROnHit(lockedRTarget); debugSkillHit('Darius R', lockedRTarget); this._dariusRQeLockUntil = performance.now() + 250; }
@@ -18413,6 +18567,7 @@ CharacterController.prototype._dariusEmpower = function() {
     const amt = skillVal(p.empoweredAdByLevel, this.champLevel);
     this.bonusAD = amt; this.recomputeStats();
     this._darius.empoweredUntil = performance.now() + p.empoweredDuration * 1000;
+    if (typeof this._dariusFxPlay === 'function' && !(this._dariusMightFx && getTexFx() && getTexFx().list.some((f) => f.obj === this._dariusMightFx))) this._dariusMightFx = this._dariusFxPlay('might'); // 114차: 녹서스의 힘
     clearTimeout(this._dariusEmpowerTimer);
     // 버그 수정(전체 시스템 감사 - "챔피언 교체 후 이전 챔피언의 setTimeout
     // 콜백이 새 챔피언 상태를 잘못 건드림"): 이 타이머는 championId나
@@ -18474,6 +18629,7 @@ CharacterController.prototype._dariusWOnHit = function(target) {
     // 평타 부분에서 이미 처치됐어도(hpBefore<=0) 강화 평타로 처치한 것이다.
     const willKill = !floored && (hpBefore <= 0 || hpBefore <= dealtW);
     applyStatus(target, { id: 'dariusW_slow', type: 'SLOW', duration: w.slowDuration, value: w.slowPercent / 100 });
+    if (typeof this._dariusFxPlay === 'function' && target) this._dariusFxPlay('wHit', getWorldPosition(target).clone()); // 114차
     if (willKill) {
       const cost = this._skillCostFor('W') || { mana: w.mana };
       this.mp = Math.min(this.maxMp, this.mp + cost.mana * (w.killManaRefundPercent / 100));
@@ -18489,6 +18645,7 @@ CharacterController.prototype._dariusEOnCast = function(target) {
     const e = cd.E;
     // 방어구 관통(패시브)은 _dariusPassiveTick()이 E 레벨 기준으로 항상 유지한다.
     if (target && target.hp > 0) {
+      if (typeof this._dariusFxPlay === 'function') this._dariusFxPlay('ePull', getWorldPosition(target).clone(), this.root.position.clone()); // 114차: 끌려오는 적 섬광·핏방울
       // 버그 수정: 지금까지 슬로우/경직만 걸고 실제로는 대상을 전혀 끌어오지
       // 않았다 - "포획"은 도끼를 걸어 실제로 자신 쪽으로 당겨오는 스킬이다
       // (문서: "적을(넉백)끌어당기고"). Mordekaiser E와 동일한 방식으로 실제
@@ -18522,6 +18679,7 @@ CharacterController.prototype._dariusROnHit = function(target) {
     const dmg = min * (1 + (r.perStackBonusPercent / 100) * stacks);
     // 처치 판정: 실제로 들어간 피해 기준 + 2% 바닥에 멈춘 허수아비 반복 타격은 처치 아님(무한 재시전 방지).
     const hpBefore = target.hp, floored = isFlooredTrainingDummy(target);
+    if (typeof this._dariusFxPlay === 'function') this._dariusFxPlay('rImpact', getWorldPosition(target).clone()); // 114차: 내려찍는 곳 검붉은 폭발·피
     const dealtR = applyDamage(target, { isUltimate: true, rawDamage: dmg, damageType: DAMAGE_TYPE.TRUE, isCritical: false, critMultiplier: 1, isAbility: true }) || 0;
     const killed = hpBefore > 0 && hpBefore <= dealtR && !floored;
     // PC 위키(Hemorrhage): 단두대는 피해를 준 뒤 출혈 중첩을 1 건다(예전엔 누락). 피해 계산에는 시전 전 중첩만 쓴다.
@@ -18557,6 +18715,259 @@ CharacterController.prototype._dariusStartRLeap = function(target) {
     const timing = (typeof SKILL_TIMING_DATABASE !== 'undefined' && SKILL_TIMING_DATABASE.darius && SKILL_TIMING_DATABASE.darius.R) || null;
     const duration = timing && timing.eventTime > 0 ? timing.eventTime : 0.3667;
     this._dashState = { from, to: from.clone().addScaledVector(dir, travel), duration, elapsed: 0, faceDir: dir.clone() };
+};
+
+/* ===== src/champions/darius_vfx.js ===== */
+/* darius_vfx.js — 114차: 다리우스 스킬 이펙트(원작 텍스처 + 위키 스킬 영상 대조).
+ * 원작 파티클 정의는 공용 Multi bin에 있어 공개 자료(CommunityDragon)로 받을 수 없다 - 원작 텍스처를 쓰고, 모양·시각·색은
+ * 위키 스킬 영상(Darius_QVideo/WVideo/EVideo/RVideo.ogv)을 프레임 단위로 보고 맞췄다(README 114차에 장면별 대조).
+ *  - Q 학살: 시전(0.75초) 동안 바닥 붉은 고리(innerring) → 휘두를 때 도끼날 띠(outterring, 밝은 머리가 실제 도끼 뼈 각도를 따라 돈다)
+ *    + 흰 도끼 잔상(q_axe_blur) + 흰 회전 선(axe_spin_trail). 날에 맞은 적: 흰 섬광 + 붉은 별빛 + 바닥 피 튀김 + 핏방울.
+ *    자루에 맞은 적: 작은 섬광만. 회복하면 다리우스에게 초록 회복(소환사 회복과 같은 global_ss_heal 텍스처).
+ *  - W 마비의 일격: 강화 동안 도끼날 붉은 빛, 맞히면 붉은 별빛 + 피 튀김.
+ *  - E 포획: 끌려오는 적마다 주황·붉은 섬광 + 끌려온 길에 핏방울.
+ *  - R 녹서스의 단두대: 내려찍는 곳에 검붉은 원형 폭발(groundshadow) + 붉은 섬광 + 바닥 피(ult_blood_spatter_ground) + 피 조각(shards).
+ *  - 패시브 녹서스의 힘: 몸이 붉게 빛나고(원작 red_overlay - 재질 발광색) 도끼 끝 불꽃 + 발밑 붉은 균열.
+ * 온라인: 방장이 만든 이펙트는 netMirror(obj, { via: [다리우스, '_dariusFx', 종류, 인자…] })로 참가자 화면에서 같은 함수를 불러 만든다.
+ */
+const DARIUS_FX_DIR = 'assets/characters/darius/skins/base/particles/';
+const DFX = (n) => DARIUS_FX_DIR + n;
+const DARIUS_Q_RING_HEAD_DEG = 15; // outterring 텍스처의 밝은 머리 각도(그림 좌표 atan2(아래, 오른쪽)) - 꼬리는 각도가 커지는 쪽(픽셀로 잼)
+
+// 도끼 머리 뼈: BuffBone_Cstm_Weapon_1~9 중 오른손에서 가장 먼 것(원작 무기 부착 뼈).
+CharacterController.prototype._dariusAxeTipBone = function() {
+  if (this._dariusTipBone && this._dariusTipBone.parent) return this._dariusTipBone;
+  const m = this.model; if (!m) return null;
+  const hand = m.getObjectByName('R_Hand'); let best = null, bestD = -1;
+  const hp = hand ? hand.getWorldPosition(new THREE.Vector3()) : null;
+  for (let i = 1; i <= 9; i++) {
+    const b = m.getObjectByName('BuffBone_Cstm_Weapon_' + i); if (!b) continue;
+    const d = hp ? b.getWorldPosition(new THREE.Vector3()).distanceTo(hp) : i;
+    if (d > bestD) { bestD = d; best = b; }
+  }
+  this._dariusTipBone = best || m.getObjectByName('BuffBone_Glb_Weapon_1') || m.getObjectByName('Weapon');
+  return this._dariusTipBone;
+};
+CharacterController.prototype._dariusAxeTipPos = function() {
+  const b = this._dariusAxeTipBone();
+  return b ? b.getWorldPosition(new THREE.Vector3()) : this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT, 0));
+};
+// 방장이 만든 이펙트를 참가자 화면에도(같은 함수 호출로) 만든다.
+CharacterController.prototype._dariusFxShare = function(obj, kind, ...args) {
+  if (obj && typeof netMirror === 'function') netMirror(obj, { via: [this, '_dariusFx', kind, ...args] });
+  return obj;
+};
+CharacterController.prototype._dariusFx = function(kind, a, b) {
+  const fx = getTexFx(); if (!fx) return null;
+  const f = this['_dfx_' + kind]; if (typeof f !== 'function') return null;
+  return f.call(this, fx, a, b);
+};
+// 이펙트 생성 + (방장이면) 공유
+CharacterController.prototype._dariusFxPlay = function(kind, a, b) {
+  const obj = this._dariusFx(kind, a, b);
+  return this._dariusFxShare(obj, kind, a, b);
+};
+const _dfxV = (p) => (p && p.isVector3 ? p : new THREE.Vector3(p ? p.x : 0, p ? p.y : 0, p ? p.z : 0));
+const _dfxQ = () => (CHAMPION_DATA.darius && CHAMPION_DATA.darius.Q) || { range: 425, handleRange: 205, prepDuration: 0.75 };
+
+/* ---------- Q ---------- */
+// 시전 동안 바닥 고리: 날 구간에 검붉은 고리가 점점 진해지다(0.75초) 휘두르면 사라진다. 다리우스를 따라간다.
+CharacterController.prototype._dfx_qWindup = function(fx) {
+  const q = _dfxQ(), R = lolRangeToWorld(q.range);
+  const g = new THREE.Group();
+  // 원작은 날 바깥쪽 한 줄(검붉은 얇은 고리)만 보인다 - innerring 그림의 바깥 띠만 남긴다(안쪽 띠는 링 도형으로 잘라 냄).
+  const ring = texFxGroundRing(DFX('darius_base_q_innerring_blur.png'), R / 0.95, 0.72, { color: 0xb01008, opacity: 0, y: 0.04 });
+  g.add(ring);
+  const self = this, life = (q.prepDuration || 0.75) + 0.12;
+  fx.add({ obj: g, life, update: (e, dt, k) => {
+    if (self.championId !== 'darius' || !self.root) { e.dead = true; return; }
+    g.position.set(self.root.position.x, 0, self.root.position.z);
+    const ramp = Math.min(1, e.t / (life - 0.12)); ring.material.opacity = e.t < life - 0.12 ? 0.25 + 0.6 * ramp : Math.max(0, 0.85 * (1 - (e.t - (life - 0.12)) / 0.12));
+  } });
+  return g;
+};
+// 휘두르기: 날 띠의 밝은 머리가 도끼 머리 뼈의 각도를 따라 한 바퀴 돈다(0.45초).
+CharacterController.prototype._dfx_qSwing = function(fx) {
+  const q = _dfxQ(), R = lolRangeToWorld(q.range), size = R * 2 / 0.95;
+  const g = new THREE.Group(); const spin = new THREE.Group(); g.add(spin);
+  const band = texFxGroundQuad(DFX('darius_base_q_outterring_blur.png'), size, { color: 0xffffff, opacity: 0, y: 0.05 });
+  const glow = texFxGroundQuad(DFX('darius_base_q_outterring_blur.png'), size, { color: 0xff7a40, opacity: 0, additive: true, y: 0.06 });
+  const blur = texFxGroundQuad(DFX('darius_q_axe_blur_05.png'), size * 0.98, { color: 0xffffff, opacity: 0, additive: true, y: 0.07 });
+  const trail = texFxGroundQuad(DFX('darius_base_q_darius_axe_spin_trail.png'), size * 1.02, { color: 0xffe9d0, opacity: 0, additive: true, y: 0.08 });
+  spin.add(band, glow, blur, trail);
+  const self = this; let lastA = null, dirSign = 0;
+  const head = THREE.MathUtils.degToRad(DARIUS_Q_RING_HEAD_DEG);
+  fx.add({ obj: g, life: 0.45, update: (e, dt, k) => {
+    if (self.championId !== 'darius' || !self.root) { e.dead = true; return; }
+    const c = self.root.position; g.position.set(c.x, 0, c.z);
+    const tip = self._dariusAxeTipPos(); const a = Math.atan2(tip.z - c.z, tip.x - c.x);
+    if (lastA != null && !dirSign) { let d = a - lastA; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) > 0.02) dirSign = d < 0 ? 1 : -1; }
+    lastA = a;
+    // 텍스처 꼬리는 각도가 커지는 쪽 - 도끼가 각도가 커지는 쪽으로 돌면 거울로 뒤집어 꼬리가 뒤를 따르게 한다.
+    spin.scale.set(1, 1, dirSign === -1 ? -1 : 1);
+    const headNow = dirSign === -1 ? -head : head;
+    spin.rotation.y = headNow - a; // 회전 φ: 그림 각도 θ → 월드 θ - φ
+    const env = texFxEnvelope(k, 0.12, 0.55);
+    band.material.opacity = 0.95 * env; glow.material.opacity = 0.55 * env; blur.material.opacity = 0.45 * env; trail.material.opacity = 0.8 * env;
+  } });
+  return g;
+};
+// 적중: blade=true면 날(큰 섬광·피 튀김), 아니면 자루(작은 섬광).
+CharacterController.prototype._dfx_hit = function(fx, pos, blade) {
+  const p = _dfxV(pos); const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
+  const U = BASE_UNIT;
+  const white = texFxSprite(DFX('darius_hiteffect.png'), U * (blade ? 1.5 : 0.9), { additive: true, opacity: 0.9 });
+  white.position.y = U * 0.8;
+  const star = texFxSprite(DFX('red_flash_01.png'), U * (blade ? 1.9 : 1.0), { additive: true, color: 0xff3a24, opacity: 0.9 });
+  star.position.y = U * 0.85; g.add(white, star);
+  let splat = null; const drops = [];
+  if (blade) {
+    splat = texFxGroundQuad(DFX('darius_acidsplatter32.png'), lolRangeToWorld(170), { color: 0x6e0505, opacity: 0.85, y: 0.035 });
+    splat.rotation.z = Math.random() * Math.PI * 2; g.add(splat);
+    for (let i = 0; i < 7; i++) {
+      const s = texFxSprite(DFX('darius_blurdrops_deep_red.png'), U * (0.22 + Math.random() * 0.14), { opacity: 1, color: 0xd01010, frame: [4, 4, (Math.random() * 16) | 0] }); // 투명 배경 핏방울(bleed_blood_drop은 검은 배경 아이콘)
+      const ang = Math.random() * Math.PI * 2, sp = U * (1.2 + Math.random() * 1.6);
+      s.userData.v = new THREE.Vector3(Math.cos(ang) * sp, U * (1.6 + Math.random() * 1.6), Math.sin(ang) * sp);
+      s.position.set(0, U * 0.8, 0); drops.push(s); g.add(s);
+    }
+  }
+  fx.add({ obj: g, life: blade ? 1.3 : 0.3, update: (e, dt, k) => {
+    const tf = e.t;
+    const pop = Math.max(0, 1 - tf / 0.18);
+    white.material.opacity = 0.95 * pop; white.scale.setScalar(U * (blade ? 1.5 : 0.9) * (0.7 + 0.5 * (1 - pop)));
+    star.material.opacity = 0.9 * Math.max(0, 1 - tf / 0.25); star.material.rotation = tf * 2;
+    if (splat) { const grow = Math.min(1, tf / 0.12); splat.scale.setScalar(0.5 + 0.5 * grow); splat.material.opacity = 0.85 * (tf < 0.8 ? 1 : Math.max(0, 1 - (tf - 0.8) / 0.5)); }
+    for (const s of drops) { if (s.position.y <= 0.02) { s.material.opacity = Math.max(0, s.material.opacity - dt * 2); continue; } s.userData.v.y -= U * 9 * dt; s.position.addScaledVector(s.userData.v, dt); if (s.position.y < 0.02) s.position.y = 0.02; }
+  } });
+  return g;
+};
+// 회복(초록): 몸을 감싸는 빛 + 위로 오르는 반짝이 + 가운데 섬광.
+CharacterController.prototype._dfx_heal = function(fx) {
+  const U = BASE_UNIT, g = new THREE.Group(), self = this;
+  const glow = texFxSprite('assets/characters/darius/skins/base/particles/global_ss_heal_glow-soft.png', U * 2.4, { additive: true, color: 0x43ff6a, opacity: 0 });
+  glow.position.y = U * 0.9; g.add(glow);
+  const core = texFxSprite(DFX('global_ss_heal_flash_core_2x2.png'), U * 1.6, { additive: true, color: 0x9dffb0, opacity: 0, frame: [2, 2, 0] });
+  core.position.y = U * 0.9; g.add(core);
+  const sparks = [];
+  for (let i = 0; i < 8; i++) {
+    const s = texFxSprite(DFX('global_ss_heal_sparkle_2x2.png'), U * 0.35, { additive: true, color: 0x7dff8a, opacity: 0, frame: [2, 2, i % 4] });
+    const ang = (i / 8) * Math.PI * 2; s.userData.a = ang; s.userData.r = U * (0.35 + Math.random() * 0.25); s.userData.d = Math.random() * 0.3;
+    sparks.push(s); g.add(s);
+  }
+  fx.add({ obj: g, life: 1.1, update: (e, dt, k) => {
+    if (!self.root) { e.dead = true; return; }
+    g.position.set(self.root.position.x, 0, self.root.position.z);
+    const env = texFxEnvelope(k, 0.12, 0.45);
+    glow.material.opacity = 0.55 * env; core.material.opacity = 0.8 * Math.max(0, 1 - e.t / 0.35);
+    for (const s of sparks) { const t = Math.max(0, e.t - s.userData.d); s.userData.a += dt * 3; s.position.set(Math.cos(s.userData.a) * s.userData.r, U * (0.2 + t * 1.6), Math.sin(s.userData.a) * s.userData.r); s.material.opacity = t > 0 ? 0.9 * texFxEnvelope(Math.min(1, t / 0.8), 0.15, 0.5) : 0; }
+  } });
+  return g;
+};
+
+/* ---------- W ---------- */
+// 강화 동안 도끼날 붉은 빛(맞히거나 강화가 끝나면 사라진다).
+CharacterController.prototype._dfx_wArmed = function(fx) {
+  const U = BASE_UNIT, g = new THREE.Group(), self = this;
+  const aura = texFxSprite(DFX('darius_aura_self.png'), U * 1.1, { additive: true, color: 0xff2a18, opacity: 0 });
+  const smear = texFxSprite(DFX('darius_w_buff_weapon_03.png'), U * 1.0, { additive: true, color: 0xff5040, opacity: 0, frame: [2, 2, 0] });
+  g.add(aura, smear);
+  const armed = () => self.championId === 'darius' && (self.attackOverrides || []).some((o) => o.id === 'W' || o.slot === 'W');
+  fx.add({ obj: g, life: 0.6, until: armed, update: (e, dt, k) => {
+    if (self.championId !== 'darius' || !self.model) { e.dead = true; return; }
+    const tip = self._dariusAxeTipPos(); g.position.copy(tip);
+    const on = armed() ? Math.min(1, e.t / 0.15) : Math.max(0, 1 - (e.t - 0.3) / 0.3);
+    const pulse = 0.8 + 0.2 * Math.sin(performance.now() / 90);
+    aura.material.opacity = 0.75 * on * pulse; smear.material.opacity = 0.6 * on; smear.material.rotation += dt * 4;
+  } });
+  return g;
+};
+CharacterController.prototype._dfx_wHit = function(fx, pos) { return this._dfx_hit(fx, pos, true); };
+
+/* ---------- E ---------- */
+// 끌려오는 적: 주황·붉은 섬광 + 다리우스 쪽으로 핏방울 줄.
+CharacterController.prototype._dfx_ePull = function(fx, pos, toward) {
+  const p = _dfxV(pos), t = _dfxV(toward), U = BASE_UNIT;
+  const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
+  const fire = texFxSprite(DFX('darius_env_mb_brazierfire_glow.png'), U * 1.4, { additive: true, color: 0xffb070, opacity: 0.95 });
+  fire.position.y = U * 0.8;
+  const star = texFxSprite(DFX('red_flash_01.png'), U * 1.4, { additive: true, color: 0xff2a1a, opacity: 0.9 });
+  star.position.y = U * 0.85; g.add(fire, star);
+  const dx = t.x - p.x, dz = t.z - p.z, drops = [];
+  for (let i = 0; i < 6; i++) {
+    const s = texFxGroundQuad(DFX('darius_acidsplatter32.png'), lolRangeToWorld(40 + Math.random() * 40), { color: 0x700808, opacity: 0, y: 0.035 });
+    const f = (i + 0.5) / 6; s.position.set(dx * f * 0.85 + (Math.random() - 0.5) * U * 0.3, 0.035, dz * f * 0.85 + (Math.random() - 0.5) * U * 0.3); s.rotation.z = Math.random() * 6.28;
+    s.userData.at = f * 0.3; drops.push(s); g.add(s);
+  }
+  fx.add({ obj: g, life: 1.2, update: (e, dt, k) => {
+    fire.material.opacity = 0.95 * Math.max(0, 1 - e.t / 0.3); fire.scale.setScalar(U * 1.4 * (0.8 + e.t));
+    star.material.opacity = 0.9 * Math.max(0, 1 - e.t / 0.25);
+    for (const s of drops) s.material.opacity = e.t < s.userData.at ? 0 : 0.8 * (e.t < 0.8 ? 1 : Math.max(0, 1 - (e.t - 0.8) / 0.4));
+  } });
+  return g;
+};
+
+/* ---------- R ---------- */
+CharacterController.prototype._dfx_rImpact = function(fx, pos) {
+  const p = _dfxV(pos), U = BASE_UNIT; const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
+  const shadow = texFxGroundQuad(DFX('darius_base_r_sion_base_w_hit_groundshadow.png'), lolRangeToWorld(700), { color: 0x400000, opacity: 0, y: 0.033 });
+  const blood = texFxGroundQuad(DFX('darius_props_ult_blood_spatter_ground.png'), lolRangeToWorld(520), { color: 0xffffff, opacity: 0, y: 0.036 });
+  blood.rotation.z = Math.random() * 6.28;
+  const swipe = texFxGroundQuad(DFX('darius_base_r_sion_base_w_hit_circle_swipe.png'), lolRangeToWorld(420), { color: 0xff3020, opacity: 0, additive: true, y: 0.045 });
+  const star = texFxSprite(DFX('red_flash_01.png'), U * 3.2, { additive: true, color: 0xff2414, opacity: 1 }); star.position.y = U * 0.9;
+  const flash = texFxSprite(DFX('darius_sru_chaos_activation_flash.png'), U * 2.6, { additive: true, color: 0xff4030, opacity: 1 }); flash.position.y = U * 1.2;
+  g.add(shadow, blood, swipe, star, flash);
+  const shards = [];
+  for (let i = 0; i < 12; i++) {
+    const s = texFxSprite(DFX('shards_02.png'), U * (0.25 + Math.random() * 0.2), { color: 0xc01010, opacity: 1, frame: [4, 2, i % 8] });
+    const ang = Math.random() * Math.PI * 2, sp = U * (2 + Math.random() * 3);
+    s.userData.v = new THREE.Vector3(Math.cos(ang) * sp, U * (2 + Math.random() * 3), Math.sin(ang) * sp); s.position.y = U * 0.7; shards.push(s); g.add(s);
+  }
+  fx.add({ obj: g, life: 2.6, update: (e, dt, k) => {
+    const t = e.t;
+    shadow.material.opacity = 0.85 * (t < 0.08 ? t / 0.08 : Math.max(0, 1 - (t - 0.08) / 0.9)); shadow.scale.setScalar(0.6 + 0.4 * Math.min(1, t / 0.12));
+    blood.material.opacity = t < 0.1 ? t / 0.1 : t < 1.9 ? 1 : Math.max(0, 1 - (t - 1.9) / 0.7);
+    swipe.material.opacity = 0.9 * Math.max(0, 1 - t / 0.35); swipe.rotation.z = t * 5;
+    star.material.opacity = Math.max(0, 1 - t / 0.3); star.material.rotation = t * 1.5;
+    flash.material.opacity = Math.max(0, 1 - t / 0.22);
+    for (const s of shards) { if (s.position.y <= 0.02) { s.material.opacity = Math.max(0, s.material.opacity - dt * 1.5); continue; } s.userData.v.y -= U * 12 * dt; s.position.addScaledVector(s.userData.v, dt); if (s.position.y < 0.02) s.position.y = 0.02; }
+  } });
+  return g;
+};
+
+/* ---------- 패시브: 녹서스의 힘 ---------- */
+// 몸 붉은 빛(재질 발광색 - 끝나면 되돌린다) + 도끼 끝 불꽃 + 발밑 붉은 균열(0.35초마다).
+CharacterController.prototype._dfx_might = function(fx) {
+  const U = BASE_UNIT, g = new THREE.Group(), self = this;
+  const tipFire = texFxSprite(DFX('darius_base_p_axe_tip_fill.png'), U * 0.9, { additive: true, color: 0xff3a20, opacity: 0 });
+  const tipFlare = texFxSprite(DFX('darius_base_p_axe_tip_flare.png'), U * 0.7, { additive: true, color: 0xff5030, opacity: 0 });
+  const aura = texFxGroundQuad(DFX('darius_aura_self.png'), lolRangeToWorld(260), { color: 0xff1a10, opacity: 0, additive: true, y: 0.04 });
+  g.add(tipFire, tipFlare, aura);
+  const cracks = [];
+  const tinted = [];
+  if (self.model) self.model.traverse((o) => { if (o.isMesh && o.material && o.material.emissive && !o.userData.__dariusMightTint) { o.userData.__dariusMightTint = { c: o.material.emissive.clone(), i: o.material.emissiveIntensity }; tinted.push(o); } });
+  const active = () => self.championId === 'darius' && self._darius && self._darius.empoweredUntil > performance.now();
+  let crackAcc = 0;
+  fx.add({ obj: g, life: 0.8, until: active, update: (e, dt, k) => {
+    if (!self.root) { e.dead = true; return; }
+    const on = active() ? Math.min(1, e.t / 0.2) : Math.max(0, 1 - (e.t - 0.4) / 0.4);
+    const tip = self._dariusAxeTipPos(); tipFire.position.copy(tip).sub(g.position); tipFlare.position.copy(tipFire.position);
+    g.position.set(self.root.position.x, 0, self.root.position.z); tipFire.position.copy(tip).sub(g.position); tipFlare.position.copy(tipFire.position);
+    const pulse = 0.85 + 0.15 * Math.sin(performance.now() / 70);
+    tipFire.material.opacity = 0.8 * on * pulse; tipFlare.material.opacity = 0.7 * on; tipFlare.material.rotation += dt * 3;
+    aura.material.opacity = 0.35 * on * pulse;
+    for (const o of tinted) { const m = o.material; if (!m || !m.emissive) continue; m.emissive.setRGB(0.55 * on, 0.02 * on, 0.0); m.emissiveIntensity = 1; }
+    crackAcc += dt;
+    if (on > 0.5 && crackAcc > 0.35) {
+      crackAcc = 0;
+      const c = texFxGroundQuad(DFX('darius_base_p_eraged_rage_trail.png'), lolRangeToWorld(160), { color: 0xff2010, opacity: 0.9, additive: true, y: 0.045 });
+      c.position.set(self.root.position.x + (Math.random() - 0.5) * U * 0.8, 0.045, self.root.position.z + (Math.random() - 0.5) * U * 0.8); c.rotation.z = Math.random() * 6.28;
+      fx.add({ obj: c, life: 0.6, update: (ce, cdt, ck) => { c.material.opacity = 0.9 * (1 - ck); } });
+      cracks.push(c);
+    }
+    if (on <= 0 && !active()) e.t = e.life;
+    if (e.t >= e.life || e.dead) for (const o of tinted) { const r = o.userData.__dariusMightTint; if (r && o.material && o.material.emissive) { o.material.emissive.copy(r.c); o.material.emissiveIntensity = r.i; } delete o.userData.__dariusMightTint; }
+  } });
+  return g;
 };
 
 /* ===== src/champions/garen.js ===== */
@@ -40718,7 +41129,7 @@ function onSkillKeyDown(slot, code, mousePoint) {
   // 나간다(사용자 요청). 대상 지정 스킬은 커서 아래에 대상이 있으면 바로, 없으면 지금처럼 조준 표시 → 대상 클릭.
   const targeted = spec && (spec.type === 'unit' || spec.type === 'ally');
   const targetUnderCursor = targeted && skillAim.pickUnit(controller, slot, mousePoint, lastPointerClient);
-  if (skillAim.mode === 'quick' || skillAimIsInstant(controller, slot) || (skillAim.mode === 'normal' && (!targeted || targetUnderCursor))) {
+  if (skillAim.mode === 'quick' || skillAimIsInstant(controller, slot, true) || (skillAim.mode === 'normal' && (!targeted || targetUnderCursor))) {
     if (skillAim.aiming && skillAim.mode === 'normal') skillAim.cancel();
     skillAim.cast(controller, slot, mousePoint, lastPointerClient);
     return;
@@ -42742,6 +43153,7 @@ function animate() {
     vfx.update(dt);
     nilahVfx2.update(dt);
     lolVfx.update(dt, camera); // 89차: 원작 파티클 엔진
+    if (typeof getTexFx === 'function' && getTexFx()) getTexFx().update(dt); // 114차: 원작 텍스처 이펙트(다리우스)
     if (typeof skillTelegraphs !== 'undefined') skillTelegraphs.update(dt);
     if (typeof brushSystem !== 'undefined') brushSystem.update(controller);
     targetRing.update(dt);
@@ -47030,6 +47442,7 @@ function resetGame() {
   // 3) 와드·파티클
   if (typeof wardSystem !== 'undefined' && wardSystem && wardSystem.clear) wardSystem.clear();
   if (typeof lolVfx !== 'undefined' && lolVfx) { for (const s of lolVfx.systems) s.dispose(); lolVfx.systems = []; }
+  if (typeof getTexFx === 'function' && getTexFx()) getTexFx().clear(); // 114차: 원작 텍스처 이펙트
   if (typeof placedAllies !== 'undefined') for (const a of placedAllies) { a.hp = a.maxHp; if (typeof clearUnitCombatState === 'function') clearUnitCombatState(a); else a.statusEffects = []; }
   // 94차: 허수아비(적·직접 놓은 것)의 상태 효과·공중에 뜸·끌려가기·보호막과 아이템 중첩(칠흑의 양날 도끼·부패 등)도 처음으로.
   for (const d of [typeof dummy !== 'undefined' ? dummy : null, ...(typeof placedDummies !== 'undefined' ? placedDummies : [])]) {
