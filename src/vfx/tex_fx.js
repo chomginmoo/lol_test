@@ -71,6 +71,21 @@ function texFxSprite(path, size, opts = {}) {
   s.scale.set(size, size, 1); s.renderOrder = opts.renderOrder != null ? opts.renderOrder : (opts.overlay ? 20 : 5);
   return s;
 }
+// 116차: 세로 기둥(빛기둥·꽂힌 검) - 바닥(y=0)에 아래 끝이 붙은 세로 판이 세로축으로만 돌아 카메라를 본다.
+// 카메라를 보는 판(Sprite)은 내려다보는 카메라 쪽으로 뒤로 기울어, 키가 큰 기둥은 아래 끝이 대상보다 화면 앞쪽에 떨어져 보였다(가렌 R).
+// scale.x = 폭, scale.y = 높이. 매 프레임 texFxFaceCamera(m)를 부른다.
+function texFxPillar(path, opts = {}) {
+  const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, 0.5, 0);
+  const m = new THREE.Mesh(geo, texFxMaterial(path, opts));
+  m.renderOrder = opts.renderOrder != null ? opts.renderOrder : 6;
+  return m;
+}
+const _texFxV = new THREE.Vector3();
+function texFxFaceCamera(m) {
+  if (typeof camera === 'undefined' || !camera || !m) return;
+  m.getWorldPosition(_texFxV);
+  m.rotation.y = Math.atan2(camera.position.x - _texFxV.x, camera.position.z - _texFxV.z);
+}
 // 0→1→0 모양 봉우리(t0까지 올라가 t1부터 내려감).
 function texFxEnvelope(k, rise = 0.15, fall = 0.6) {
   if (k <= 0 || k >= 1) return 0;

@@ -169,11 +169,11 @@ CharacterController.prototype._gfx_rImpact = function(fx, pos) {
   // 균열만 1초 남짓 남는다. (영상에서 그 뒤에 나오는 청록 빛기둥은 대상이 죽을 때의 공통 효과라 - 다리우스 R 영상에도 똑같이 나온다 - 넣지 않는다.)
   const p = _gfxV(pos), U = BASE_UNIT, g = new THREE.Group(); g.position.set(p.x, 0, p.z);
   const H = U * 1.8; // 대상 키 기준(가렌·다리우스 정도)
-  // 빛기둥 높이: 카메라보다 높이 올리면 카메라를 지나쳐 잘려 보인다 - 카메라 높이의 0.7배까지(원작 화면처럼 화면 위쪽 끝까지 닿아 보임).
-  const BH = Math.max(H * 3, Math.min(H * 6, (typeof camera !== 'undefined' && camera ? camera.position.y : H * 6) * 0.7));
-  const fire = texFxSprite(GFX('base_r_sword_plane_fire.png'), U, { additive: true, color: new THREE.Color(2.6, 2.1, 0.9), opacity: 0 });
-  const bar = texFxSprite(GFX('base_r_lightbar.png'), U, { additive: true, color: new THREE.Color(3.0, 2.4, 0.8), opacity: 0 });
-  const sword = texFxSprite(GFX('base_r_sword_plane.png'), U, { additive: true, color: new THREE.Color(1.3, 1.15, 0.7), opacity: 0 });
+  // 빛기둥: 아래 끝이 대상 발밑에 붙은 세로 판(texFxPillar) - 화면 위쪽 끝까지 닿게 길게.
+  const BH = H * 8;
+  const fire = texFxPillar(GFX('base_r_sword_plane_fire.png'), { additive: true, color: new THREE.Color(2.6, 2.1, 0.9), opacity: 0 });
+  const bar = texFxPillar(GFX('base_r_lightbar.png'), { additive: true, color: new THREE.Color(3.0, 2.4, 0.8), opacity: 0 });
+  const sword = texFxPillar(GFX('base_r_sword_plane.png'), { additive: true, color: new THREE.Color(1.3, 1.15, 0.7), opacity: 0 });
   const dome = texFxSprite(GFX('base_r_impact_dome.png'), U, { additive: true, color: new THREE.Color(3.2, 2.6, 1.0), opacity: 0, overlay: true });
   const rays = texFxSprite(GFX('base_r_tar_wings.png'), U, { additive: true, color: new THREE.Color(1.6, 1.2, 0.35), opacity: 0 });
   const decal = texFxGroundQuad(GFX('base_r_ground_decal_gold.png'), H * 1.7, { opacity: 0, additive: true, y: 0.045 });
@@ -184,9 +184,10 @@ CharacterController.prototype._gfx_rImpact = function(fx, pos) {
     const t = e.t;
     // 불기둥: 처음 한 프레임 굵게 → 0.4초에 절반 → 이후 가늘어지며 0.75초에 사라짐
     const w = t < 0.1 ? 1.4 : t < 0.4 ? 1.4 - (t - 0.1) / 0.3 * 0.7 : Math.max(0.25, 0.7 - (t - 0.4) * 1.2);
-    fire.scale.set(H * 1.4 * w, BH * 1.1, 1); fire.position.y = BH / 2; fire.material.opacity = t < 0.25 ? 1 : Math.max(0, 1 - (t - 0.25) / 0.2);
-    bar.scale.set(H * 2.2 * w, BH, 1); bar.position.y = BH / 2; bar.material.opacity = t < 0.6 ? 1 : Math.max(0, 1 - (t - 0.6) / 0.25); // 가는 금빛 기둥이 불기둥보다 조금 더 남는다
-    sword.scale.set(H * 0.9, H * 1.8, 1); sword.position.y = H * 0.75; sword.material.opacity = t < 0.15 ? t / 0.15 : Math.max(0, 1 - (t - 0.3) / 0.35);
+    fire.scale.set(H * 1.4 * w, BH, 1); fire.position.y = 0; fire.material.opacity = t < 0.25 ? 1 : Math.max(0, 1 - (t - 0.25) / 0.2);
+    bar.scale.set(H * 2.2 * w, BH, 1); bar.position.y = 0; bar.material.opacity = t < 0.6 ? 1 : Math.max(0, 1 - (t - 0.6) / 0.25); // 가는 금빛 기둥이 불기둥보다 조금 더 남는다
+    sword.scale.set(H * 0.9, H * 1.8, 1); sword.position.y = -H * 0.15; // 검 끝이 바닥에 조금 박힘
+    texFxFaceCamera(fire); texFxFaceCamera(bar); texFxFaceCamera(sword); sword.material.opacity = t < 0.15 ? t / 0.15 : Math.max(0, 1 - (t - 0.3) / 0.35);
     // 반구 + 빛살
     const dk = Math.min(1, t / 0.25); dome.scale.set(H * (1.2 + 1.0 * dk), H * (1.2 + 1.0 * dk), 1); dome.position.y = H * 0.35;
     dome.material.opacity = t < 0.05 ? t / 0.05 : Math.max(0, 1 - (t - 0.25) / 0.3); domeFill.scale.copy(dome.scale).multiplyScalar(0.8); domeFill.position.y = H * 0.3; domeFill.material.opacity = 0.8 * dome.material.opacity;
