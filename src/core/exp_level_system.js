@@ -682,9 +682,15 @@ function faceMinionToward(minion, dx, dz) {
   if (!minion.body || Math.hypot(dx, dz) < 1e-6) return;
   const p = minion.mesh.position;
   if (minion.body === minion.mesh) return;
-  minion.mesh.updateMatrixWorld(true);
-  minion.body.lookAt(p.x + dx, minion.body.getWorldPosition(new THREE.Vector3()).y, p.z + dz);
+  // 151차(최적화): 예전엔 매 프레임 미니언 모델 전체(뼈 포함) 행렬 갱신 + lookAt을 했다(프로파일: 미니언 이동의 대부분).
+  // 같은 높이를 보는 lookAt은 수평 방향(yaw)만 바꾸므로 각도로 직접 돌린다(부모가 돌아 있으면 그만큼 되돌린다 - lookAt과 같은 결과).
+  const q = _faceMinionQ || (_faceMinionQ = new THREE.Quaternion()), up = _faceMinionUp || (_faceMinionUp = new THREE.Vector3(0, 1, 0));
+  q.setFromAxisAngle(up, Math.atan2(dx, dz));
+  const pq = minion.body.parent && minion.body.parent.quaternion;
+  if (pq && (pq.x || pq.y || pq.z || pq.w !== 1)) { const inv = _faceMinionQ2 || (_faceMinionQ2 = new THREE.Quaternion()); inv.copy(pq).invert(); minion.body.quaternion.copy(inv).multiply(q); }
+  else minion.body.quaternion.copy(q);
 }
+let _faceMinionQ = null, _faceMinionQ2 = null, _faceMinionUp = null;
 // 60차: 구조물 돌아가기. 칼바람 포탑은 라인 한가운데 서 있어 웨이포인트로 곧장 걸으면 경로가 포탑 중심을 지난다. 예전엔
 // "앞으로 당기는 힘"과 "충돌로 밀어내는 힘"이 맞서 포탑 바로 앞(뒤)에서 멈춰 섰다(장시간 점검에서 레드 원거리 미니언이 억제기
 // 포탑 뒤에 계속 서 있었다). 앞쪽 가까이에 구조물이 있으면 그 둘레를 따라 옆으로 비켜 가는 힘을 더한다.
@@ -960,10 +966,24 @@ function killMinion(minion) {
   }
   setTimeout(() => { disposeMinionHealthBar(minion); scene.remove(minion.mesh); dyingMinions = dyingMinions.filter((m) => m !== minion); }, removeDelayMs);
 }
+// 151차: 카메라 시야(여유 포함) 안에 있는지 - 프레임마다 한 번 시야를 만든다
+let _minionFrustum = null, _minionFrustumFrame = -1, _minionFrustumMat = null, _minionSphere = null;
+function minionOnScreen(minion) {
+  if (typeof camera === 'undefined' || !camera || !THREE.Frustum || !minion.mesh) return true;
+  const f = (typeof renderer !== 'undefined' && renderer && renderer.info && renderer.info.render) ? renderer.info.render.frame : 0;
+  if (!_minionFrustum) { _minionFrustum = new THREE.Frustum(); _minionFrustumMat = new THREE.Matrix4(); _minionSphere = new THREE.Sphere(new THREE.Vector3(), 3); }
+  if (f !== _minionFrustumFrame) { _minionFrustumFrame = f; _minionFrustumMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _minionFrustum.setFromProjectionMatrix(_minionFrustumMat); }
+  _minionSphere.center.copy(minion.mesh.position); return _minionFrustum.intersectsSphere(_minionSphere);
+}
 function updateDyingMinions(dt) { for (const m of dyingMinions) safeMixerUpdate(m.mixer, dt, `dyingMinion:${m.team}:${m.type}`); }
 function updateMinionCombat(minion, dt) {
   if (minion.mesh) minion.mesh.visible = true;
-  if (minion.mixer) safeMixerUpdate(minion.mixer, dt, `minion:${minion.team}:${minion.type}`);
+  if (minion.mixer) {
+    // 151차(최적화): 화면 밖 미니언은 애니메이션을 4프레임에 한 번(지난 시간을 모아서) 갱신한다 - 31마리 믹서 갱신이 미니언 시간의 절반이었다
+    minion._animAcc = (minion._animAcc || 0) + dt;
+    const onScreen = minionOnScreen(minion);
+    if (onScreen || minion._animAcc >= 0.066 * 2 || !(minion._animSkip = ((minion._animSkip || 0) + 1) % 4)) { safeMixerUpdate(minion.mixer, minion._animAcc, `minion:${minion.team}:${minion.type}`); minion._animAcc = 0; }
+  }
   updateMinionHealthBarVisibility(minion); // 요청 21-F/21-G: 거리/사망에 따라 표시 여부·투명도 갱신
   // 버그 수정(운명의 재 발화를 추가하며 발견): tickStatusEffects()(DOT 틱 +
   // CC 만료 처리)가 지금까지 플레이어/더미에만 호출되고 미니언에는 한

@@ -286,6 +286,8 @@ class VisionSystem {
   }
 
   _renderFogTexture(sources) {
+    // 151차(최적화): 안개 그림(256×256 캔버스 그리기 + GPU 업로드)을 매 프레임 하던 것을 초당 10번으로(시야는 0.1초 단위로 충분히 부드럽다)
+    const nowT = performance.now(); if (this._fogLastT && nowT - this._fogLastT < 100) return; this._fogLastT = nowT;
     const ctx = this._fogCtx;
     const size = this._fogCanvas.width;
     const cfg = VISION_CONFIG.fogOverlay;

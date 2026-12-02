@@ -8388,7 +8388,20 @@ function buildActionData(resolver, abilityResolver) {
 const container = document.getElementById('canvas-container');
 
 const renderer = new THREE.WebGLRenderer({ antialias:true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// 151차(최적화): 고해상도 화면(배율 2)에서 픽셀 수가 4배가 되어 가장 큰 GPU 부담이었다 - 기본 상한을 1.5로(옵션 '해상도 배율'로 더 낮출 수 있다)
+const RENDER_PIXEL_RATIO_CAP = 1.5;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER_PIXEL_RATIO_CAP));
+// 151차(최적화): 스킨 메시(챔피언·미니언·E 남은 몸 복제)의 경계 구를 처음 화면에 들 때 three가 정점 전체를 뼈 변형까지 계산해 만든다
+// (프로파일: computeBoundingSphere·applyBoneTransform이 새 모델이 생길 때마다 수십 ms). 형상 경계 구를 2배로 넉넉히 키워 쓴다
+// (화면 밖 판정·클릭 1차 판정용이라 넉넉해도 결과는 같다 - 클릭은 그 뒤 삼각형으로 정확히 고른다).
+if (THREE.SkinnedMesh && THREE.Sphere) {
+  THREE.SkinnedMesh.prototype.computeBoundingSphere = function() {
+    const g = this.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+    if (!this.boundingSphere) this.boundingSphere = new THREE.Sphere();
+    this.boundingSphere.copy(g.boundingSphere); this.boundingSphere.radius *= 2;
+    return this;
+  };
+}
 renderer.setSize(window.innerWidth, window.innerHeight);
 // 최적화(문서 4-7절 "그림자는 거의 버려도 된다"): PCFSoftShadowMap +
 // 2048 해상도 실시간 그림자맵은 저사양 GPU에서 가장 비싼 항목 중 하나다.
@@ -10931,7 +10944,7 @@ function texFxTexture(path) {
   if (t) return t;
   // 116차: 그림이 오기 전엔 재질을 숨긴다(처음 쓰는 이펙트가 한두 프레임 흰 네모로 보이던 문제 - 시연 녹화에서 발견).
   const waiting = [];
-  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path, () => { t.userData.loaded = true; for (const m of waiting) m.visible = true; waiting.length = 0; },
+  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path, () => { t.userData.loaded = true; for (const m of waiting) m.visible = true; waiting.length = 0; try { if (typeof renderer !== 'undefined' && renderer && renderer.initTexture) renderer.initTexture(t); } catch (e) {} }, // 151차: 받자마자 GPU에 올려 둔다(처음 쓰는 순간 업로드로 끊기지 않게)
     undefined, () => { t.userData.failed = true; waiting.length = 0; });
   t.userData.waiting = waiting;
   if ('colorSpace' in t && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
@@ -13167,6 +13180,8 @@ class VisionSystem {
   }
 
   _renderFogTexture(sources) {
+    // 151차(최적화): 안개 그림(256×256 캔버스 그리기 + GPU 업로드)을 매 프레임 하던 것을 초당 10번으로(시야는 0.1초 단위로 충분히 부드럽다)
+    const nowT = performance.now(); if (this._fogLastT && nowT - this._fogLastT < 100) return; this._fogLastT = nowT;
     const ctx = this._fogCtx;
     const size = this._fogCanvas.width;
     const cfg = VISION_CONFIG.fogOverlay;
@@ -24924,6 +24939,26 @@ function yfxConeTexture(kind) {
  * assets/lolvfx/data/yone_skin0.vfx.json에 그대로 두고, 89차 원작 파티클 엔진(src/vfx/lol_vfx_engine.js, 전역 lolVfx)으로 재생한다.
  * 엔진이 아직 못 그리는 것: 메시 입자(.scb - CommunityDragon에 파일이 없어 받지 못함). 그 부분만 아래 tex_fx 근사로 채운다. */
 let _yoneVfxState = 0; // 0 아직, 1 불러오는 중, 2 준비됨, -1 실패
+// 151차(최적화): 요네 원작 이펙트에 쓰이는 텍스처를 미리 받아 GPU에 올려 둔다 - 예전엔 각 이펙트를 처음 쓰는 순간
+// 그림을 받고(네트워크) 올리느라(texSubImage2D) 한두 프레임 끊겼다.
+function yoneVfxWarmTextures() {
+  if (typeof lolVfx === 'undefined' || !lolVfx.textures) return;
+  const paths = new Set(), add = (p) => { if (p && typeof p === 'string') paths.add(p); };
+  for (const [k, def] of Object.entries(lolVfx.registry)) {
+    if (!/yone/i.test(k) || !def) continue;
+    for (const e of [...(def.complexEmitterDefinitionData || []), ...(def.simpleEmitterDefinitionData || [])]) {
+      if (!e) continue; add(e.texture); add(e.particleColorTexture); add(e.textureMult && e.textureMult.textureMult);
+      add(e.paletteDefinition && e.paletteDefinition.paletteTexture); add(e.alphaErosionDefinition && e.alphaErosionDefinition.erosionMapName);
+    }
+  }
+  const texs = [...paths].map((p) => lolVfx.textures.get(p)).filter(Boolean);
+  let tries = 0;
+  const iv = setInterval(() => {
+    tries++;
+    for (let i = texs.length - 1; i >= 0; i--) { const t = texs[i]; if (t.image && (t.image.complete !== false) && t.image.width) { try { if (typeof renderer !== 'undefined' && renderer.initTexture) renderer.initTexture(t); } catch (e) {} texs.splice(i, 1); } }
+    if (!texs.length || tries > 60) clearInterval(iv);
+  }, 250);
+}
 function yoneVfxEnsureLoaded() {
   if (_yoneVfxState !== 0 || typeof lolVfx === 'undefined' || typeof fetch !== 'function') return;
   _yoneVfxState = 1;
@@ -24932,7 +24967,8 @@ function yoneVfxEnsureLoaded() {
     lolVfx.register(j);
     // 122차: 원작 ResourceResolver(effectKey → 시스템) - 자식 이펙트가 'Yone_E_Timer' 같은 키로 부른다(E_Demon_Avatar → 정신체 발밑 먹 고리)
     for (const [k, path] of Object.entries(rmap)) if (lolVfx.registry[path] && !lolVfx.registry[k]) lolVfx.registry[k] = lolVfx.registry[path];
-    _yoneVfxState = 2; })
+    _yoneVfxState = 2;
+    yoneVfxWarmTextures(); })
     .catch((e) => { console.warn('[YONE VFX] 원작 정의를 불러오지 못함', e); _yoneVfxState = -1; });
 }
 function yoneVfxReady() { return _yoneVfxState === 2 && typeof lolVfx !== 'undefined' && !!lolVfx.find('Yone_Base_Q1_Slash'); }
@@ -35967,6 +36003,9 @@ function createTurret(type, position, team = 'RED') {
 // 이제 포탑 GLB를 쓰므로(위 createTurret 주석 참고) 동일하게 적용된다.
 function updateTurretShieldStageVisual(turret) {
   if (!turret || !turret.usingRealModel || !turret.mesh || turret.destroyed) return;
+  // 151차(최적화): 아래 설정은 한 번이면 된다 - 예전엔 포탑마다 매 프레임 모델 전체 행렬 갱신·훑기를 했다(프로파일 상위)
+  if (turret._shieldVisualDone && turret.mesh.visible) return;
+  turret._shieldVisualDone = true;
   // 생존 중에는 어떤 GLB 애니메이션도 재생하지 않는다.
   turret.mesh.visible = true;
   turret.mesh.scale.copy(turret._turretBaseScale || new THREE.Vector3(1,1,1));
@@ -37800,9 +37839,15 @@ function faceMinionToward(minion, dx, dz) {
   if (!minion.body || Math.hypot(dx, dz) < 1e-6) return;
   const p = minion.mesh.position;
   if (minion.body === minion.mesh) return;
-  minion.mesh.updateMatrixWorld(true);
-  minion.body.lookAt(p.x + dx, minion.body.getWorldPosition(new THREE.Vector3()).y, p.z + dz);
+  // 151차(최적화): 예전엔 매 프레임 미니언 모델 전체(뼈 포함) 행렬 갱신 + lookAt을 했다(프로파일: 미니언 이동의 대부분).
+  // 같은 높이를 보는 lookAt은 수평 방향(yaw)만 바꾸므로 각도로 직접 돌린다(부모가 돌아 있으면 그만큼 되돌린다 - lookAt과 같은 결과).
+  const q = _faceMinionQ || (_faceMinionQ = new THREE.Quaternion()), up = _faceMinionUp || (_faceMinionUp = new THREE.Vector3(0, 1, 0));
+  q.setFromAxisAngle(up, Math.atan2(dx, dz));
+  const pq = minion.body.parent && minion.body.parent.quaternion;
+  if (pq && (pq.x || pq.y || pq.z || pq.w !== 1)) { const inv = _faceMinionQ2 || (_faceMinionQ2 = new THREE.Quaternion()); inv.copy(pq).invert(); minion.body.quaternion.copy(inv).multiply(q); }
+  else minion.body.quaternion.copy(q);
 }
+let _faceMinionQ = null, _faceMinionQ2 = null, _faceMinionUp = null;
 // 60차: 구조물 돌아가기. 칼바람 포탑은 라인 한가운데 서 있어 웨이포인트로 곧장 걸으면 경로가 포탑 중심을 지난다. 예전엔
 // "앞으로 당기는 힘"과 "충돌로 밀어내는 힘"이 맞서 포탑 바로 앞(뒤)에서 멈춰 섰다(장시간 점검에서 레드 원거리 미니언이 억제기
 // 포탑 뒤에 계속 서 있었다). 앞쪽 가까이에 구조물이 있으면 그 둘레를 따라 옆으로 비켜 가는 힘을 더한다.
@@ -38078,10 +38123,24 @@ function killMinion(minion) {
   }
   setTimeout(() => { disposeMinionHealthBar(minion); scene.remove(minion.mesh); dyingMinions = dyingMinions.filter((m) => m !== minion); }, removeDelayMs);
 }
+// 151차: 카메라 시야(여유 포함) 안에 있는지 - 프레임마다 한 번 시야를 만든다
+let _minionFrustum = null, _minionFrustumFrame = -1, _minionFrustumMat = null, _minionSphere = null;
+function minionOnScreen(minion) {
+  if (typeof camera === 'undefined' || !camera || !THREE.Frustum || !minion.mesh) return true;
+  const f = (typeof renderer !== 'undefined' && renderer && renderer.info && renderer.info.render) ? renderer.info.render.frame : 0;
+  if (!_minionFrustum) { _minionFrustum = new THREE.Frustum(); _minionFrustumMat = new THREE.Matrix4(); _minionSphere = new THREE.Sphere(new THREE.Vector3(), 3); }
+  if (f !== _minionFrustumFrame) { _minionFrustumFrame = f; _minionFrustumMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _minionFrustum.setFromProjectionMatrix(_minionFrustumMat); }
+  _minionSphere.center.copy(minion.mesh.position); return _minionFrustum.intersectsSphere(_minionSphere);
+}
 function updateDyingMinions(dt) { for (const m of dyingMinions) safeMixerUpdate(m.mixer, dt, `dyingMinion:${m.team}:${m.type}`); }
 function updateMinionCombat(minion, dt) {
   if (minion.mesh) minion.mesh.visible = true;
-  if (minion.mixer) safeMixerUpdate(minion.mixer, dt, `minion:${minion.team}:${minion.type}`);
+  if (minion.mixer) {
+    // 151차(최적화): 화면 밖 미니언은 애니메이션을 4프레임에 한 번(지난 시간을 모아서) 갱신한다 - 31마리 믹서 갱신이 미니언 시간의 절반이었다
+    minion._animAcc = (minion._animAcc || 0) + dt;
+    const onScreen = minionOnScreen(minion);
+    if (onScreen || minion._animAcc >= 0.066 * 2 || !(minion._animSkip = ((minion._animSkip || 0) + 1) % 4)) { safeMixerUpdate(minion.mixer, minion._animAcc, `minion:${minion.team}:${minion.type}`); minion._animAcc = 0; }
+  }
   updateMinionHealthBarVisibility(minion); // 요청 21-F/21-G: 거리/사망에 따라 표시 여부·투명도 갱신
   // 버그 수정(운명의 재 발화를 추가하며 발견): tickStatusEffects()(DOT 틱 +
   // CC 만료 처리)가 지금까지 플레이어/더미에만 호출되고 미니언에는 한
@@ -52462,7 +52521,7 @@ function applyOptions() {
   b.classList.toggle('hide-reward-text', !o.showRewardText);
   b.classList.toggle('show-turret-traits', !!o.showTurretTraits);
   if (typeof renderer !== 'undefined' && renderer && typeof renderer.setPixelRatio === 'function') {
-    const pr = Math.min(window.devicePixelRatio || 1, 2) * o.renderScale;
+    const pr = Math.min(window.devicePixelRatio || 1, typeof RENDER_PIXEL_RATIO_CAP !== 'undefined' ? RENDER_PIXEL_RATIO_CAP : 2) * o.renderScale;
     if (Math.abs(renderer.getPixelRatio() - pr) > 1e-3) { renderer.setPixelRatio(pr); renderer.setSize(window.innerWidth, window.innerHeight); }
   }
 }

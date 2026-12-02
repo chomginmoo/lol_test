@@ -647,6 +647,9 @@ function createTurret(type, position, team = 'RED') {
 // 이제 포탑 GLB를 쓰므로(위 createTurret 주석 참고) 동일하게 적용된다.
 function updateTurretShieldStageVisual(turret) {
   if (!turret || !turret.usingRealModel || !turret.mesh || turret.destroyed) return;
+  // 151차(최적화): 아래 설정은 한 번이면 된다 - 예전엔 포탑마다 매 프레임 모델 전체 행렬 갱신·훑기를 했다(프로파일 상위)
+  if (turret._shieldVisualDone && turret.mesh.visible) return;
+  turret._shieldVisualDone = true;
   // 생존 중에는 어떤 GLB 애니메이션도 재생하지 않는다.
   turret.mesh.visible = true;
   turret.mesh.scale.copy(turret._turretBaseScale || new THREE.Vector3(1,1,1));
