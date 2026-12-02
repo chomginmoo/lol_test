@@ -24205,7 +24205,9 @@ CharacterController.prototype._yorig_eDetonate = function(fx, pos) { return yone
 // R
 CharacterController.prototype._yorig_rWindup = function(fx, origin, dir) {
   const d = _yfxV(dir); const r = (this._champData() && this._champData().R) || {};
-  return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_R_Cas_Warning_Enemy', origin, d), this._yoneOrig('Yone_Base_R_Cas_Avatar', this.root, d)], (r.castTime || 0.75) + 0.2);
+  const g = yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_R_Cas_Warning_Enemy', origin, d), this._yoneOrig('Yone_Base_R_Cas_Avatar', this.root, d)], (r.castTime || 0.75) + 0.2);
+  const approx = this._yfx_rWindup(fx, origin, dir); if (approx) g.add(approx); // 경고 띠(R_Cas_Warning_Enemy)는 메시 입자라 근사 띠를 함께(공식 영상: 분홍 띠 + 자홍 가장자리)
+  return g;
 };
 CharacterController.prototype._yorig_rSlash = function(fx, origin, blinkPos) {
   const o = _yfxV(origin), d = _yd(o, _yfxV(blinkPos));
