@@ -17,8 +17,8 @@
 const SUMMONER_SPELL_DATA = {
   flash: { ddKey: 'SummonerFlash', nameKo: '점멸', cooldown: 300, distance: 400,
     descKo: '커서 방향으로 400 거리를 순간이동합니다.' },
-  heal: { ddKey: 'SummonerHeal', nameKo: '회복', cooldown: 240, range: 875, healMin: 80, healMax: 318, msPercent: 0.30, msDurationSec: 1,
-    descKo: '자신과 커서에 가장 가까운 아군 챔피언의 체력을 80~318(레벨 비례) 회복하고 1초 동안 이동 속도를 30% 올립니다.' },
+  heal: { ddKey: 'SummonerHeal', nameKo: '회복', cooldown: 240, range: 875, healMin: 80, healMax: 318, msPercent: 0.30, msDurationSec: 1, reducedSec: 35,
+    descKo: '자신과 커서에 가장 가까운 아군 챔피언의 체력을 80~318(레벨 비례) 회복하고 1초 동안 이동 속도를 30% 올립니다. 최근 35초 안에 회복을 받은 대상은 절반만 회복됩니다.' },
   // 113차: 아래 값은 위키 Module:SpellData/data(현행) 대조 - [교차 검증]. 유체화 24 + (48-24)/17×(레벨-1)% · 10초 · 240초(추정 표시 해제).
   ghost: { ddKey: 'SummonerHaste', nameKo: '유체화', cooldown: 240, msMin: 0.24, msMax: 0.48, durationSec: 10,
     descKo: '10초 동안 이동 속도가 24~48%(레벨 비례) 오르고 유닛과 충돌하지 않습니다.' },
@@ -44,6 +44,8 @@ const SUMMONER_SLOTS = ['D', 'F'];
 // 정화가 지우는 군중 제어(제압·공중에 뜸 제외 - 원작).
 const CLEANSE_TYPES = new Set(['STUN', 'ROOT', 'SLOW', 'SILENCE', 'CHARM', 'FEAR', 'TAUNT']);
 
+// 158차: 주문 이펙트(summoner_vfx.js). 온라인에선 summonerFxNet.play 호출이 참가자에게 복제된다.
+function _ssFx(kind, a, b, v) { if (typeof summonerFxNet !== 'undefined') summonerFxNet.play(kind, a, b, v); }
 function _summonerLevelValue(ctrl, min, max) {
   const lvl = Math.max(1, Math.min(18, (ctrl && ctrl.champLevel) || 1));
   return min + (max - min) * (lvl - 1) / 17;
@@ -116,11 +118,13 @@ function castSummonerSpell(ctrl, slot, mousePoint, pointerClient, opts = {}) {
   switch (id) {
     case 'flash': ok = _summonerFlash(ctrl, d, mousePoint); break;
     case 'heal': ok = _summonerHeal(ctrl, d, mousePoint); break;
-    case 'ghost': applyStatus(ctrl, { id: 'summonerGhost', type: 'MS_BUFF', duration: d.durationSec, value: _summonerLevelValue(ctrl, d.msMin, d.msMax) }); ok = true; break;
+    case 'ghost':
+      applyStatus(ctrl, { id: 'summonerGhost', type: 'MS_BUFF', duration: d.durationSec, value: _summonerLevelValue(ctrl, d.msMin, d.msMax) });
+      applyStatus(ctrl, { id: 'summonerGhostGhosted', type: 'GHOST', duration: d.durationSec, value: 1 }); // 158차: 원작 - 유체화는 유닛과 충돌하지 않는다(설명엔 있었는데 빠져 있었다)
+      _ssFx('ghost', ctrl, null, d.durationSec); ok = true; break;
     case 'barrier':
       addShield(ctrl, 'summonerBarrier', _summonerLevelValue(ctrl, d.shieldMin, d.shieldMax) * getShieldReceivedMultiplier(ctrl), d.durationSec);
-      if (typeof vfx !== 'undefined') vfx.groundShockwave(ctrl.root.position.clone(), BASE_UNIT * 0.9, 0xffe08a, 0.4);
-      ok = true; break;
+      _ssFx('barrier', ctrl); ok = true; break;
     case 'exhaust': ok = _summonerExhaust(ctrl, d, pointerClient, opts.target); break;
     case 'ignite': ok = _summonerIgnite(ctrl, d, pointerClient, opts.target); break;
     case 'cleanse': _summonerCleanse(ctrl, d); ok = true; break;
@@ -152,17 +156,16 @@ function _summonerFlash(ctrl, d, mousePoint) {
   // 92차: 챔피언별 점멸 상호작용(요네 Q플 등) - 위치를 옮긴 뒤 챔피언 쪽에서 진행 중인 스킬을 맞춘다.
   const onFlash = ctrl.championId && ctrl['_' + ctrl.championId + 'OnFlash'];
   if (typeof onFlash === 'function') onFlash.call(ctrl, from, to);
-  if (typeof vfx !== 'undefined') {
-    vfx.groundShockwave(from, BASE_UNIT * 0.7, 0xfff3a0, 0.35);
-    vfx.groundShockwave(to, BASE_UNIT * 0.7, 0xfff3a0, 0.35);
-  }
+  _ssFx('flashFrom', from); _ssFx('flashTo', to.clone());
   return true;
 }
 function _summonerHeal(ctrl, d, mousePoint) {
   const amount = _summonerLevelValue(ctrl, d.healMin, d.healMax);
-  ctrl.hp = Math.min(ctrl.maxHp, ctrl.hp + amount * getHealReceivedMultiplier(ctrl));
+  // 158차: 원작 - 최근 35초 안에 소환사 회복을 받은 대상은 회복량이 절반(회복 반감 표시).
+  const healOn = (u) => { const half = typeof hasStatus === 'function' && (u.statusEffects || []).some((e) => e.id === 'summonerHealReduced' && e.expiresAt > performance.now()); applyStatus(u, { id: 'summonerHealReduced', type: 'MARK', duration: d.reducedSec, value: 0.5, source: ctrl }); return half ? amount * 0.5 : amount; };
+  ctrl.hp = Math.min(ctrl.maxHp, ctrl.hp + healOn(ctrl) * getHealReceivedMultiplier(ctrl));
   applyStatus(ctrl, { id: 'summonerHealMs', type: 'MS_BUFF', duration: d.msDurationSec, value: d.msPercent });
-  if (typeof vfx !== 'undefined') vfx.groundShockwave(ctrl.root.position.clone(), BASE_UNIT * 0.9, 0x7dffa0, 0.45);
+  let healAllyTarget = null;
   // 커서에 가장 가까운 사거리 안 아군 챔피언(이 연습장에선 아군 더미) 하나.
   if (typeof placedAllies !== 'undefined' && placedAllies.length) {
     const ref = mousePoint || ctrl.root.position;
@@ -175,10 +178,12 @@ function _summonerHeal(ctrl, d, mousePoint) {
       if (dd < bestD) { bestD = dd; best = a; }
     }
     if (best) {
-      if (typeof healAlly === 'function') healAlly(ctrl, best, amount);
+      healAllyTarget = best;
+      if (typeof healAlly === 'function') healAlly(ctrl, best, healOn(best));
       applyStatus(best, { id: 'summonerHealMs', type: 'MS_BUFF', duration: d.msDurationSec, value: d.msPercent, source: ctrl });
     }
   }
+  _ssFx('heal', ctrl, healAllyTarget);
   return true;
 }
 function _summonerExhaust(ctrl, d, pointerClient, explicitTarget = null) {
@@ -186,7 +191,7 @@ function _summonerExhaust(ctrl, d, pointerClient, explicitTarget = null) {
   if (!target) return _summonerFail(`탈진 - ${reason}`);
   applyStatus(target, { id: 'summonerExhaustSlow', type: 'SLOW', duration: d.durationSec, value: d.slowPercent, source: ctrl, summonerDebuff: true });
   applyStatus(target, { id: 'summonerExhaust', type: 'EXHAUSTED', duration: d.durationSec, value: d.damageReduction, source: ctrl, summonerDebuff: true });
-  if (typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(target).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)), undefined, { color: 0x9a8cff });
+  _ssFx('exhaust', ctrl, target, d.durationSec);
   return true;
 }
 function _summonerIgnite(ctrl, d, pointerClient, explicitTarget = null) {
@@ -196,7 +201,7 @@ function _summonerIgnite(ctrl, d, pointerClient, explicitTarget = null) {
   applyStatus(target, { id: 'summonerIgnite', type: 'DOT', duration: d.durationSec, totalDamage: total, damageType: DAMAGE_TYPE.TRUE, tickInterval: 1.0, source: ctrl, summonerDebuff: true });
   applyStatus(target, { id: 'summonerIgniteGrievous', type: 'GRIEVOUS', duration: d.durationSec, value: d.grievousPercent, source: ctrl, summonerDebuff: true });
   if (typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealUnit) visionSystem.revealUnit(target, d.durationSec, ctrl.team || PLAYER_TEAM);
-  if (typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(target).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)), undefined, { color: 0xff7a2a });
+  _ssFx('ignite', ctrl, target, d.durationSec);
   return true;
 }
 function _summonerCleanse(ctrl, d) {
@@ -204,7 +209,7 @@ function _summonerCleanse(ctrl, d) {
   ctrl.statusEffects = (ctrl.statusEffects || []).filter((e) => !(e.expiresAt > now && (CLEANSE_TYPES.has(e.type) || (e.summonerDebuff && e.source !== ctrl))));
   if (typeof refreshUnitCcTags === 'function') refreshUnitCcTags(ctrl);
   applyStatus(ctrl, { id: 'summonerCleanseTenacity', type: 'TENACITY', duration: d.durationSec, value: d.tenacity });
-  if (typeof vfx !== 'undefined') vfx.groundShockwave(ctrl.root.position.clone(), BASE_UNIT * 0.9, 0xbfefff, 0.4);
+  _ssFx('cleanse', ctrl);
 }
 function _summonerUsesMana(ctrl) {
   const cd = typeof CHAMPION_DATA !== 'undefined' ? CHAMPION_DATA[ctrl.championId] : null;
@@ -213,13 +218,14 @@ function _summonerUsesMana(ctrl) {
 function _summonerClarity(ctrl, d) {
   if (!_summonerUsesMana(ctrl)) return _summonerFail('총명 - 마나를 쓰지 않는 챔피언입니다');
   ctrl.mp = Math.min(ctrl.maxMp, ctrl.mp + ctrl.maxMp * d.selfPercent);
+  const touched = [];
   if (typeof placedAllies !== 'undefined') {
     for (const a of placedAllies) {
       if (!a || a.hp <= 0 || !(a.maxMp > 0)) continue;
-      if (isInRange(ctrl, a, d.range)) a.mp = Math.min(a.maxMp, (a.mp || 0) + a.maxMp * d.allyPercent);
+      if (isInRange(ctrl, a, d.range)) { a.mp = Math.min(a.maxMp, (a.mp || 0) + a.maxMp * d.allyPercent); touched.push(a); }
     }
   }
-  if (typeof vfx !== 'undefined') vfx.groundShockwave(ctrl.root.position.clone(), BASE_UNIT * 0.9, 0x6fb6ff, 0.45);
+  _ssFx('clarity', ctrl, touched);
   return true;
 }
 // 표식 1: 눈덩이 - 45차: 피할 수 있는 직선 스킬샷(투사체 시스템의 line 모드). 눈덩이 모양은 그 투사체를 따라간다.
@@ -230,26 +236,28 @@ function _summonerMarkThrow(ctrl, d, mousePoint) {
   const dir = mousePoint ? new THREE.Vector3(mousePoint.x - origin.x, 0, mousePoint.z - origin.z) : new THREE.Vector3(0, 0, 1).applyQuaternion(ctrl.root.quaternion);
   if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1).applyQuaternion(ctrl.root.quaternion); else dir.normalize();
   ctrl.faceDirectionInstant(dir);
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(BASE_UNIT * 0.14, 12, 10), new THREE.MeshBasicMaterial({ color: 0xf4fbff }));
+  // 158차: 눈덩이 모양은 이펙트(summoner_vfx.js - 원작 눈덩이 텍스처·눈가루 궤적)가 투사체를 따라간다. mesh는 높이 기준점만.
+  const mesh = new THREE.Object3D();
   mesh.position.copy(origin).setY(origin.y + BASE_UNIT * 0.6);
-  if (typeof scene !== 'undefined') scene.add(mesh);
   const b = { ctrl, d, mesh, proj: null };
   b.proj = projectiles.spawn({
     from: mesh.position.clone(), speed: lolRangeToWorld(d.missileSpeed), color: 0xf4fbff, realmId: ctrl.realmId, hidden: true,
     line: { dir, maxDist: lolRangeToWorld(d.range), halfWidth: lolRangeToWorld(d.halfWidth), filter: (u) => !u.isStructure },
     onHit: (u) => _summonerSnowballLand(b, u),
   });
+  _ssFx('snowball', b.proj, null, mesh.position.y);
   _summonerSnowballs.push(b);
   return true;
 }
 function _summonerSnowballLand(b, hit) {
   const { ctrl, d } = b;
   if (!hit || hit.hp <= 0 || hit.destroyed || hit.isDead) return;
+  _ssFx('snowHit', getWorldPosition(hit).clone());
   applyDamage(hit, { rawDamage: d.baseDamage + d.damagePerLevel * (ctrl.champLevel || 1), damageType: DAMAGE_TYPE.TRUE, isCritical: false, critMultiplier: 1, source: ctrl });
   if (hit.hp <= 0) return;
   ctrl._summonerMark = { target: hit, expiresAt: performance.now() + d.recastSec * 1000 };
   if (typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealUnit) visionSystem.revealUnit(hit, d.recastSec, ctrl.team || PLAYER_TEAM);
-  if (typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(hit).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)), undefined, { color: 0xe8f6ff });
+  _ssFx('snowTag', ctrl, hit, d.recastSec);
   updateSummonerUI(ctrl, true);
 }
 // 표식 2: 돌진 - 리 신 Q2와 같은 "따라가는 돌진"(_dashState.follow)으로 대상에게 닿을 때까지 간다. 닿으면 같은 피해.
@@ -273,7 +281,7 @@ function _summonerMarkDash(ctrl, d, slot) {
     if (ctrl.currentActionKey === 'summonerMarkDash') { ctrl.currentActionKey = null; ctrl.currentPhase = null; ctrl.phaseCancelable = false; }
     if (target && target.hp > 0 && !target.destroyed && !target.isDead && getHorizontalDistance(getWorldPosition(target), ctrl.root.position) <= stopDist + BASE_UNIT * 0.6) {
       applyDamage(target, { rawDamage: d.baseDamage + d.damagePerLevel * (ctrl.champLevel || 1), damageType: DAMAGE_TYPE.TRUE, isCritical: false, critMultiplier: 1, source: ctrl });
-      if (typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(target).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)), undefined, { color: 0xe8f6ff });
+      _ssFx('snowHit', getWorldPosition(target).clone());
     }
     if (ctrl.state === STATE.MOVE && !ctrl.targetPos) ctrl.setState(STATE.IDLE);
     if (typeof ctrl._resumeAfterAction === 'function') ctrl._resumeAfterAction(); else if (typeof ctrl._returnToLocomotion === 'function') ctrl._returnToLocomotion();
@@ -283,6 +291,7 @@ function _summonerMarkDash(ctrl, d, slot) {
     follow: { target, speed: lolRangeToWorld(d.dashSpeed), stopDist, lastTargetPos: getWorldPosition(target).clone() },
     onArrive: finish,
   };
+  _ssFx('snowDash', ctrl, null, 4);
   return true;
 }
 // 매 프레임: 날아가는 눈덩이 이동·착탄, 표식 만료.
@@ -315,8 +324,6 @@ function summonerSpellTick(dt) {
   for (let i = _summonerSnowballs.length - 1; i >= 0; i--) {
     const b = _summonerSnowballs[i];
     if (!b.proj.done) { b.mesh.position.set(b.proj.mesh.position.x, b.mesh.position.y, b.proj.mesh.position.z); continue; }
-    if (b.mesh.parent) b.mesh.parent.remove(b.mesh);
-    b.mesh.geometry.dispose(); b.mesh.material.dispose();
     _summonerSnowballs.splice(i, 1);
   }
   const ctrl = typeof controller !== 'undefined' ? controller : null;

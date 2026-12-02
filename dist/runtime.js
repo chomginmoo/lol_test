@@ -9716,6 +9716,328 @@ function unitProjectileLook(look, team, scale = 1) {
   };
 }
 
+/* ===== src/vfx/summoner_vfx.js ===== */
+/* summoner_vfx.js — 158차: 소환사 주문 이펙트(원작 텍스처).
+ * 원작 주문 파티클 정의(옛 .troy)는 CommunityDragon에 없어서, 원작 전용 텍스처(game/data/particles/global_ss_*, 칼바람
+ * 눈덩이 폭발 Shared/Particles/Summoner_Snowball_Explosion의 텍스처)를 tex_fx.js로 원작 영상처럼 짜 맞췄다.
+ *  - 점멸: 출발점에 금빛 섬광(flare_core 2×5 애니메이션)·빛살(godray)·연기(cloudpuff)·반짝이, 도착점에 작은 섬광.
+ *  - 회복: 초록 소용돌이 기둥(heal_vortex) + 섬광(flash_core 2×2) + 피어오르는 빛줄기(wisps) + 아군에게 빛줄기(heal_beam).
+ *  - 유체화: 파란 소용돌이(ghost_swirl) 시전 + 지속 동안 발밑에 남는 푸른 잔상(ghost_linger).
+ *  - 방어막: 몸을 감싸는 금빛 구체(barrier_sheildflat) + 위아래로 흐르는 광택(barrier_sheen). 보호막이 사라질 때까지.
+ *  - 탈진: 대상 머리 위·몸에 검붉은 연기(ignite_smoke)와 소용돌이(ghost_swirl) 3초.
+ *  - 점화: 대상에게 폭발(ignite_burst) + 5초 동안 불꽃(ignite_fire 2×2)·불씨(sparks)·재(ashes)·연기.
+ *  - 정화: 하늘색 고리(cleanse_ring 3×3 애니메이션)·보호막(cleanse_shield)·별(star)·조각(flakes).
+ *  - 총명: 푸른 구름(clarity_cloudpuff)·빛살(softrays 4×1)·솟는 마나 줄기(manastreak)·소용돌이(swoosh 2×2).
+ *  - 표식(눈덩이): 눈덩이(ball32 + sparkle)·눈가루 궤적, 적중 시 눈 폭발(snow_chunks·snowdust·snowflakes), 표식 동안 머리 위 눈꽃.
+ * 온라인: summonerFxNet.play(종류, …)를 net_session.js가 복제한다.
+ */
+const SSFX_T = (n) => 'assets/summoner/' + n + '.png';
+TEX_FX_PRELOAD.__units = (TEX_FX_PRELOAD.__units || []).concat(["ball32_02", "base_dash_burst", "base_haste_proc_shockwave", "base_snowsparkle_2x2", "flash_halo", "flash_star", "global_ss_barrier_sheen", "global_ss_barrier_sheildflat", "global_ss_clarity_cloudpuff", "global_ss_clarity_manastreak", "global_ss_clarity_softrays_4x1", "global_ss_clarity_sparkle_2x2", "global_ss_clarity_swoosh_2x2", "global_ss_cleanse_bigglow", "global_ss_cleanse_flakes", "global_ss_cleanse_flash_core_2x2", "global_ss_cleanse_ring_3x3", "global_ss_cleanse_shield", "global_ss_cleanse_star_1", "global_ss_flash_cloudpuff", "global_ss_flash_flare_core_2x5", "global_ss_flash_godray", "global_ss_flash_sparkle_2x2", "global_ss_ghost_linger", "global_ss_ghost_swirl", "global_ss_heal_beam", "global_ss_heal_flash_core_2x2", "global_ss_heal_glow-soft", "global_ss_heal_sparkle_2x2", "global_ss_heal_vortex", "global_ss_heal_wisps_2x2", "global_ss_ignite_ashes", "global_ss_ignite_burst", "global_ss_ignite_fire", "global_ss_ignite_glow", "global_ss_ignite_smoke", "global_ss_ignite_sparks", "snow_chunks", "snowball_sparkle", "snowdust", "snowflakes03"].map(SSFX_T)); // 소환사 주문은 어느 챔피언이든 쓴다
+const _ssfxV = new THREE.Vector3();
+function _ssfxPos(u) { if (!u) return null; if (u.isVector3) return u; try { return getWorldPosition(u); } catch (e) { return u.root ? u.root.position : u.mesh ? u.mesh.position : null; } }
+function _ssfxGone(u) { return !u || (!u.isVector3 && (u._removed || u.isDead || u.destroyed || !(u.hp > 0))); }
+const _ssfxH = () => BASE_UNIT * 0.95; // 몸 가운데 높이(챔피언 키의 절반쯤)
+function _ssfxRand(a, b) { return a + Math.random() * (b - a); }
+// 아틀라스 칸을 바꿔 끼우는 스프라이트 애니메이션.
+function _ssfxSetFrame(spr, path, cols, rows, idx) { const t = texFxTextureFrame(path, cols, rows, Math.max(0, Math.min(cols * rows - 1, idx | 0))); if (spr.material.map !== t) { spr.material.map = t; spr.material.needsUpdate = true; } }
+// 작은 입자들: 그룹 하나에 담아 각자 나이·속도·크기 변화를 준다. 그룹은 월드 좌표(원점)에 둔다.
+function _ssfxParticles(group, list, dt) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const p = list[i]; p.age += dt;
+    const k = p.age / p.life;
+    if (k >= 1) { group.remove(p.s); p.s.material.dispose(); list.splice(i, 1); continue; }
+    if (p.vel) { p.s.position.addScaledVector(p.vel, dt); if (p.drag) p.vel.multiplyScalar(Math.max(0, 1 - p.drag * dt)); if (p.grav) p.vel.y -= p.grav * dt; }
+    const sz = p.size0 + (p.size1 - p.size0) * k;
+    p.s.scale.set(sz * (p.sx || 1), sz, 1);
+    if (p.spin) p.s.material.rotation += p.spin * dt;
+    p.s.material.opacity = p.op * texFxEnvelope(k, p.rise != null ? p.rise : 0.12, p.fall != null ? p.fall : 0.45);
+    if (p.frames) _ssfxSetFrame(p.s, p.path, p.frames[0], p.frames[1], p.frames[2] != null ? p.frames[2] : k * p.frames[0] * p.frames[1]);
+  }
+}
+function _ssfxPart(group, list, path, at, o) {
+  const s = texFxSprite(path, o.size0, { additive: o.additive !== false, color: o.color != null ? o.color : 0xffffff, opacity: 0, frame: o.frames ? [o.frames[0], o.frames[1], o.frames[2] || 0] : null, overlay: !!o.overlay, renderOrder: o.renderOrder });
+  s.position.copy(at); if (o.rot != null) s.material.rotation = o.rot;
+  group.add(s);
+  const p = Object.assign({ s, path, age: 0, life: 0.6, size1: o.size0, op: 1 }, o);
+  list.push(p); return p;
+}
+function _ssfxGroup() { const g = new THREE.Group(); g.renderOrder = 8; return g; }
+
+/* ---------- 점멸 ---------- */
+function _ssfxFlashBurst(at, big) {
+  const S = big ? 1 : 0.75, g = _ssfxGroup(), ps = [];
+  const c = at.clone(); c.y += _ssfxH() * 0.8;
+  // 금빛 섬광 핵(2×5 애니메이션) + 후광
+  _ssfxPart(g, ps, SSFX_T('global_ss_flash_flare_core_2x5'), c, { size0: 2.6 * S, size1: 3.2 * S, life: 0.6, frames: [2, 5], rise: 0.05, fall: 0.5, color: 0xfff1c0, overlay: true });
+  _ssfxPart(g, ps, SSFX_T('flash_halo'), c, { size0: 1.2 * S, size1: 3.6 * S, life: 0.5, rise: 0.05, fall: 0.3, color: 0xffe6a0, op: 0.9, overlay: true });
+  _ssfxPart(g, ps, SSFX_T('flash_star'), c, { size0: 2.6 * S, size1: 1.2 * S, life: 0.25, rise: 0.02, fall: 0.3, color: 0xffffff, overlay: true });
+  // 빛살: 가늘고 긴 판이 여러 방향으로
+  const n = big ? 7 : 5;
+  for (let i = 0; i < n; i++) _ssfxPart(g, ps, SSFX_T('global_ss_flash_godray'), c, { size0: 0.35 * S, size1: 0.2 * S, sx: 9, life: _ssfxRand(0.25, 0.38), rot: (i / n) * Math.PI + _ssfxRand(-0.2, 0.2), color: 0xffd98a, op: 0.85, rise: 0.05, fall: 0.25, overlay: true });
+  // 연기(밝은 노랑 → 흐려짐)
+  for (let i = 0; i < (big ? 4 : 3); i++) {
+    const a = Math.random() * Math.PI * 2, p = c.clone(); p.y -= _ssfxH() * 0.4;
+    _ssfxPart(g, ps, SSFX_T('global_ss_flash_cloudpuff'), p, { size0: 1.0 * S, size1: 2.2 * S, life: _ssfxRand(0.55, 0.8), additive: false, color: 0xfff4d6, op: 0.45, rot: a, spin: _ssfxRand(-0.8, 0.8), vel: new THREE.Vector3(Math.cos(a) * 0.6, 0.35, Math.sin(a) * 0.6), drag: 2.5, rise: 0.08, fall: 0.3 });
+  }
+  // 반짝이: 사방으로 튀었다가 느려진다
+  for (let i = 0; i < (big ? 12 : 8); i++) {
+    const a = Math.random() * Math.PI * 2, up = _ssfxRand(-0.3, 1.2), sp = _ssfxRand(2.0, 4.0) * S;
+    _ssfxPart(g, ps, SSFX_T('global_ss_flash_sparkle_2x2'), c, { size0: _ssfxRand(0.25, 0.45) * S, size1: 0.05, life: _ssfxRand(0.4, 0.7), frames: [2, 2, (Math.random() * 4) | 0], color: 0xffe9a8, vel: new THREE.Vector3(Math.cos(a) * sp, up * sp * 0.6, Math.sin(a) * sp), drag: 4, rise: 0.02, fall: 0.5 });
+  }
+  getTexFx().add({ obj: g, life: 0.85, update(fx, dt) { _ssfxParticles(g, ps, dt); } });
+}
+
+/* ---------- 회복 ---------- */
+function _ssfxHealColumn(u, S) {
+  const g = _ssfxGroup(), ps = [];
+  const tex = texFxTexture(SSFX_T('global_ss_heal_vortex')).clone(); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 1); tex.needsUpdate = true;
+  const mat = texFxMaterial(SSFX_T('global_ss_heal_vortex'), { additive: true, color: 0x9dff9a, opacity: 0 }); mat.map = tex;
+  const H = _ssfxH() * 2.1 * S, R = BASE_UNIT * 0.55 * S;
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.8, R, H, 28, 1, true), mat); col.position.y = H / 2; col.renderOrder = 7;
+  const glow = texFxGroundQuad(SSFX_T('global_ss_heal_glow-soft'), BASE_UNIT * 2.4 * S, { additive: true, color: 0x6dff7a, opacity: 0 });
+  const root = new THREE.Group(); root.add(col); root.add(glow); g.add(root);
+  const core = _ssfxPart(g, ps, SSFX_T('global_ss_heal_flash_core_2x2'), new THREE.Vector3(), { size0: 1.6 * S, size1: 2.4 * S, life: 0.5, frames: [2, 2], color: 0xcfffc0, overlay: true, rise: 0.05, fall: 0.4 });
+  let spawnT = 0; const followers = [core];
+  getTexFx().add({ obj: g, life: 1.1, onEnd() { tex.dispose(); }, update(fx, dt, k) {
+    const p = _ssfxPos(u); if (p) { root.position.set(p.x, p.y, p.z); for (const f of followers) f.s.position.set(p.x, p.y + _ssfxH() * 0.9, p.z); }
+    tex.offset.x -= dt * 0.9; tex.offset.y -= dt * 1.6;
+    const e = texFxEnvelope(k, 0.12, 0.55);
+    mat.opacity = 0.95 * e; glow.material.opacity = 0.8 * e; col.scale.set(1 + k * 0.25, 0.6 + Math.min(1, k * 4) * 0.4, 1 + k * 0.25);
+    spawnT = Math.max(-0.25, spawnT - dt);
+    while (k < 0.6 && spawnT <= 0 && p) {
+      spawnT += 0.03;
+      const a = Math.random() * Math.PI * 2, r = R * _ssfxRand(0.3, 1.1), at = new THREE.Vector3(p.x + Math.cos(a) * r, p.y + _ssfxRand(0.1, 0.6), p.z + Math.sin(a) * r);
+      if (Math.random() < 0.55) _ssfxPart(g, ps, SSFX_T('global_ss_heal_wisps_2x2'), at, { size0: _ssfxRand(0.5, 0.8) * S, size1: 0.3, life: _ssfxRand(0.5, 0.8), frames: [2, 2, (Math.random() * 4) | 0], color: 0x8dff8a, vel: new THREE.Vector3(0, _ssfxRand(1.6, 2.6), 0), rise: 0.15, fall: 0.5 });
+      else _ssfxPart(g, ps, SSFX_T('global_ss_heal_sparkle_2x2'), at, { size0: _ssfxRand(0.2, 0.35) * S, size1: 0.05, life: _ssfxRand(0.5, 0.9), frames: [2, 2, (Math.random() * 4) | 0], color: 0xd6ffc6, vel: new THREE.Vector3(0, _ssfxRand(1.0, 2.2), 0), rise: 0.1, fall: 0.5 });
+    }
+    _ssfxParticles(g, ps, dt);
+  } });
+}
+function _ssfxHealBeam(fromU, toU) {
+  const m = texFxMaterial(SSFX_T('global_ss_heal_beam'), { additive: true, color: 0x9dff9a, opacity: 0 });
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); beam.renderOrder = 7;
+  getTexFx().add({ obj: beam, life: 0.5, update(fx, dt, k) {
+    const a = _ssfxPos(fromU), b = _ssfxPos(toU); if (!a || !b) { fx.dead = true; return; }
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 0.01;
+    beam.position.set((a.x + b.x) / 2, a.y + _ssfxH() * 0.9, (a.z + b.z) / 2);
+    beam.rotation.set(-Math.PI / 2, 0, -Math.atan2(dz, dx)); // 눕힌 판(위에서 내려다보는 카메라)
+    beam.scale.set(len, BASE_UNIT * 0.6, 1);
+    m.opacity = texFxEnvelope(k, 0.1, 0.4);
+  } });
+}
+
+/* ---------- 유체화 ---------- */
+function _ssfxGhost(u, durSec) {
+  const g = _ssfxGroup(), ps = [];
+  const p0 = _ssfxPos(u).clone();
+  for (let i = 0; i < 3; i++) _ssfxPart(g, ps, SSFX_T('global_ss_ghost_swirl'), p0.clone().setY(p0.y + _ssfxH() * (0.5 + i * 0.35)), { size0: 1.4, size1: 2.2, life: 0.6 + i * 0.1, rot: i * 2.1, spin: 5 - i, color: 0x6fc8ff, op: 0.9, rise: 0.1, fall: 0.4 });
+  _ssfxPart(g, ps, SSFX_T('base_haste_proc_shockwave'), p0.clone().setY(p0.y + _ssfxH() * 0.4), { size0: 1.2, size1: 3.0, sx: 1.6, life: 0.4, color: 0x8fd8ff, op: 0.8, rise: 0.05, fall: 0.3 });
+  const last = p0.clone(); let acc = 0;
+  getTexFx().add({ obj: g, life: durSec + 0.8,
+    until: null,
+    update(fx, dt) {
+      const live = fx.t < durSec && !_ssfxGone(u) && (typeof hasStatus !== 'function' || hasStatus(u, 'GHOST') || fx.t < 0.2);
+      const p = _ssfxPos(u);
+      if (live && p) {
+        acc += Math.hypot(p.x - last.x, p.z - last.z); last.copy(p);
+        // 움직인 만큼 발밑에 잔상(멈춰 있으면 가끔만)
+        if (acc > BASE_UNIT * 0.28 || Math.random() < dt * 2) {
+          acc = 0;
+          _ssfxPart(g, ps, SSFX_T('global_ss_ghost_linger'), new THREE.Vector3(p.x + _ssfxRand(-0.12, 0.12), p.y + _ssfxRand(0.15, 0.5), p.z + _ssfxRand(-0.12, 0.12)), { size0: _ssfxRand(0.7, 1.0), size1: 1.5, life: _ssfxRand(0.45, 0.7), rot: Math.random() * 6.28, spin: _ssfxRand(-1, 1), color: 0x5fb4ff, op: 0.55, vel: new THREE.Vector3(0, 0.35, 0), rise: 0.15, fall: 0.35 });
+        }
+      } else if (fx.t < durSec) fx.t = durSec; // 효과가 끝나면 남은 잔상만 사라지게
+      _ssfxParticles(g, ps, dt);
+    } });
+}
+
+/* ---------- 방어막 ---------- */
+function _ssfxBarrier(u) {
+  const g = _ssfxGroup();
+  const bubble = texFxSprite(SSFX_T('global_ss_barrier_sheildflat'), 1, { additive: true, color: 0xffcf6a, opacity: 0 });
+  const inner = texFxSprite(SSFX_T('flash_halo'), 1, { additive: true, color: 0xffb640, opacity: 0 });
+  const sheen = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), texFxMaterial(SSFX_T('global_ss_barrier_sheen'), { additive: true, color: 0xfff0b0, opacity: 0 }));
+  g.add(inner); g.add(bubble); g.add(sheen);
+  const shieldUp = () => { const l = typeof _shieldHost === 'function' ? _shieldHost(u) : null; const now = performance.now(); return !!(l && l.some((s) => s.id === 'summonerBarrier' && s.amount > 0 && s.expiresAt > now)); };
+  let endAt = -1;
+  getTexFx().add({ obj: g, life: 30, update(fx, dt) {
+    const p = _ssfxPos(u);
+    if (endAt < 0 && (fx.t > 0.1 && (!shieldUp() || _ssfxGone(u)))) endAt = fx.t;
+    if (p) g.position.set(p.x, p.y + _ssfxH() * 0.95, p.z);
+    const pop = Math.min(1, fx.t / 0.14), out = endAt >= 0 ? Math.min(1, (fx.t - endAt) / 0.25) : 0;
+    const R = BASE_UNIT * 2.3 * (0.55 + 0.45 * pop) * (1 + out * 0.25) * (1 + Math.sin(fx.t * 9) * 0.015);
+    bubble.scale.set(R, R, 1); inner.scale.set(R * 0.9, R * 0.9, 1);
+    const op = pop * (1 - out);
+    bubble.material.opacity = 0.95 * op; inner.material.opacity = 0.35 * op;
+    // 광택 띠가 아래→위로 흐른다(카메라를 보는 판)
+    texFxFaceCamera(sheen); const sk = (fx.t * 0.9) % 1;
+    sheen.position.set(0, (sk - 0.5) * R * 0.8, 0.02); sheen.scale.set(R * 0.85 * Math.sqrt(Math.max(0.05, 1 - Math.pow(sk * 2 - 1, 2))), R * 0.18, 1);
+    sheen.material.opacity = 0.7 * op * texFxEnvelope(sk, 0.2, 0.7);
+    if (out >= 1) fx.dead = true;
+  } });
+}
+
+/* ---------- 탈진 ---------- */
+function _ssfxExhaust(src, u, durSec) {
+  const g = _ssfxGroup(), ps = [];
+  const sw = [0, 1].map((i) => _ssfxPart(g, ps, SSFX_T('global_ss_ghost_swirl'), new THREE.Vector3(), { size0: 1.5, size1: 1.9, life: durSec, rot: i * 3, spin: i ? -3.5 : 4, color: 0xff6a3a, op: 0.95, rise: 0.06, fall: 0.85 }));
+  const cast = _ssfxPos(src); if (cast) _ssfxPart(g, ps, SSFX_T('global_ss_ignite_glow'), cast.clone().setY(cast.y + _ssfxH()), { size0: 0.6, size1: 1.4, life: 0.35, color: 0xb04020, op: 0.8 });
+  let t = 0;
+  getTexFx().add({ obj: g, life: durSec + 0.6, update(fx, dt) {
+    const p = _ssfxPos(u), live = fx.t < durSec && !_ssfxGone(u);
+    if (p) for (let i = 0; i < sw.length; i++) sw[i].s.position.set(p.x, p.y + _ssfxH() * (1.55 + i * 0.25), p.z);
+    t = Math.max(-0.25, t - dt);
+    while (live && p && t <= 0) {
+      t += 0.04;
+      const a = Math.random() * Math.PI * 2, r = BASE_UNIT * _ssfxRand(0.1, 0.4);
+      _ssfxPart(g, ps, SSFX_T('global_ss_ignite_smoke'), new THREE.Vector3(p.x + Math.cos(a) * r, p.y + _ssfxH() * _ssfxRand(1.2, 1.8), p.z + Math.sin(a) * r), { size0: _ssfxRand(0.6, 0.9), size1: 1.6, life: _ssfxRand(0.6, 0.9), additive: false, color: 0x4a1a10, op: 0.7, rot: Math.random() * 6, spin: _ssfxRand(-1.5, 1.5), vel: new THREE.Vector3(0, 0.45, 0), rise: 0.15, fall: 0.4 });
+      if (Math.random() < 0.4) _ssfxPart(g, ps, SSFX_T('global_ss_ignite_ashes'), new THREE.Vector3(p.x + Math.cos(a) * r, p.y + _ssfxH() * 1.3, p.z + Math.sin(a) * r), { size0: 0.22, size1: 0.08, life: 0.7, frames: [2, 2, (Math.random() * 4) | 0], color: 0xc0502a, op: 0.8, vel: new THREE.Vector3(0, -0.6, 0) });
+    }
+    if (!live) for (const s of sw) if (s.age < s.life - 0.4) s.age = s.life - 0.4; // 끝나면 소용돌이도 빨리 사라진다
+    _ssfxParticles(g, ps, dt);
+  } });
+}
+
+/* ---------- 점화 ---------- */
+function _ssfxIgnite(src, u, durSec) {
+  const g = _ssfxGroup(), ps = [];
+  const p0 = _ssfxPos(u).clone(), c0 = p0.clone().setY(p0.y + _ssfxH());
+  _ssfxPart(g, ps, SSFX_T('global_ss_ignite_burst'), c0, { size0: 1.0, size1: 2.4, life: 0.35, color: 0xffb060, overlay: true, rise: 0.04, fall: 0.3 });
+  _ssfxPart(g, ps, SSFX_T('global_ss_ignite_glow'), c0, { size0: 1.8, size1: 2.6, life: 0.45, color: 0xff8030, overlay: true, rise: 0.05, fall: 0.35 });
+  for (let i = 0; i < 4; i++) { const a = Math.random() * 6.28; _ssfxPart(g, ps, SSFX_T('global_ss_ignite_sparks'), c0, { size0: 0.7, size1: 1.2, life: 0.4, frames: [2, 2, i], color: 0xffc070, vel: new THREE.Vector3(Math.cos(a) * 1.5, 0.8, Math.sin(a) * 1.5), drag: 4 }); }
+  const body = _ssfxPart(g, ps, SSFX_T('global_ss_ignite_glow'), c0, { size0: 1.6, size1: 1.6, life: durSec, color: 0xff6a20, op: 0.55, rise: 0.04, fall: 0.92 });
+  let t = 0;
+  getTexFx().add({ obj: g, life: durSec + 0.8, update(fx, dt) {
+    { const q = _ssfxPos(u); if (q) body.s.position.set(q.x, q.y + _ssfxH() * 0.9, q.z); body.op = 0.45 + Math.random() * 0.2; }
+    const p = _ssfxPos(u), live = fx.t < durSec && !_ssfxGone(u) && (typeof hasStatus !== 'function' || fx.t < 0.3 || (u.statusEffects || []).some((e) => e.id === 'summonerIgnite' && e.expiresAt > performance.now()));
+    t = Math.max(-0.25, t - dt);
+    if (!live && fx.t < durSec) fx.t = durSec;
+    while (live && p && t <= 0) {
+      t += 0.022;
+      const a = Math.random() * Math.PI * 2, r = BASE_UNIT * _ssfxRand(0.05, 0.38), h = _ssfxH() * _ssfxRand(0.3, 1.5);
+      const at = new THREE.Vector3(p.x + Math.cos(a) * r, p.y + h, p.z + Math.sin(a) * r);
+      const roll = Math.random();
+      if (roll < 0.55) _ssfxPart(g, ps, SSFX_T('global_ss_ignite_fire'), at, { size0: _ssfxRand(0.7, 1.1), size1: 0.3, life: _ssfxRand(0.4, 0.6), frames: [2, 2, (Math.random() * 4) | 0], color: 0xffb050, op: 1, vel: new THREE.Vector3(0, _ssfxRand(0.9, 1.6), 0), rise: 0.15, fall: 0.4 });
+      else if (roll < 0.75) _ssfxPart(g, ps, SSFX_T('global_ss_ignite_ashes'), at, { size0: _ssfxRand(0.12, 0.22), size1: 0.05, life: _ssfxRand(0.6, 1.0), frames: [2, 2, (Math.random() * 4) | 0], color: 0xffb060, vel: new THREE.Vector3(_ssfxRand(-0.4, 0.4), _ssfxRand(1.0, 1.8), _ssfxRand(-0.4, 0.4)) });
+      else _ssfxPart(g, ps, SSFX_T('global_ss_ignite_smoke'), at.setY(p.y + _ssfxH() * _ssfxRand(1.2, 1.7)), { size0: 0.6, size1: 1.3, life: 0.8, additive: false, color: 0x2a1a14, op: 0.35, rot: Math.random() * 6, spin: 0.6, vel: new THREE.Vector3(0, 0.6, 0), rise: 0.2, fall: 0.4 });
+    }
+    _ssfxParticles(g, ps, dt);
+  } });
+}
+
+/* ---------- 정화 ---------- */
+function _ssfxCleanse(u) {
+  const g = _ssfxGroup(), ps = [];
+  const fol = [];
+  const add = (path, o, hMul) => { const p = _ssfxPart(g, ps, path, new THREE.Vector3(), o); p.hMul = hMul; fol.push(p); return p; };
+  add(SSFX_T('global_ss_cleanse_flash_core_2x2'), { size0: 1.5, size1: 2.4, life: 0.4, frames: [2, 2], color: 0xe0fff6, overlay: true, rise: 0.05, fall: 0.4 }, 0.95);
+  add(SSFX_T('global_ss_cleanse_ring_3x3'), { size0: 1.4, size1: 3.2, life: 0.55, frames: [3, 3], color: 0x9ff4ff, rise: 0.05, fall: 0.5 }, 0.95);
+  add(SSFX_T('global_ss_cleanse_shield'), { size0: 2.6, size1: 2.2, life: 0.9, color: 0x8feaff, op: 0.85, rise: 0.08, fall: 0.4 }, 0.95);
+  add(SSFX_T('global_ss_cleanse_bigglow'), { size0: 2.2, size1: 3.0, life: 0.5, color: 0x7fe0ff, op: 0.6, rise: 0.05, fall: 0.3 }, 0.95);
+  const p0 = _ssfxPos(u);
+  for (let i = 0; i < 10; i++) {
+    const a = Math.random() * Math.PI * 2, sp = _ssfxRand(1.2, 2.6);
+    const at = p0.clone().setY(p0.y + _ssfxH() * _ssfxRand(0.5, 1.4));
+    if (i < 5) _ssfxPart(g, ps, SSFX_T('global_ss_cleanse_star_1'), at, { size0: _ssfxRand(0.25, 0.45), size1: 0.05, life: _ssfxRand(0.5, 0.8), color: 0xd8ffff, rot: Math.random() * 6, vel: new THREE.Vector3(Math.cos(a) * sp, _ssfxRand(0.3, 1.2), Math.sin(a) * sp), drag: 3 });
+    else _ssfxPart(g, ps, SSFX_T('global_ss_cleanse_flakes'), at, { size0: _ssfxRand(0.18, 0.3), size1: 0.06, life: _ssfxRand(0.6, 0.9), color: 0xa8f2ff, rot: Math.random() * 6, spin: 4, vel: new THREE.Vector3(Math.cos(a) * sp, _ssfxRand(0.5, 1.5), Math.sin(a) * sp), drag: 2.5, grav: 1.2 });
+  }
+  getTexFx().add({ obj: g, life: 1.2, update(fx, dt) { const p = _ssfxPos(u); if (p) for (const f of fol) f.s.position.set(p.x, p.y + _ssfxH() * f.hMul, p.z); _ssfxParticles(g, ps, dt); } });
+}
+
+/* ---------- 총명 ---------- */
+function _ssfxClarity(u, S = 1) {
+  const g = _ssfxGroup(), ps = [], fol = [];
+  const add = (path, o, hMul) => { const p = _ssfxPart(g, ps, path, new THREE.Vector3(), o); p.hMul = hMul; fol.push(p); return p; };
+  add(SSFX_T('global_ss_clarity_cloudpuff'), { size0: 1.4 * S, size1: 2.8 * S, life: 0.8, color: 0x5aa8ff, op: 0.8, spin: 0.6, rise: 0.08, fall: 0.35 }, 0.6);
+  add(SSFX_T('global_ss_clarity_swoosh_2x2'), { size0: 2.2 * S, size1: 2.6 * S, life: 0.5, frames: [2, 2], color: 0x8cc4ff, rise: 0.05, fall: 0.5 }, 0.9);
+  for (let i = 0; i < 4; i++) add(SSFX_T('global_ss_clarity_softrays_4x1'), { size0: 1.8 * S, size1: 2.4 * S, life: 0.7, frames: [4, 1, i], color: 0x6fb6ff, op: 0.7, rot: (i - 1.5) * 0.25, rise: 0.1, fall: 0.4 }, 1.3);
+  let t = 0;
+  getTexFx().add({ obj: g, life: 1.2, update(fx, dt, k) {
+    const p = _ssfxPos(u); if (!p) { fx.dead = true; return; }
+    for (const f of fol) f.s.position.set(p.x, p.y + _ssfxH() * f.hMul, p.z);
+    t = Math.max(-0.25, t - dt);
+    while (k < 0.55 && t <= 0) {
+      t += 0.025;
+      const a = Math.random() * Math.PI * 2, r = BASE_UNIT * _ssfxRand(0.15, 0.55) * S, at = new THREE.Vector3(p.x + Math.cos(a) * r, p.y + _ssfxRand(0.1, 0.5), p.z + Math.sin(a) * r);
+      if (Math.random() < 0.6) _ssfxPart(g, ps, SSFX_T('global_ss_clarity_manastreak'), at, { size0: 0.3 * S, size1: 0.2 * S, sx: 0.45, life: _ssfxRand(0.4, 0.6), color: 0x7fc0ff, vel: new THREE.Vector3(0, _ssfxRand(2.5, 3.5), 0), rise: 0.1, fall: 0.4 }).s.scale.y *= 3;
+      else _ssfxPart(g, ps, SSFX_T('global_ss_clarity_sparkle_2x2'), at, { size0: _ssfxRand(0.2, 0.35) * S, size1: 0.05, life: _ssfxRand(0.5, 0.8), frames: [2, 2, (Math.random() * 4) | 0], color: 0xbfe0ff, vel: new THREE.Vector3(0, _ssfxRand(1.0, 2.0), 0) });
+    }
+    _ssfxParticles(g, ps, dt);
+  } });
+}
+
+/* ---------- 표식(눈덩이) ---------- */
+function _ssfxSnowball(proj, y) {
+  const g = _ssfxGroup(), ps = [];
+  const ball = texFxSprite(SSFX_T('ball32_02'), BASE_UNIT * 0.55, { additive: false, color: 0xf6fbff, opacity: 1 });
+  const glow = texFxSprite(SSFX_T('snowball_sparkle'), BASE_UNIT * 0.9, { additive: true, color: 0xcfe8ff, opacity: 0.9 });
+  g.add(ball); g.add(glow);
+  let t = 0;
+  getTexFx().add({ obj: g, life: 10, update(fx, dt) {
+    const pm = proj && proj.mesh;
+    if (!proj || proj.done || !pm) { if (!fx._fading) { fx._fading = true; g.remove(ball); g.remove(glow); ball.material.dispose(); glow.material.dispose(); fx.t = fx.life - 0.7; } _ssfxParticles(g, ps, dt); return; }
+    ball.position.set(pm.position.x, y, pm.position.z); glow.position.copy(ball.position); glow.material.rotation += dt * 6;
+    t = Math.max(-0.25, t - dt);
+    while (t <= 0) { t += 0.02; _ssfxPart(g, ps, SSFX_T('snowdust'), ball.position.clone().add(new THREE.Vector3(_ssfxRand(-0.08, 0.08), _ssfxRand(-0.08, 0.08), _ssfxRand(-0.08, 0.08))), { size0: _ssfxRand(0.35, 0.5), size1: 0.9, life: _ssfxRand(0.3, 0.45), frames: [2, 2, (Math.random() * 4) | 0], additive: false, color: 0xeaf6ff, op: 0.7, rot: Math.random() * 6 }); }
+    _ssfxParticles(g, ps, dt);
+  } });
+}
+function _ssfxSnowExplosion(at, S = 1) {
+  const g = _ssfxGroup(), ps = [], c = at.clone(); c.y += _ssfxH() * 0.9;
+  _ssfxPart(g, ps, SSFX_T('ball32_02'), c, { size0: 1.0 * S, size1: 2.4 * S, life: 0.25, color: 0xdff2ff, overlay: true, rise: 0.05, fall: 0.3 });
+  _ssfxPart(g, ps, SSFX_T('base_dash_burst'), c, { size0: 0.6 * S, size1: 1.5 * S, sx: 1.4, life: 0.25, color: 0xe8f6ff, op: 0.45 });
+  for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28; _ssfxPart(g, ps, SSFX_T('snowdust'), c, { size0: 0.7 * S, size1: 1.8 * S, life: _ssfxRand(0.5, 0.8), frames: [2, 2, i % 4], additive: false, color: 0xf2f9ff, op: 0.75, rot: a, vel: new THREE.Vector3(Math.cos(a) * 1.4, _ssfxRand(0, 0.8), Math.sin(a) * 1.4), drag: 3 }); }
+  for (let i = 0; i < 7; i++) { const a = Math.random() * 6.28, sp = _ssfxRand(2, 3.5); _ssfxPart(g, ps, SSFX_T('snow_chunks'), c, { size0: _ssfxRand(0.18, 0.3) * S, size1: 0.12, life: _ssfxRand(0.45, 0.7), frames: [2, 2, (Math.random() * 4) | 0], additive: false, color: 0xffffff, rot: Math.random() * 6, spin: 6, vel: new THREE.Vector3(Math.cos(a) * sp, _ssfxRand(1.5, 3), Math.sin(a) * sp), grav: 9, rise: 0.02, fall: 0.7 }); }
+  for (let i = 0; i < 5; i++) { const a = Math.random() * 6.28; _ssfxPart(g, ps, SSFX_T('base_snowsparkle_2x2'), c, { size0: 0.35, size1: 0.05, life: 0.6, frames: [2, 2, i % 4], color: 0xbfe2ff, vel: new THREE.Vector3(Math.cos(a) * 2, 1, Math.sin(a) * 2), drag: 3 }); }
+  getTexFx().add({ obj: g, life: 0.9, update(fx, dt) { _ssfxParticles(g, ps, dt); } });
+}
+function _ssfxSnowTag(src, u, durSec) {
+  const g = _ssfxGroup(), ps = [];
+  const flake = _ssfxPart(g, ps, SSFX_T('snowflakes03'), new THREE.Vector3(), { size0: 0.55, size1: 0.55, life: durSec, frames: [2, 2, 0], color: 0xd8efff, op: 0.95, spin: 1.6, rise: 0.05, fall: 0.9 });
+  const glow = _ssfxPart(g, ps, SSFX_T('snowball_sparkle'), new THREE.Vector3(), { size0: 0.9, size1: 0.9, life: durSec, color: 0x9fd0ff, op: 0.7, spin: -2, rise: 0.05, fall: 0.9 });
+  getTexFx().add({ obj: g, life: durSec + 0.3, update(fx, dt) {
+    const p = _ssfxPos(u), m = src && src._summonerMark;
+    if (fx.t > 0.2 && ((src && src._summonerMark !== undefined && (!m || m.target !== u)) || _ssfxGone(u))) { for (const q of [flake, glow]) if (q.age < q.life - 0.2) q.age = q.life - 0.2; }
+    if (p) { const y = p.y + _ssfxH() * 2.35 + Math.sin(fx.t * 4) * 0.05; flake.s.position.set(p.x, y, p.z); glow.s.position.set(p.x, y, p.z); }
+    _ssfxParticles(g, ps, dt);
+    if (!ps.length) fx.dead = true;
+  } });
+}
+function _ssfxSnowDash(u, durSec) {
+  const g = _ssfxGroup(), ps = [];
+  let t = 0;
+  getTexFx().add({ obj: g, life: durSec + 0.6, update(fx, dt) {
+    const p = _ssfxPos(u), live = fx.t < durSec && u && ((u._dashState && u.currentActionKey === 'summonerMarkDash') || fx.t < 0.1);
+    t = Math.max(-0.25, t - dt);
+    if (!live && fx.t < durSec) fx.t = durSec;
+    while (live && p && t <= 0) { t += 0.025; _ssfxPart(g, ps, SSFX_T('snowdust'), new THREE.Vector3(p.x + _ssfxRand(-0.15, 0.15), p.y + _ssfxRand(0.2, 0.9), p.z + _ssfxRand(-0.15, 0.15)), { size0: 0.6, size1: 1.2, life: 0.45, frames: [2, 2, (Math.random() * 4) | 0], additive: false, color: 0xeaf6ff, op: 0.6, rot: Math.random() * 6 }); }
+    _ssfxParticles(g, ps, dt);
+  } });
+}
+
+// 이펙트 하나 = play(종류, 주인, 대상/지점, 값). 온라인 복제는 이 함수 하나만 기록한다(net_session.js NET_FX_METHODS).
+const summonerFxNet = {
+  play(kind, a, b, v) {
+    if (typeof THREE === 'undefined' || typeof getTexFx !== 'function' || !getTexFx()) return;
+    try {
+      switch (kind) {
+        case 'flashFrom': if (a) _ssfxFlashBurst(a.isVector3 ? a : _ssfxPos(a).clone(), true); break;
+        case 'flashTo': if (a) _ssfxFlashBurst(a.isVector3 ? a : _ssfxPos(a).clone(), false); break;
+        case 'heal': if (a) _ssfxHealColumn(a, 1); if (b) { _ssfxHealBeam(a, b); _ssfxHealColumn(b, 0.85); } break;
+        case 'ghost': if (a) _ssfxGhost(a, v || 10); break;
+        case 'barrier': if (a) _ssfxBarrier(a); break;
+        case 'exhaust': if (b) _ssfxExhaust(a, b, v || 3); break;
+        case 'ignite': if (b) _ssfxIgnite(a, b, v || 5); break;
+        case 'cleanse': if (a) _ssfxCleanse(a); break;
+        case 'clarity': if (a) _ssfxClarity(a, 1); if (Array.isArray(b)) for (const x of b) _ssfxClarity(x, 0.7); break;
+        case 'snowball': if (a) _ssfxSnowball(a, v); break;
+        case 'snowHit': if (a) _ssfxSnowExplosion(a.isVector3 ? a : _ssfxPos(a).clone(), 1); break;
+        case 'snowTag': if (b) _ssfxSnowTag(a, b, v || 3); break;
+        case 'snowDash': if (a) _ssfxSnowDash(a, v || 4); break;
+      }
+    } catch (e) { console.warn('[SSFX]', kind, e); }
+  },
+};
+
 /* ===== src/champions/nilah_vfx_assets_and_runtime.js ===== */
 /* ============================================================
    0-D. VFX SYSTEM (챔피언과 무관하게 동일하게 재사용)
@@ -41345,8 +41667,8 @@ function itemExtraAllyIncoming(a, dmg) {
 const SUMMONER_SPELL_DATA = {
   flash: { ddKey: 'SummonerFlash', nameKo: '점멸', cooldown: 300, distance: 400,
     descKo: '커서 방향으로 400 거리를 순간이동합니다.' },
-  heal: { ddKey: 'SummonerHeal', nameKo: '회복', cooldown: 240, range: 875, healMin: 80, healMax: 318, msPercent: 0.30, msDurationSec: 1,
-    descKo: '자신과 커서에 가장 가까운 아군 챔피언의 체력을 80~318(레벨 비례) 회복하고 1초 동안 이동 속도를 30% 올립니다.' },
+  heal: { ddKey: 'SummonerHeal', nameKo: '회복', cooldown: 240, range: 875, healMin: 80, healMax: 318, msPercent: 0.30, msDurationSec: 1, reducedSec: 35,
+    descKo: '자신과 커서에 가장 가까운 아군 챔피언의 체력을 80~318(레벨 비례) 회복하고 1초 동안 이동 속도를 30% 올립니다. 최근 35초 안에 회복을 받은 대상은 절반만 회복됩니다.' },
   // 113차: 아래 값은 위키 Module:SpellData/data(현행) 대조 - [교차 검증]. 유체화 24 + (48-24)/17×(레벨-1)% · 10초 · 240초(추정 표시 해제).
   ghost: { ddKey: 'SummonerHaste', nameKo: '유체화', cooldown: 240, msMin: 0.24, msMax: 0.48, durationSec: 10,
     descKo: '10초 동안 이동 속도가 24~48%(레벨 비례) 오르고 유닛과 충돌하지 않습니다.' },
@@ -41372,6 +41694,8 @@ const SUMMONER_SLOTS = ['D', 'F'];
 // 정화가 지우는 군중 제어(제압·공중에 뜸 제외 - 원작).
 const CLEANSE_TYPES = new Set(['STUN', 'ROOT', 'SLOW', 'SILENCE', 'CHARM', 'FEAR', 'TAUNT']);
 
+// 158차: 주문 이펙트(summoner_vfx.js). 온라인에선 summonerFxNet.play 호출이 참가자에게 복제된다.
+function _ssFx(kind, a, b, v) { if (typeof summonerFxNet !== 'undefined') summonerFxNet.play(kind, a, b, v); }
 function _summonerLevelValue(ctrl, min, max) {
   const lvl = Math.max(1, Math.min(18, (ctrl && ctrl.champLevel) || 1));
   return min + (max - min) * (lvl - 1) / 17;
@@ -41444,11 +41768,13 @@ function castSummonerSpell(ctrl, slot, mousePoint, pointerClient, opts = {}) {
   switch (id) {
     case 'flash': ok = _summonerFlash(ctrl, d, mousePoint); break;
     case 'heal': ok = _summonerHeal(ctrl, d, mousePoint); break;
-    case 'ghost': applyStatus(ctrl, { id: 'summonerGhost', type: 'MS_BUFF', duration: d.durationSec, value: _summonerLevelValue(ctrl, d.msMin, d.msMax) }); ok = true; break;
+    case 'ghost':
+      applyStatus(ctrl, { id: 'summonerGhost', type: 'MS_BUFF', duration: d.durationSec, value: _summonerLevelValue(ctrl, d.msMin, d.msMax) });
+      applyStatus(ctrl, { id: 'summonerGhostGhosted', type: 'GHOST', duration: d.durationSec, value: 1 }); // 158차: 원작 - 유체화는 유닛과 충돌하지 않는다(설명엔 있었는데 빠져 있었다)
+      _ssFx('ghost', ctrl, null, d.durationSec); ok = true; break;
     case 'barrier':
       addShield(ctrl, 'summonerBarrier', _summonerLevelValue(ctrl, d.shieldMin, d.shieldMax) * getShieldReceivedMultiplier(ctrl), d.durationSec);
-      if (typeof vfx !== 'undefined') vfx.groundShockwave(ctrl.root.position.clone(), BASE_UNIT * 0.9, 0xffe08a, 0.4);
-      ok = true; break;
+      _ssFx('barrier', ctrl); ok = true; break;
     case 'exhaust': ok = _summonerExhaust(ctrl, d, pointerClient, opts.target); break;
     case 'ignite': ok = _summonerIgnite(ctrl, d, pointerClient, opts.target); break;
     case 'cleanse': _summonerCleanse(ctrl, d); ok = true; break;
@@ -41480,17 +41806,16 @@ function _summonerFlash(ctrl, d, mousePoint) {
   // 92차: 챔피언별 점멸 상호작용(요네 Q플 등) - 위치를 옮긴 뒤 챔피언 쪽에서 진행 중인 스킬을 맞춘다.
   const onFlash = ctrl.championId && ctrl['_' + ctrl.championId + 'OnFlash'];
   if (typeof onFlash === 'function') onFlash.call(ctrl, from, to);
-  if (typeof vfx !== 'undefined') {
-    vfx.groundShockwave(from, BASE_UNIT * 0.7, 0xfff3a0, 0.35);
-    vfx.groundShockwave(to, BASE_UNIT * 0.7, 0xfff3a0, 0.35);
-  }
+  _ssFx('flashFrom', from); _ssFx('flashTo', to.clone());
   return true;
 }
 function _summonerHeal(ctrl, d, mousePoint) {
   const amount = _summonerLevelValue(ctrl, d.healMin, d.healMax);
-  ctrl.hp = Math.min(ctrl.maxHp, ctrl.hp + amount * getHealReceivedMultiplier(ctrl));
+  // 158차: 원작 - 최근 35초 안에 소환사 회복을 받은 대상은 회복량이 절반(회복 반감 표시).
+  const healOn = (u) => { const half = typeof hasStatus === 'function' && (u.statusEffects || []).some((e) => e.id === 'summonerHealReduced' && e.expiresAt > performance.now()); applyStatus(u, { id: 'summonerHealReduced', type: 'MARK', duration: d.reducedSec, value: 0.5, source: ctrl }); return half ? amount * 0.5 : amount; };
+  ctrl.hp = Math.min(ctrl.maxHp, ctrl.hp + healOn(ctrl) * getHealReceivedMultiplier(ctrl));
   applyStatus(ctrl, { id: 'summonerHealMs', type: 'MS_BUFF', duration: d.msDurationSec, value: d.msPercent });
-  if (typeof vfx !== 'undefined') vfx.groundShockwave(ctrl.root.position.clone(), BASE_UNIT * 0.9, 0x7dffa0, 0.45);
+  let healAllyTarget = null;
   // 커서에 가장 가까운 사거리 안 아군 챔피언(이 연습장에선 아군 더미) 하나.
   if (typeof placedAllies !== 'undefined' && placedAllies.length) {
     const ref = mousePoint || ctrl.root.position;
@@ -41503,10 +41828,12 @@ function _summonerHeal(ctrl, d, mousePoint) {
       if (dd < bestD) { bestD = dd; best = a; }
     }
     if (best) {
-      if (typeof healAlly === 'function') healAlly(ctrl, best, amount);
+      healAllyTarget = best;
+      if (typeof healAlly === 'function') healAlly(ctrl, best, healOn(best));
       applyStatus(best, { id: 'summonerHealMs', type: 'MS_BUFF', duration: d.msDurationSec, value: d.msPercent, source: ctrl });
     }
   }
+  _ssFx('heal', ctrl, healAllyTarget);
   return true;
 }
 function _summonerExhaust(ctrl, d, pointerClient, explicitTarget = null) {
@@ -41514,7 +41841,7 @@ function _summonerExhaust(ctrl, d, pointerClient, explicitTarget = null) {
   if (!target) return _summonerFail(`탈진 - ${reason}`);
   applyStatus(target, { id: 'summonerExhaustSlow', type: 'SLOW', duration: d.durationSec, value: d.slowPercent, source: ctrl, summonerDebuff: true });
   applyStatus(target, { id: 'summonerExhaust', type: 'EXHAUSTED', duration: d.durationSec, value: d.damageReduction, source: ctrl, summonerDebuff: true });
-  if (typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(target).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)), undefined, { color: 0x9a8cff });
+  _ssFx('exhaust', ctrl, target, d.durationSec);
   return true;
 }
 function _summonerIgnite(ctrl, d, pointerClient, explicitTarget = null) {
@@ -41524,7 +41851,7 @@ function _summonerIgnite(ctrl, d, pointerClient, explicitTarget = null) {
   applyStatus(target, { id: 'summonerIgnite', type: 'DOT', duration: d.durationSec, totalDamage: total, damageType: DAMAGE_TYPE.TRUE, tickInterval: 1.0, source: ctrl, summonerDebuff: true });
   applyStatus(target, { id: 'summonerIgniteGrievous', type: 'GRIEVOUS', duration: d.durationSec, value: d.grievousPercent, source: ctrl, summonerDebuff: true });
   if (typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealUnit) visionSystem.revealUnit(target, d.durationSec, ctrl.team || PLAYER_TEAM);
-  if (typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(target).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)), undefined, { color: 0xff7a2a });
+  _ssFx('ignite', ctrl, target, d.durationSec);
   return true;
 }
 function _summonerCleanse(ctrl, d) {
@@ -41532,7 +41859,7 @@ function _summonerCleanse(ctrl, d) {
   ctrl.statusEffects = (ctrl.statusEffects || []).filter((e) => !(e.expiresAt > now && (CLEANSE_TYPES.has(e.type) || (e.summonerDebuff && e.source !== ctrl))));
   if (typeof refreshUnitCcTags === 'function') refreshUnitCcTags(ctrl);
   applyStatus(ctrl, { id: 'summonerCleanseTenacity', type: 'TENACITY', duration: d.durationSec, value: d.tenacity });
-  if (typeof vfx !== 'undefined') vfx.groundShockwave(ctrl.root.position.clone(), BASE_UNIT * 0.9, 0xbfefff, 0.4);
+  _ssFx('cleanse', ctrl);
 }
 function _summonerUsesMana(ctrl) {
   const cd = typeof CHAMPION_DATA !== 'undefined' ? CHAMPION_DATA[ctrl.championId] : null;
@@ -41541,13 +41868,14 @@ function _summonerUsesMana(ctrl) {
 function _summonerClarity(ctrl, d) {
   if (!_summonerUsesMana(ctrl)) return _summonerFail('총명 - 마나를 쓰지 않는 챔피언입니다');
   ctrl.mp = Math.min(ctrl.maxMp, ctrl.mp + ctrl.maxMp * d.selfPercent);
+  const touched = [];
   if (typeof placedAllies !== 'undefined') {
     for (const a of placedAllies) {
       if (!a || a.hp <= 0 || !(a.maxMp > 0)) continue;
-      if (isInRange(ctrl, a, d.range)) a.mp = Math.min(a.maxMp, (a.mp || 0) + a.maxMp * d.allyPercent);
+      if (isInRange(ctrl, a, d.range)) { a.mp = Math.min(a.maxMp, (a.mp || 0) + a.maxMp * d.allyPercent); touched.push(a); }
     }
   }
-  if (typeof vfx !== 'undefined') vfx.groundShockwave(ctrl.root.position.clone(), BASE_UNIT * 0.9, 0x6fb6ff, 0.45);
+  _ssFx('clarity', ctrl, touched);
   return true;
 }
 // 표식 1: 눈덩이 - 45차: 피할 수 있는 직선 스킬샷(투사체 시스템의 line 모드). 눈덩이 모양은 그 투사체를 따라간다.
@@ -41558,26 +41886,28 @@ function _summonerMarkThrow(ctrl, d, mousePoint) {
   const dir = mousePoint ? new THREE.Vector3(mousePoint.x - origin.x, 0, mousePoint.z - origin.z) : new THREE.Vector3(0, 0, 1).applyQuaternion(ctrl.root.quaternion);
   if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1).applyQuaternion(ctrl.root.quaternion); else dir.normalize();
   ctrl.faceDirectionInstant(dir);
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(BASE_UNIT * 0.14, 12, 10), new THREE.MeshBasicMaterial({ color: 0xf4fbff }));
+  // 158차: 눈덩이 모양은 이펙트(summoner_vfx.js - 원작 눈덩이 텍스처·눈가루 궤적)가 투사체를 따라간다. mesh는 높이 기준점만.
+  const mesh = new THREE.Object3D();
   mesh.position.copy(origin).setY(origin.y + BASE_UNIT * 0.6);
-  if (typeof scene !== 'undefined') scene.add(mesh);
   const b = { ctrl, d, mesh, proj: null };
   b.proj = projectiles.spawn({
     from: mesh.position.clone(), speed: lolRangeToWorld(d.missileSpeed), color: 0xf4fbff, realmId: ctrl.realmId, hidden: true,
     line: { dir, maxDist: lolRangeToWorld(d.range), halfWidth: lolRangeToWorld(d.halfWidth), filter: (u) => !u.isStructure },
     onHit: (u) => _summonerSnowballLand(b, u),
   });
+  _ssFx('snowball', b.proj, null, mesh.position.y);
   _summonerSnowballs.push(b);
   return true;
 }
 function _summonerSnowballLand(b, hit) {
   const { ctrl, d } = b;
   if (!hit || hit.hp <= 0 || hit.destroyed || hit.isDead) return;
+  _ssFx('snowHit', getWorldPosition(hit).clone());
   applyDamage(hit, { rawDamage: d.baseDamage + d.damagePerLevel * (ctrl.champLevel || 1), damageType: DAMAGE_TYPE.TRUE, isCritical: false, critMultiplier: 1, source: ctrl });
   if (hit.hp <= 0) return;
   ctrl._summonerMark = { target: hit, expiresAt: performance.now() + d.recastSec * 1000 };
   if (typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealUnit) visionSystem.revealUnit(hit, d.recastSec, ctrl.team || PLAYER_TEAM);
-  if (typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(hit).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)), undefined, { color: 0xe8f6ff });
+  _ssFx('snowTag', ctrl, hit, d.recastSec);
   updateSummonerUI(ctrl, true);
 }
 // 표식 2: 돌진 - 리 신 Q2와 같은 "따라가는 돌진"(_dashState.follow)으로 대상에게 닿을 때까지 간다. 닿으면 같은 피해.
@@ -41601,7 +41931,7 @@ function _summonerMarkDash(ctrl, d, slot) {
     if (ctrl.currentActionKey === 'summonerMarkDash') { ctrl.currentActionKey = null; ctrl.currentPhase = null; ctrl.phaseCancelable = false; }
     if (target && target.hp > 0 && !target.destroyed && !target.isDead && getHorizontalDistance(getWorldPosition(target), ctrl.root.position) <= stopDist + BASE_UNIT * 0.6) {
       applyDamage(target, { rawDamage: d.baseDamage + d.damagePerLevel * (ctrl.champLevel || 1), damageType: DAMAGE_TYPE.TRUE, isCritical: false, critMultiplier: 1, source: ctrl });
-      if (typeof vfx !== 'undefined') vfx.spawn('hit', getWorldPosition(target).clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)), undefined, { color: 0xe8f6ff });
+      _ssFx('snowHit', getWorldPosition(target).clone());
     }
     if (ctrl.state === STATE.MOVE && !ctrl.targetPos) ctrl.setState(STATE.IDLE);
     if (typeof ctrl._resumeAfterAction === 'function') ctrl._resumeAfterAction(); else if (typeof ctrl._returnToLocomotion === 'function') ctrl._returnToLocomotion();
@@ -41611,6 +41941,7 @@ function _summonerMarkDash(ctrl, d, slot) {
     follow: { target, speed: lolRangeToWorld(d.dashSpeed), stopDist, lastTargetPos: getWorldPosition(target).clone() },
     onArrive: finish,
   };
+  _ssFx('snowDash', ctrl, null, 4);
   return true;
 }
 // 매 프레임: 날아가는 눈덩이 이동·착탄, 표식 만료.
@@ -41643,8 +41974,6 @@ function summonerSpellTick(dt) {
   for (let i = _summonerSnowballs.length - 1; i >= 0; i--) {
     const b = _summonerSnowballs[i];
     if (!b.proj.done) { b.mesh.position.set(b.proj.mesh.position.x, b.mesh.position.y, b.proj.mesh.position.z); continue; }
-    if (b.mesh.parent) b.mesh.parent.remove(b.mesh);
-    b.mesh.geometry.dispose(); b.mesh.material.dispose();
     _summonerSnowballs.splice(i, 1);
   }
   const ctrl = typeof controller !== 'undefined' ? controller : null;
@@ -48517,8 +48846,8 @@ function _netDeser(v) {
 // 복제하는 연출 함수(객체 이름, 메서드 이름). 반환값(나중에 지울 손잡이)은 참가자 쪽에서는 쓰지 않는다 - 수명대로 사라진다.
 const NET_FX_METHODS = [['vfx', 'spawn'], ['vfx', 'groundShockwave'], ['vfx', 'groundShapeFlash'], ['skillTelegraphs', 'spawn'], ['skillTelegraphs', 'clearOwner'],
   ['nilahVfx2', 'playQ'], ['nilahVfx2', 'playW'], ['nilahVfx2', 'playE'], ['nilahVfx2', 'playR'], ['nilahVfx2', 'playWLoL'], ['nilahVfx2', 'playELoL'], ['nilahVfx2', 'playRLoL'],
-  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play'], ['chogathLolFxNet', 'stop'], ['aatroxLolFxNet', 'play'], ['aatroxLolFxNet', 'stop'], ['ornnLolFxNet', 'play'], ['ornnLolFxNet', 'stop'], ['vexLolFxNet', 'play'], ['vexLolFxNet', 'stop']]; // 111차: 쉔, 113차: 초가스, 120차: 아트록스 원작 형식 이펙트
-function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null, aatroxLolFxNet: typeof aatroxLolFxNet !== 'undefined' ? aatroxLolFxNet : null, ornnLolFxNet: typeof ornnLolFxNet !== 'undefined' ? ornnLolFxNet : null, vexLolFxNet: typeof vexLolFxNet !== 'undefined' ? vexLolFxNet : null }; }
+  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play'], ['chogathLolFxNet', 'stop'], ['aatroxLolFxNet', 'play'], ['aatroxLolFxNet', 'stop'], ['ornnLolFxNet', 'play'], ['ornnLolFxNet', 'stop'], ['vexLolFxNet', 'play'], ['vexLolFxNet', 'stop'], ['summonerFxNet', 'play']]; // 158차: 소환사 주문 이펙트 // 111차: 쉔, 113차: 초가스, 120차: 아트록스 원작 형식 이펙트
+function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null, aatroxLolFxNet: typeof aatroxLolFxNet !== 'undefined' ? aatroxLolFxNet : null, ornnLolFxNet: typeof ornnLolFxNet !== 'undefined' ? ornnLolFxNet : null, vexLolFxNet: typeof vexLolFxNet !== 'undefined' ? vexLolFxNet : null, summonerFxNet: typeof summonerFxNet !== 'undefined' ? summonerFxNet : null }; }
 function _netFxInstall(st) {
   if (st.fxRestore) return;
   const objs = _netFxTargets();
