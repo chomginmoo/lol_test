@@ -442,39 +442,39 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
   this.currentActionKey = key; this.currentPhase = null;
 
   if (empoweredNow) {
-    const clips = ['Spell1C_In', 'Spell1C_Dash', 'Spell1C_Out'].filter((n) => this.findAnimation(n));
     this.setState(STATE.Q_CAST);
     this.currentActionKey = key; this.currentPhase = 'STARTUP'; this.phaseCancelable = false;
-    // 버그 수정("Q 모션이 끊긴다"): 이 3연쇄 클립(In+Dash+Out)의 실제 재생
-    // 시간 합은 castTime(공속에 따라 0.35~0.175초)보다 훨씬 길다. 예전에는
-    // 1배속 그대로 재생하면서 castTime이 지나면 곧장 다음 단계(RECOVERY +
-    // 종료 전환)로 넘어가버려서, 애니메이션이 채 끝나기도 전에 다른 클립으로
-    // 크로스페이드되며 중간에 뚝 끊기는 것처럼 보였다. 이제 3개 클립의
-    // 실제 길이 합을 castTime에 맞춰 압축하는 timeScale을 계산해서 넣는다 -
-    // 애니메이션이 정확히 castTime 시점에 자연스럽게 끝나도록.
-    const naturalTotal = clips.reduce((sum, n) => sum + (this.findAnimation(n)?.duration || 0), 0);
-    const q3TimeScale = (naturalTotal > 0 && castTime > 0) ? THREE.MathUtils.clamp(naturalTotal / castTime, 0.3, 4.0) : 1.0;
-    if (clips.length) {
-      this.sequencePlayer.play({ steps: clips.map((n) => ({ animation: n, clipStart: 0, clipEnd: this.findAnimation(n).duration, timeScale: q3TimeScale })) });
-    } else {
-      this.playFirstAvailable(['Spell1_Dash', 'Yone_Spell1_A_01.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: q3TimeScale });
-    }
+    // 127차(모션 연결): Spell1C_In(준비 - 칼끝이 뒤로 갔다가 앞으로 나가며 끝남) → Spell1C_Dash(돌진 자세, In의 끝 자세에서 바로 이어짐)
+    // → Spell1C_Out(착지) → Spell1C_ToIdle / ToWalk. 예전엔 셋을 시전 시간(0.35초) 안에 몰아 재생해서 실제 돌진(0.3초) 동안엔
+    // 이미 서 있는 전환 자세로 미끄러졌다. 이제 In은 시전 시간에, Dash는 실제 돌진 시간에 맞추고, 착지 순간 Out → 전환으로 잇는다.
+    const inClip = this.findAnimation('Spell1C_In'), dashClip = this.findAnimation('Spell1C_Dash'), outClip = this.findAnimation('Spell1C_Out');
+    if (this.sequencePlayer && this.sequencePlayer.isPlaying) this.sequencePlayer.stop();
+    if (inClip) this.playFirstAvailable(['Spell1C_In'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(inClip.duration / Math.max(0.05, castTime), 0.3, 4.0) });
+    else this.playFirstAvailable(['Spell1_Dash', 'Yone_Spell1_A_01.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true });
     const timer = this._champTimeout(() => {
       if (this.currentActionKey !== key) return;
       this.currentPhase = 'ACTIVE';
       this._yoneStartEmpoweredQ(dir);
-      this.currentPhase = 'RECOVERY';
-      // 강화 필멸의 검 종료 전환: 이동 중이면 Spell1C_ToWalk_0(방향 미세
-      // 조정 없이 항상 존재하는 정면 버전을 기본으로 사용 - 좌/우 회전
-      // 버전(_90/_-90)은 실제 회전각 판정까지는 이 범위에서 구현하지
-      // 않는다), 정지 중이면 Spell1C_ToIdle.
+      const travel = this._yone.qDashTravel, dashSec = travel ? travel.bodyDuration : 0.3;
+      if (dashClip) this.playFirstAvailable(['Spell1C_Dash'], { loop: THREE.LoopOnce, fade: 0.04, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(dashClip.duration / Math.max(0.05, dashSec), 0.3, 4.0) });
       const doneEmpowered = (quiet) => {
         if (this.currentActionKey !== key) return;
         this.currentActionKey = null; this.currentPhase = null;
         if (quiet) { if (this.state === STATE.Q_CAST) this.setState(STATE.IDLE); } else this._resumeAfterAction();
       };
-      const travel = this._yone.qDashTravel;
-      this._yonePlayExitTransition(['Spell1C_ToIdle'], ['Spell1C_ToWalk_0', 'Spell1C_ToWalk_90', 'Spell1C_ToWalk_-90'], doneEmpowered, travel ? travel.bodyDuration : 0.3);
+      const land = this._champTimeout(() => {
+        if (this.currentActionKey !== key) return;
+        this.currentPhase = 'RECOVERY';
+        const outSec = outClip ? outClip.duration : 0;
+        if (outClip) this.playFirstAvailable(['Spell1C_Out'], { loop: THREE.LoopOnce, fade: 0.04, clampWhenFinished: true });
+        const t2 = this._champTimeout(() => {
+          if (this.currentActionKey !== key) return;
+          // 강화 필멸의 검 종료 전환: 이동 중이면 Spell1C_ToWalk_0, 정지 중이면 Spell1C_ToIdle(착지 자세와 이어짐 - Out 끝 → ToIdle 시작 거리 0.13)
+          this._yonePlayExitTransition(['Spell1C_ToIdle'], ['Spell1C_ToWalk_0', 'Spell1C_ToWalk_90', 'Spell1C_ToWalk_-90'], doneEmpowered, 0);
+        }, outSec * 1000);
+        this._actionTimers.push(t2);
+      }, dashSec * 1000);
+      this._actionTimers.push(land);
     }, Math.max(0, castTime) * 1000);
     this._actionTimers.push(timer);
     if (!free) this.cooldowns.Q = abilityHasteCooldown(this, this._yoneQCooldown());
@@ -906,7 +906,8 @@ CharacterController.prototype._yoneRecastE = function() {
     if (!spirit.free) this.cooldowns.E = abilityHasteCooldown(this, this._yoneLevelValue(this._champData().E.cooldown, spirit.eLevel || 1)); // 120차: 복귀한 뒤부터 재사용 대기
     if (this.currentActionKey === eOutKey) {
       const doneOut = (quiet) => { if (this.currentActionKey !== eOutKey) return; this.currentActionKey = null; this.currentPhase = null; if (quiet) { if (this.state === STATE.E_CAST) this.setState(STATE.IDLE); } else this._resumeAfterAction(); };
-      this._yonePlayExitTransition(['Spell3_SpiritIn_ToIdle'], [], doneOut, 0);
+      // 127차: 이동 중이어도 몸 자세(BodyLoop)에서 일어서는 Spell3_SpiritIn_ToIdle 앞부분을 잠깐(0.45초) 보여 주고 달리기로 넘긴다(예전엔 몸 자세에서 곧장 달리기로 툭 바뀜)
+      this._yonePlayExitTransition(['Spell3_SpiritIn_ToIdle'], ['Spell3_SpiritIn_ToIdle'], doneOut, 0);
     }
   }, castSec * 1000);
 };
@@ -969,7 +970,10 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
   // 예전엔 시전 순간의 이동 여부로 정한 체인을 끝까지 걸어 두고, 잠금이 풀리면 이동 루프가 Spell4 도중을 끊고 들어왔다.
   const spell4 = this.findAnimation('Spell4');
   const rLockTotal = (r.castTime || 0.75) + 0.45;
-  if (spell4) this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(spell4.duration / rLockTotal, 1, 2) });
+  // 127차: Spell4의 동작(칼 뼈 측정)은 앞 1.08초에 끝나고 나머지는 멈춘 자세 - 그 동작이 블링크 순간(시전 끝)에 끝나게 재생하고,
+  // 블링크 순간 Spell4_Out(정지) / Spell4_Out_Moving(이동)으로 바로 잇는다(예전엔 잠금이 끝난 0.45초 뒤에야 마무리 자세가 나왔다).
+  void rLockTotal;
+  if (spell4) this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(Math.min(1.08, spell4.duration) / Math.max(0.1, r.castTime || 0.75), 1, 3) });
   const origin = this.root.position.clone();
   const castTime = r.castTime || 0.75;
   if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rWindup', origin.clone(), dir.clone()); // 121차: 시전 중 분홍 띠·자홍 가장자리(공식 영상)
@@ -1008,6 +1012,7 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
     const map = (typeof window !== 'undefined' && window.HOWLING_ABYSS_MAP) || null;
     if (map && typeof map.clampPosition === 'function') map.clampPosition(blinkPos);
     this.root.position.copy(blinkPos);
+    { const mvB = !!(this.targetPos || this.pendingMove); const oc = mvB && this.findAnimation('Spell4_Out_Moving') ? 'Spell4_Out_Moving' : 'Spell4_Out'; if (this.findAnimation(oc)) this.playFirstAvailable([oc], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true }); } // 127차: 블링크 순간 마무리 자세
     if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rSlash', origin.clone(), blinkPos.clone()); else vfx.spawn('r', blinkPos.clone());
     // 3단계(120차 - 위키 Fate Sealed 다시 대조): 시전이 끝나고 0.3초 뒤 같은 범위로 돌풍이 지나가며 표식된 적에게 피해(물리·마법 반반)를 주고
     // 블링크 지점 쪽으로 끌어온 뒤 0.75초 띄운다. 기절은 끌려가는 순간 끝난다. (예전엔 피해를 베는 순간 줬다 - 위키와 달랐다.)
@@ -1041,17 +1046,11 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
       if (this.currentActionKey !== key) return;
       const moving = !!(this.targetPos || this.pendingMove);
       if (this.pendingCast || (!moving && this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); return; }
-      const out = moving ? 'Spell4_Out_Moving' : 'Spell4_Out', tail = moving ? 'Spell4_ToRun' : 'Spell4_ToIdle';
-      const steps = [out, tail].filter((n) => this.findAnimation(n));
       this.currentActionKey = null; this.currentPhase = null;
-      if (!steps.length) { this._resumeAfterAction(); return; }
-      if (moving) {
-        // Spell4_Out_Moving(달리며 칼을 거두는 자세)을 이동 중 전환 클립으로 보여 주며 곧바로 이동을 잇는다
-        this._yonePlayExitTransition([], ['Spell4_Out_Moving'], () => this._resumeAfterAction());
-      } else {
-        this.sequencePlayer.play({ steps: steps.map((n) => ({ animation: n, clipStart: 0, clipEnd: this.findAnimation(n).duration })), onComplete: () => { if (!this.currentActionKey && this.state === STATE.IDLE) this._returnToLocomotion(); } });
-        if (this.state === STATE.R_CAST) this.setState(STATE.IDLE);
-      }
+      // 127차: 마무리 자세(블링크 때 시작)에서 이어지는 전환 - 이동 중이면 Spell4_ToRun(Out_Moving 끝 자세와 거리 0), 서 있으면 Spell4_ToIdle(Out 끝 자세와 거리 0.007)
+      const doneR = (quiet) => { if (quiet) { if (this.state === STATE.R_CAST) this.setState(STATE.IDLE); } else this._resumeAfterAction(); };
+      if (moving) this._yonePlayExitTransition([], ['Spell4_ToRun'], () => this._resumeAfterAction());
+      else this._yonePlayExitTransition(['Spell4_ToIdle'], [], doneR, 0);
     }, 450); // 위키: 시전 후 0.45초 행동 잠금(Lockout)
     this._actionTimers.push(rec);
   }, Math.max(0, castTime) * 1000);
