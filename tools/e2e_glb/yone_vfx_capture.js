@@ -52,6 +52,11 @@ const startServer = require('./server.js');
     if (process.env.FRAMES) n = Number(process.env.FRAMES); // 116차: 시연 녹화 - 이펙트가 끝날 때까지 길게
     if (process.env.CAM) await page.evaluate((f) => { const r = window.__e2e.cameraRig; r.__d0 = r.__d0 || r.distance; r.distance = r.__d0 * f; return window.__e2e.realWait(900); }, Number(process.env.CAM)); // 원작 영상과 같은 배율
     const meta = [];
+    if (process.env.HIDE_EM) { // 점검용: 'System:Emitter,...' 원작 파츠 일부를 빼고 찍기(어느 파츠가 그리는지 찾기)
+      await page.evaluate(() => window.__lolVfxE2E.ensureYone()); await page.waitForFunction(() => window.__lolVfxE2E.yoneReady(), null, { timeout: 30000 });
+      console.log(await page.evaluate((list) => { const out = []; for (const it of list.split(',')) { const [sn, en] = it.split(':'); const d = window.__lolVfxE2E.mgr.registry[sn]; if (!d) { out.push('no ' + sn); continue; }
+        for (const k of Object.keys(d)) if (Array.isArray(d[k])) { const n0 = d[k].length; d[k] = d[k].filter((e) => !(e && e.emitterName === en)); if (d[k].length !== n0) out.push('hid ' + it); } } return out.join(' '); }, process.env.HIDE_EM));
+    }
     await cdp.send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
     await act();
     for (let i = 0; i < n; i++) {

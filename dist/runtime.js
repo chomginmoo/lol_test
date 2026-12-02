@@ -7955,7 +7955,7 @@ function lolVfxCoverage(sys, registry) {
       if (p === 'VfxPrimitiveBeam' && e.primitive.mMesh && e.primitive.mMesh.mMeshName) missing.add('VfxPrimitiveBeam의 mMesh');
       if (e.distortionDefinition && (e.distortionDefinition.distortionMode ?? 1) !== 0) missing.add('distortionDefinition(화면 왜곡)');
       if (e.alphaErosionDefinition) missing.add('alphaErosionDefinition(알파 침식)');
-      if (e.paletteDefinition) missing.add('paletteDefinition(팔레트)');
+      // 121차: paletteDefinition은 재현한다(U·V 곡선, 줄 선택)
       if (e.reflectionDefinition) missing.add('reflectionDefinition(반사)');
       if (e.softParticleParams) missing.add('softParticleParams(소프트 파티클)');
       // 121차: textureMult는 재현한다(UV 변환은 오프셋·스크롤만)
@@ -7985,13 +7985,14 @@ function lolVfxFindChild(registry, id) {
 
 // ---------- 셰이더: 텍스처(플립북 칸·주소 방식) × 입자 색 × 색 조회 텍스처 ----------
 const LOL_VFX_VERT = `
-attribute vec4 aColor; attribute vec2 aUv; attribute vec4 aCell; attribute vec2 aLookup; attribute vec2 aUv2;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2;
-void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; vUv2 = aUv2; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+attribute vec4 aColor; attribute vec2 aUv; attribute vec4 aCell; attribute vec2 aLookup; attribute vec2 aUv2; attribute vec2 aPal;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec2 vPal;
+void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; vUv2 = aUv2; vPal = aPal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const LOL_VFX_FRAG = `
 uniform sampler2D map; uniform sampler2D colorMap; uniform float useColorMap; uniform float addressMode; uniform float alphaRef;
 uniform sampler2D multMap; uniform float useMult; uniform float multAddress;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2;
+uniform sampler2D palMap; uniform float usePal; uniform float palAddress; uniform vec4 palMix;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec2 vPal;
 float lolAddrM(float x){ if (multAddress < 0.5) return fract(x); if (multAddress < 1.5) { float m = mod(x, 2.0); return m > 1.0 ? 2.0 - m : m; } return clamp(x, 0.0, 1.0); }
 float lolAddr(float x){
   if (addressMode < 0.5) return fract(x);
@@ -8004,6 +8005,7 @@ void main(){
   vec2 g = vec2(vUv.x, -vUv.y) * vCell.zw; // 감기 전 좌표의 미분으로 밉맵을 고른다(fract 경계에서 가장 작은 밉이 찍혀 생기는 선 방지)
   vec4 tex = textureGrad(map, vec2(c.x, 1.0 - c.y), dFdx(g), dFdy(g));
   vec4 col = vColor * tex;
+  if (usePal > 0.5) { float l = dot(tex, palMix); float u = l + vPal.x; u = palAddress < 0.5 ? fract(u) : clamp(u, 0.0, 1.0); vec4 pc = texture2D(palMap, vec2(u, 1.0 - vPal.y)); col = vec4(vColor.rgb * pc.rgb, vColor.a * pc.a * tex.a); } // 121차: 팔레트(원작 채널 → 팔레트 색)
   if (useMult > 0.5) { if (multAddress > 2.5 && (vUv2.x < 0.0 || vUv2.x > 1.0 || vUv2.y < 0.0 || vUv2.y > 1.0)) discard; col *= texture2D(multMap, vec2(lolAddrM(vUv2.x), 1.0 - lolAddrM(vUv2.y))); } // 121차: textureMult(두 번째 무늬로 곱하기)
   if (useColorMap > 0.5) col *= texture2D(colorMap, vec2(clamp(vLookup.x, 0.0, 1.0), 1.0 - clamp(vLookup.y, 0.0, 1.0)));
   if (alphaRef > 0.0 && col.a < alphaRef) discard;
@@ -8031,10 +8033,12 @@ class LolVfxTextureCache {
 const LOL_VFX_BLACK = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })();
 const LOL_VFX_WHITE = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })();
 
-function lolVfxMakeMaterial(em, map, colorMap, multMap) {
+function lolVfxMakeMaterial(em, map, colorMap, multMap, palMap) {
   const tm = em.textureMult || null;
+  const pd = palMap ? lolVfxWithDefaults(em.paletteDefinition, 'VfxPaletteDefinitionData') : null;
+  const pmix = pd ? (lolVfxSample(pd.palleteSrcMixColor, 0, null, [0.299, 0.587, 0.114, 0]) || [0.299, 0.587, 0.114, 0]) : [0, 0, 0, 0];
   const mat = new THREE.ShaderMaterial({
-    uniforms: { multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 }, multAddress: { value: tm && [0, 1, 2, 3].includes(tm.texAddressModeMult) ? tm.texAddressModeMult : 0 }, map: { value: map || LOL_VFX_BLACK }, colorMap: { value: colorMap || LOL_VFX_WHITE }, useColorMap: { value: colorMap ? 1 : 0 },
+    uniforms: { palMap: { value: palMap || LOL_VFX_WHITE }, usePal: { value: palMap ? 1 : 0 }, palAddress: { value: pd ? (pd.PaletteTextureAddressMode ?? 1) : 1 }, palMix: { value: typeof THREE.Vector4 === 'function' ? new THREE.Vector4(pmix[0], pmix[1], pmix[2], pmix[3] || 0) : { x: pmix[0], y: pmix[1], z: pmix[2], w: pmix[3] || 0 } }, multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 }, multAddress: { value: tm && [0, 1, 2, 3].includes(tm.texAddressModeMult) ? tm.texAddressModeMult : 0 }, map: { value: map || LOL_VFX_BLACK }, colorMap: { value: colorMap || LOL_VFX_WHITE }, useColorMap: { value: colorMap ? 1 : 0 },
       addressMode: { value: [0, 1, 2, 3].includes(em.texAddressModeBase) ? em.texAddressModeBase : 0 }, alphaRef: { value: (em.alphaRef || 0) / 255 } },
     vertexShader: LOL_VFX_VERT, fragmentShader: LOL_VFX_FRAG, transparent: em.blendMode !== 3, side: THREE.DoubleSide,
     depthWrite: em.blendMode === 3, depthTest: !((em.miscRenderFlags || 0) & 1), toneMapped: false,
@@ -8064,7 +8068,7 @@ class LolVfxBatch {
     if (quads <= this.cap) return;
     const cap = Math.max(quads, this.cap * 2), v = cap * 4;
     const grow = (old, n) => { const a = new Float32Array(n); if (old) a.set(old.subarray(0, Math.min(old.length, n))); return a; }; // 이번 프레임에 이미 쓴 쿼드는 지키며 늘린다
-    this.pos = grow(this.pos, v * 3); this.col = grow(this.col, v * 4); this.uv = grow(this.uv, v * 2); this.cell = grow(this.cell, v * 4); this.lk = grow(this.lk, v * 2); this.uv2 = grow(this.uv2, v * 2);
+    this.pos = grow(this.pos, v * 3); this.col = grow(this.col, v * 4); this.uv = grow(this.uv, v * 2); this.cell = grow(this.cell, v * 4); this.lk = grow(this.lk, v * 2); this.uv2 = grow(this.uv2, v * 2); this.pal = grow(this.pal, v * 2);
     const idx = new Uint32Array(cap * 6);
     for (let q = 0; q < cap; q++) { const b = q * 4, o = q * 6; idx[o] = b; idx[o + 1] = b + 1; idx[o + 2] = b + 2; idx[o + 3] = b; idx[o + 4] = b + 2; idx[o + 5] = b + 3; }
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
@@ -8073,22 +8077,23 @@ class LolVfxBatch {
     this.geo.setAttribute('aCell', new THREE.BufferAttribute(this.cell, 4));
     this.geo.setAttribute('aLookup', new THREE.BufferAttribute(this.lk, 2));
     this.geo.setAttribute('aUv2', new THREE.BufferAttribute(this.uv2, 2));
+    this.geo.setAttribute('aPal', new THREE.BufferAttribute(this.pal, 2));
     this.geo.setIndex(new THREE.BufferAttribute(idx, 1));
     this.cap = cap;
   }
   begin() { this.count = 0; }
   // 꼭짓점 4개(p: [x,y,z]×4), 꼭짓점별 uv와 색, 칸(cell), 조회 좌표
-  quad(p, uvs, colors, cell, lookup, uv2) {
+  quad(p, uvs, colors, cell, lookup, uv2, pal) {
     this.ensure(this.count + 1);
     const q = this.count++;
     const perCell = Array.isArray(cell[0]), perLk = Array.isArray(lookup[0]);
     for (let k = 0; k < 4; k++) {
       const v = q * 4 + k, c = colors[k] || colors[0];
-      this.pos.set(p[k], v * 3); this.col.set(c, v * 4); this.uv.set(uvs[k], v * 2); this.cell.set(perCell ? cell[k] : cell, v * 4); this.lk.set(perLk ? lookup[k] : lookup, v * 2); this.uv2.set(uv2 ? uv2[k] : uvs[k], v * 2);
+      this.pos.set(p[k], v * 3); this.col.set(c, v * 4); this.uv.set(uvs[k], v * 2); this.cell.set(perCell ? cell[k] : cell, v * 4); this.lk.set(perLk ? lookup[k] : lookup, v * 2); this.uv2.set(uv2 ? uv2[k] : uvs[k], v * 2); this.pal.set(pal || [0, 0.5], v * 2);
     }
   }
   end() {
-    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup', 'aUv2']) this.geo.attributes[n].needsUpdate = true;
+    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup', 'aUv2', 'aPal']) this.geo.attributes[n].needsUpdate = true;
     this.geo.setDrawRange(0, this.count * 6);
     this.mesh.visible = this.count > 0;
   }
@@ -8110,6 +8115,7 @@ function lolVfxTranspose(m) { return [m[0], m[3], m[6], m[1], m[4], m[7], m[2], 
 function lolVfxRandArr(n) { const a = new Array(n); for (let i = 0; i < n; i++) a[i] = Math.random(); return a; }
 
 // ---------- 에미터 ----------
+function lolVfxStableRnd() { const r = [Math.random(), Math.random(), Math.random(), Math.random()]; return (c) => r[(c | 0) & 3]; }
 class LolVfxEmitter {
   constructor(system, raw, isSimple) {
     this.system = system; this.isSimple = isSimple;
@@ -8127,7 +8133,8 @@ class LolVfxEmitter {
     const cpath = e.particleColorTexture || '';
     const colorMap = cpath && !/defaultcoloroverlifetime/i.test(cpath) ? tc.get(cpath) : null; // 기본 색 텍스처는 흰색
     const tmd = e.textureMult && e.textureMult.textureMult ? e.textureMult : null; this.tmd = tmd;
-    this.material = lolVfxMakeMaterial(e, map, colorMap, tmd ? tc.get(tmd.textureMult) : null);
+    this.pald = e.paletteDefinition && e.paletteDefinition.paletteTexture ? lolVfxWithDefaults(e.paletteDefinition, 'VfxPaletteDefinitionData') : null;
+    this.material = lolVfxMakeMaterial(e, map, colorMap, tmd ? tc.get(tmd.textureMult) : null, this.pald ? tc.get(this.pald.paletteTexture) : null);
     this.batch = new LolVfxBatch(this.material);
     const pass = e.pass || 0, phase = e.isGroundLayer ? 0 : (pass < 0 ? 1 : 2);
     this.batch.mesh.renderOrder = 1000 + phase * 100000 + pass * 10 + (LOL_VFX_BLEND_RANK[e.blendMode] ?? 1);
@@ -8223,6 +8230,9 @@ class LolVfxEmitter {
     const frameRot = e.isLocalOrientation ? sys.rot.slice() : LOL_VFX_I3;
     const p = {
       age: 0, life: life < 0 ? -1 : life, birthT, local, vel, acc, shared,
+      // 121차: 나이에 따라 매 프레임 다시 읽는 값(scale0·Color·uvScale…)의 확률표는 입자마다 한 번 뽑은 수로 고정한다
+      // (매번 새로 뽑으면 꼭짓점·프레임마다 값이 달라져 uvScale ±1 뒤집기가 줄무늬로, 크기·색이 깜빡임으로 보였다)
+      prnd: lolVfxStableRnd(),
       spawnPos: sysPos.slice(), spawnRot: frameRot, bind: [0, 0, 0],
       drag: lolVfxSample(e.birthDrag, phase, () => Math.random(), [0, 0, 0]),
       bscale, bcolor: lolVfxSample(e.birthColor, phase, (i) => r4[i], [1, 1, 1, 1]),
@@ -8252,7 +8262,7 @@ class LolVfxEmitter {
     p.age += dt;
     const t = p.life > 0 ? Math.min(1, p.age / p.life) : 0;
     if (dt > 0) {
-      const accel = lolV.add(p.acc, lolVfxSample(e.acceleration, t, null, [0, 0, 0]));
+      const accel = lolV.add(p.acc, lolVfxSample(e.acceleration, t, p.prnd, [0, 0, 0]));
       const analytic = (sys.flags & 0x100) && (p.drag[0] || p.drag[1] || p.drag[2]);
       if (analytic) { // UseCalculusForPhysics: 닫힌 식으로 고정 오프셋까지 감속
         p.anOff = p.anOff || [0, 0, 0];
@@ -8260,8 +8270,8 @@ class LolVfxEmitter {
         p.anOff = [0, 1, 2].map((i) => (p.drag[i] ? (v0[i] / p.drag[i]) * (1 - Math.exp(-p.drag[i] * p.age)) : 0));
       } else {
         p.vel = lolV.add(p.vel, lolV.mul(accel, dt));
-        let sv = lolV.add(p.vel, lolVfxSample(e.velocity, t, null, [0, 0, 0]));
-        const drag = lolV.add(p.drag, lolVfxSample(e.drag, t, null, [0, 0, 0]));
+        let sv = lolV.add(p.vel, lolVfxSample(e.velocity, t, p.prnd, [0, 0, 0]));
+        const drag = lolV.add(p.drag, lolVfxSample(e.drag, t, p.prnd, [0, 0, 0]));
         for (let i = 0; i < 3; i++) if (drag[i]) { const dv = drag[i] * sv[i] * dt; const nv = Math.abs(dv) >= Math.abs(sv[i]) ? 0 : sv[i] - dv; p.vel[i] -= sv[i] - nv; sv[i] = nv; }
         sv = this.applyFields(p, sv, dt, sysT);
         p.local = lolV.add(p.local, lolV.mul(sv, dt));
@@ -8290,7 +8300,7 @@ class LolVfxEmitter {
     p.prevWorld = p.world || world; p.world = world; p.rot = rot;
     p.speed = dt > 0 ? lolV.len(lolV.sub(world, p.prevWorld)) / dt : p.speed;
     // 크기: scale0 × birthScale0 (isUniformScale면 X를 모든 축에), 시스템 배율
-    let sc = lolV.hmul(lolVfxSample(e.scale0, t, null, [1, 1, 1]), p.bscale);
+    let sc = lolV.hmul(lolVfxSample(e.scale0, t, p.prnd, [1, 1, 1]), p.bscale);
     if (this.isSimple) { // 단순 에미터: LegacySimple의 균일 크기(birthScale × scale)와 평면 회전
       const ls = lolVfxWithDefaults(e.LegacySimple, 'VfxEmitterLegacySimple');
       p.sbs = p.sbs ?? lolVfxSample(ls.birthScale, 0, null, 1);
@@ -8303,7 +8313,7 @@ class LolVfxEmitter {
     if (e.isUniformScale) sc = [sc[0], sc[0], sc[0]];
     p.scale = lolV.mul(sc, sys.scale);
     // 색: Color × birthColor × 시스템 색 × modulationFactor (+ Add/Subtract 미리 곱하기)
-    const cc = lolVfxSample(e.Color, t, null, [1, 1, 1, 1]), mf = e.modulationFactor || [1, 1, 1, 1], sc4 = sys.color;
+    const cc = lolVfxSample(e.Color, t, p.prnd, [1, 1, 1, 1]), mf = e.modulationFactor || [1, 1, 1, 1], sc4 = sys.color;
     const col = [0, 1, 2, 3].map((i) => cc[i] * p.bcolor[i] * sc4[i] * mf[i]);
     if (e.blendMode === 0 || e.blendMode === 2) { col[0] *= col[3]; col[1] *= col[3]; col[2] *= col[3]; col[3] = 1; }
     p.color = col;
@@ -8340,6 +8350,14 @@ class LolVfxEmitter {
   }
 
   // ---------- 그리기 ----------
+  // 121차: 팔레트 좌표 - U는 수명 동안 PaletteUAnimationCurve만큼 밀리고, V는 paletteSelector.x 번째 줄(paletteCount 줄 중) + PaletteVAnimationCurve.
+  palUv(p) {
+    const d = this.pald, t = p.life > 0 ? Math.min(1, p.age / p.life) : 0;
+    const n = Math.max(1, d.paletteCount || 1);
+    if (p.palRow == null) { const sel = lolVfxSample(d.paletteSelector, 0, () => Math.random(), [0, 0, 0]) || [0, 0, 0]; p.palRow = Math.max(0, Math.min(n - 1, Math.floor(sel[0] || 0))); }
+    const u = lolVfxSample(d.PaletteUAnimationCurve, t, null, 0) || 0, v = lolVfxSample(d.PaletteVAnimationCurve, t, null, 0) || 0;
+    return [u, (p.palRow + 0.5) / n + v];
+  }
   // 121차: textureMult의 UV - 쿼드 기본 UV에 birthUVOffsetMult + 나이 × birthUvScrollRateMult(문서의 기본 UV 변환을 단순화).
   multUv(p, sysT) {
     const t = this.tmd, ph = p.t || 0;
@@ -8351,11 +8369,11 @@ class LolVfxEmitter {
     const e = this.def;
     const ctr = e.uvTransformCenter || [0.5, 0.5];
     const t = p.t || 0;
-    let a = (lolVfxSample(e.uvRotation, t, null, 0) + p.age * p.buvRot + (p.life > 0 ? lolVfxIntegrate(e.particleUVRotateRate, t, p.life) : 0)) * Math.PI / 180;
+    let a = (lolVfxSample(e.uvRotation, t, p.prnd, 0) + p.age * p.buvRot + (p.life > 0 ? lolVfxIntegrate(e.particleUVRotateRate, t, p.life) : 0)) * Math.PI / 180;
     let u = uv[0] - ctr[0], v = uv[1] - ctr[1];
     const ca = Math.cos(a), sa = Math.sin(a);
     [u, v] = [u * ca - v * sa, u * sa + v * ca];
-    const s = lolVfxSample(e.uvScale, t, null, [1, 1]);
+    const s = lolVfxSample(e.uvScale, t, p.prnd, [1, 1]);
     u = u * s[0] + ctr[0]; v = v * s[1] + ctr[1];
     let off = [p.buvOff[0] + p.age * p.buvScroll[0], p.buvOff[1] + p.age * p.buvScroll[1]];
     off = e.uvScrollClamp ? off.map((x) => Math.max(-1, Math.min(1, x))) : off.map((x) => x - Math.floor(x));
@@ -8420,9 +8438,9 @@ class LolVfxEmitter {
         if (!corners) continue;
       } else continue;
       let color = p.color;
-      if (type === 'VfxPrimitivePlanarProjection') { const pd = this.prim.mProjection; if (pd && pd.colorModulate) color = lolVfxSample(pd.colorModulate, p.t || 0, null, [1, 1, 1, 1]); }
+      if (type === 'VfxPrimitivePlanarProjection') { const pd = this.prim.mProjection; if (pd && pd.colorModulate) color = lolVfxSample(pd.colorModulate, p.t || 0, p.prnd, [1, 1, 1, 1]); }
       if (type === 'VfxPrimitiveBeam') { const bd = this.prim.mBeam || {}; if (bd.mIsColorBindedWithDistance) { const k = lolVfxSample(bd.mAnimatedColorWithDistance, this.beamLen || 0, null, [1, 1, 1, 1]); color = color.map((x, i) => x * k[i]); } }
-      b.quad(corners, type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq, [color], cell, lk, this.tmd ? this.multUv(p, sysT) : null);
+      b.quad(corners, type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq, [color], cell, lk, this.tmd ? this.multUv(p, sysT) : null, this.pald ? this.palUv(p) : null);
     }
     b.end();
   }
@@ -22111,7 +22129,8 @@ CharacterController.prototype._yoneSetSpiritTint = function(active) {
             emissive: ('emissive' in m && m.emissive) ? m.emissive.clone() : null,
             emissiveIntensity: m.emissiveIntensity,
           });
-          if (m.color) m.color.lerp(new THREE.Color(0x330000), 0.35);
+          // 121차: 원작 정신체(E_Demon_Avatar)는 몸 전체가 진홍색으로 빛난다(공식 E 영상) - 발광이 없는 재질도 붉게 물든다.
+          if (m.color) m.color.lerp(new THREE.Color(('emissive' in m) ? 0x5a0008 : 0xff2a3a), ('emissive' in m) ? 0.45 : 0.6);
           m.transparent = true;
           m.opacity = Math.max(m.opacity ?? 1, 0.85);
           if ('emissive' in m) { m.emissive = new THREE.Color(0xff1a1a); m.emissiveIntensity = 2.0; }
@@ -22483,11 +22502,57 @@ function yfxStrip(path, len, width, dir, opts = {}) {
 }
 // 바닥에 눕힌 부채꼴 그림: 그림 아래 가운데(꼭짓점)가 origin, 위(+Y)가 dir.
 function yfxFan(path, size, dir, opts = {}) {
-  const geo = new THREE.PlaneGeometry(size, size); geo.translate(0, size / 2, 0);
-  const m = new THREE.Mesh(geo, texFxMaterial(path, opts));
+  // 121차: 부채꼴 판(사각 판이면 그림 가장자리가 네모로 보인다) - 앞쪽 반원 안의 판 좌표 그대로 그림을 입힌다
+  const half = opts.half || Math.PI / 2;
+  const geo = new THREE.RingGeometry(size * 0.01, size, 40, 10, Math.PI / 2 - half, half * 2); // 반지름 방향도 여러 칸(꼭짓점 하나로 모이면 극좌표 UV가 뭉개진다)
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) { // 극좌표 UV: u = 부채꼴 각도(0~1), v = 반지름(0 꼭짓점 ~ 1 끝)
+    const x = pos.getX(i), y = pos.getY(i), r = Math.hypot(x, y);
+    uv.setXY(i, r < 1e-6 ? 0.5 : (Math.atan2(y, x) - (Math.PI / 2 - half)) / (half * 2), r / size);
+  }
+  const mat = opts.canvas ? (() => { const mm = texFxMaterial(null, opts); mm.map = opts.canvas; mm.needsUpdate = true; return mm; })() : texFxMaterial(path, opts);
+  const m = new THREE.Mesh(geo, mat);
   m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(-dir.x, -dir.z);
   m.position.y = opts.y != null ? opts.y : 0.04; m.renderOrder = 3;
   return m;
+}
+// 121차: W 부채꼴 그림(극좌표 UV용) - 'red': 붉은 쓸림(호 모양 바람 줄기 + 부드러운 가장자리), 'dust': 흙먼지(얼룩진 갈색).
+// 원작 W_Slash의 쓸림 판(메시 입자)은 받을 수 없어 영상(붉은 물결이 부채꼴을 쓸고 갈색 먼지가 남음)대로 그린다.
+const _yfxConeTex = {};
+function yfxPolarUv(geo, r0, r1, th0, thLen) { // u = 각도(0~1), v = 반지름(r0→0, r1→1)
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); uv.setXY(i, (Math.atan2(y, x) - th0) / thLen, (Math.hypot(x, y) - r0) / Math.max(1e-6, r1 - r0)); }
+}
+function yfxConeTexture(kind) {
+  if (_yfxConeTex[kind]) return _yfxConeTex[kind];
+  if (typeof document === 'undefined' || !THREE.CanvasTexture) return null;
+  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+  const img = g.createImageData(N, N), sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  let seed = kind === 'red' ? 7 : 13; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const arcs = []; for (let k = 0; k < 26; k++) arcs.push({ v: 0.25 + 0.72 * rnd(), w: 0.006 + 0.014 * rnd(), u0: rnd() * 0.5, len: 0.3 + 0.6 * rnd(), a: 0.5 + 0.5 * rnd() });
+  const blobs = []; for (let k = 0; k < 40; k++) blobs.push({ u: rnd(), v: 0.2 + 0.8 * rnd(), r: 0.05 + 0.1 * rnd() });
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = x / (N - 1), v = 1 - y / (N - 1); // 캔버스 위쪽 = 부채꼴 끝(v=1)
+    const edge = sm(0, 0.16, u) * sm(1, 0.84, u) * sm(0.04, 0.3, v) * sm(1.0, 0.82, v);
+    let r, gg, b, a;
+    if (kind === 'arc') { // 바람 호 하나: 양 끝이 가늘어지는 붉은 줄기 몇 가닥(가장자리 부드럽게)
+      const taper = Math.pow(Math.sin(Math.PI * u), 1.4) * (0.4 + 0.6 * u); let s2 = 0;
+      for (let q = 0; q < 3; q++) { const vc = 0.3 + 0.2 * q + 0.08 * Math.sin(u * 6 + q); s2 += (q === 1 ? 1 : 0.55) * Math.exp(-((v - vc) * (v - vc)) / 0.004); }
+      a = Math.min(1, s2) * taper * sm(0, 0.15, v) * sm(1, 0.85, v); r = 255; gg = 80 + 120 * Math.min(1, s2 * taper); b = 110 + 80 * Math.min(1, s2 * taper);
+      const i = (y * N + x) * 4; img.data[i] = r; img.data[i + 1] = gg; img.data[i + 2] = b; img.data[i + 3] = Math.round(255 * a); continue;
+    }
+    if (kind === 'red') {
+      let s = 0.35 + 0.25 * v;
+      for (const c of arcs) { const du = u - c.u0; if (du < 0 || du > c.len) continue; const taper = Math.sin(Math.PI * du / c.len); s += c.a * taper * Math.exp(-((v - c.v) * (v - c.v)) / (c.w * c.w)); }
+      a = Math.min(1, s) * edge; r = 255; gg = 40 + 120 * Math.max(0, s - 1); b = 70 + 60 * Math.max(0, s - 1);
+    } else {
+      let s = 0.45; for (const c of blobs) { const d2 = ((u - c.u) * (u - c.u) + (v - c.v) * (v - c.v)) / (c.r * c.r); if (d2 < 4) s += 0.35 * Math.exp(-d2); }
+      a = Math.min(1, s) * edge * 0.9; r = 70; gg = 52; b = 44;
+    }
+    const i = (y * N + x) * 4; img.data[i] = r; img.data[i + 1] = Math.min(255, gg); img.data[i + 2] = Math.min(255, b); img.data[i + 3] = Math.round(255 * a);
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace; _yfxConeTex[kind] = t; return t;
 }
 /* ---------- 121차: 원작 파티클 정의(이펙트 파츠) 재생 ----------
  * CommunityDragon의 요네 skin0.bin(VfxSystemDefinitionData 41개 - Yone_Base_Q1_Slash, W_Slash, E_Timer, R_Cas_Warning_Enemy …)을
@@ -22548,10 +22613,21 @@ CharacterController.prototype._yorig_q3 = function(fx, origin, dir) {
   const mover = new THREE.Object3D(); mover.position.copy(o); mover.quaternion.copy(_yoneQuatFromDir(d)); scene.add(mover);
   const sys = [this._yoneOrig('Yone_Base_Q3_Dash_Tell', o, d), this._yoneOrig('Yone_Base_Q3_Dash_Mis_Child', mover)];
   const g = yoneOrigGroup(fx, sys, total / speed + 0.8);
+  // 121차: 원작 Q3의 흰 바람 줄기(Air/Temp_Mesh 메시 입자) - 돌진하는 요네를 감싸 뒤로 길게 흘러가는 흰 바람 띠
+  const U = BASE_UNIT, streaks = new THREE.Group(); mover.add(streaks);
+  const tex = ['yone_base_air_trail.png', 'yone_base_air_streaks.png', 'yone_base_air_trail_center.png'];
+  for (let k = 0; k < 5; k++) {
+    const len = U * (3.2 + 0.6 * (k % 3)), wid = U * (0.55 + 0.12 * (k % 2));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(wid, len), texFxMaterial(YFX(tex[k % 3]), { additive: true, color: new THREE.Color(1.6, 1.7, 1.8), opacity: 0 }));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = (k - 2) * 0.12;
+    m.position.set((k - 2) * U * 0.28, U * (0.35 + 0.22 * (k % 3)), -len * 0.42); m.renderOrder = 6; m.userData.k = k; streaks.add(m);
+  }
   const t0 = performance.now();
   fx.add({ obj: new THREE.Group(), life: total / speed + 0.8, onEnd: () => { if (mover.parent) mover.parent.remove(mover); }, update: () => {
-    const dist = Math.min(total, (performance.now() - t0) / 1000 * speed); mover.position.set(o.x + d.x * dist, o.y, o.z + d.z * dist);
+    const el = (performance.now() - t0) / 1000, dist = Math.min(total, el * speed); mover.position.set(o.x + d.x * dist, o.y, o.z + d.z * dist);
     if (dist >= total) for (const s of sys) if (s) s.stop(false);
+    const tEnd = total / speed, fade = el < 0.06 ? el / 0.06 : el > tEnd ? Math.max(0, 1 - (el - tEnd) / 0.25) : 1;
+    for (const m of streaks.children) { m.material.opacity = 0.85 * fade * (0.8 + 0.2 * Math.sin(el * 30 + m.userData.k * 1.7)); m.scale.y = 0.6 + 0.4 * Math.min(1, el / 0.12); }
   } });
   return g;
 };
@@ -22559,7 +22635,10 @@ CharacterController.prototype._yorig_q3Hit = function(fx, pos) { return yoneOrig
 // W
 CharacterController.prototype._yorig_wSlash = function(fx, origin, dir) {
   const d = _yfxV(dir);
-  const sys = [this._yoneOrig('Yone_Base_W_Cas', origin, d), this._yoneOrig('Yone_Base_W_Slash', origin, d), this._yoneOrig('Yone_Base_W_Sword_Trail', this.root, d)];
+  const trail = this._yoneOrig('Yone_Base_W_Sword_Trail', this.root, d);
+  const sys = [this._yoneOrig('Yone_Base_W_Cas', origin, d), this._yoneOrig('Yone_Base_W_Slash', origin, d), trail];
+  // 칼 궤적은 휘두르는 동안만(원작 영상: 베기가 끝나면 칼끝의 붉은 꼬리가 바로 사라진다 - 대기 자세에서 남아 있지 않게)
+  if (trail) { fx.add({ obj: new THREE.Group(), life: 0.3, onEnd: () => trail.stop(false) }); fx.add({ obj: new THREE.Group(), life: 0.55, onEnd: () => trail.stop(true) }); }
   // W_Slash는 메시 입자(쓸림 판)가 많아 근사 쓸림을 함께 그린다
   const approx = this._yfx_wSlash(fx, origin, dir);
   const g = yoneOrigGroup(fx, sys, 1.4); if (approx) g.add(approx); return g;
@@ -22584,7 +22663,18 @@ CharacterController.prototype._yorig_eOut = function(fx, castPos, bodyPos) {
     this._yoneOrig('Yone_Base_E_Demon_Trails', this.root), this._yoneOrig('Yone_Base_E_Demon_Head', this.root),
   ];
   const e = (this._champData() && this._champData().E) || {};
-  return yoneOrigGroup(fx, sys, (e.spiritFormDuration || 5) + 0.6, () => !spirit());
+  const g = yoneOrigGroup(fx, sys, (e.spiritFormDuration || 5) + 0.6, () => !spirit());
+  // E_Demon_Avatar(정신체 몸의 붉은 빛)는 메시 입자 - 공식 영상처럼 정신체 둘레 붉은 빛·발밑 붉은 빛을 함께
+  const U = BASE_UNIT, aura = texFxGroundQuad(YFX('aura_self.png'), U * 2.2, { additive: true, color: new THREE.Color(1.8, 0.05, 0.15), opacity: 0, y: 0.06 });
+  const halo = texFxSprite(YFX('yone_base_glow_solid.png'), U * 1.9, { additive: true, color: new THREE.Color(1.2, 0.05, 0.12), opacity: 0 });
+  const ag = new THREE.Group(); ag.add(aura, halo); g.add(ag);
+  fx.add({ obj: new THREE.Group(), life: (e.spiritFormDuration || 5) + 0.6, update: (fxe) => {
+    const on = !!spirit() && !texFxOwnerGone(self);
+    if (self.root) { aura.position.set(self.root.position.x, 0.06, self.root.position.z); halo.position.set(self.root.position.x, BASE_UNIT * 0.9, self.root.position.z); }
+    const k = on ? Math.min(1, fxe.t / 0.2) : 0; aura.material.opacity = 0.75 * k; halo.material.opacity = 0.45 * k * (0.85 + 0.15 * Math.sin(performance.now() / 140));
+    if (!on && fxe.t > 0.3) fxe.dead = true;
+  } });
+  return g;
 };
 CharacterController.prototype._yorig_eReturn = function(fx, pos) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_E_Tar', pos)], 1.0); };
 CharacterController.prototype._yorig_eDetonate = function(fx, pos) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_E_Mark_Execute', pos), this._yoneOrig('Yone_Base_E_Mark_End', pos)], 1.4); };
@@ -22729,14 +22819,20 @@ CharacterController.prototype._yfx_wSlash = function(fx, origin, dir) {
   const w = (this._champData() && this._champData().W) || {};
   const R = lolRangeToWorld(w.range || 600);
   const g = new THREE.Group(); g.position.set(o.x, 0, o.z);
-  const dust = yfxFan(YFX('yone_base_w_groundswipe_01.png'), R * 1.1, d, { color: new THREE.Color(0.32, 0.22, 0.18), opacity: 0 });
-  const red = yfxFan(YFX('yone_base_w_groundswipe_01.png'), R * 1.05, d, { additive: true, color: new THREE.Color(2.0, 0.05, 0.15), opacity: 0, y: 0.05 }); // (erode 그림은 사각 마스크라 쓰지 않는다)
   const half = THREE.MathUtils.degToRad((w.angleDeg || 80) / 2 + 6);
+  const dust = yfxFan(YFX('yone_base_w_groundswipe_01.png'), R * 1.1, d, { canvas: yfxConeTexture('dust'), color: new THREE.Color(1, 1, 1), opacity: 0, half });
+  const red = yfxFan(YFX('yone_base_w_groundswipe_01.png'), R * 1.05, d, { canvas: yfxConeTexture('red'), additive: true, color: new THREE.Color(1.6, 0.5, 0.6), opacity: 0, y: 0.05, half });
   const swirls = [];
   for (let k = 0; k < 4; k++) {
     const rr = R * (0.45 + 0.17 * k);
-    const m = new THREE.Mesh(new THREE.RingGeometry(rr * 0.82, rr, 40, 1, Math.PI / 2 - half, half * 2), texFxMaterial(YFX('yone_base_wind_horizontal.png'), { additive: true, color: new THREE.Color(2.0, 0.25 + 0.1 * k, 0.4), opacity: 0 }));
-    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(-d.x, -d.z); m.position.y = (0.2 + 0.12 * k) * U; m.renderOrder = 5; m.userData.k = k; swirls.push(m); g.add(m);
+    // 121차: 원작 W의 붉은 소용돌이 - 부채꼴 안에서 붉은 바람 호가 칼 휘두름처럼 한쪽에서 반대쪽으로 쓸려 간다(부채꼴 밖으로 돌지 않게)
+    const span = half * 1.1;
+    const geo = new THREE.RingGeometry(rr * 0.78, rr, 40, 3, Math.PI / 2 - span / 2, span); yfxPolarUv(geo, rr * 0.78, rr, Math.PI / 2 - span / 2, span);
+    const mat = texFxMaterial(null, { additive: true, color: new THREE.Color(2.2, 0.15 + 0.05 * k, 0.3), opacity: 0 }); mat.map = yfxConeTexture('arc'); mat.needsUpdate = true;
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.x = -Math.PI / 2; m.position.y = (0.2 + 0.12 * k) * U; m.renderOrder = 5;
+    m.userData = { k, base: Math.atan2(-d.x, -d.z), sweep: (half - span / 2 + half * 0.35) * (k % 2 ? 1 : -1) };
+    m.rotation.z = m.userData.base - m.userData.sweep; swirls.push(m); g.add(m);
   }
   g.add(dust, red);
   fx.add({ obj: g, life: 1.1, update: (e, dt, k) => {
@@ -22744,7 +22840,11 @@ CharacterController.prototype._yfx_wSlash = function(fx, origin, dir) {
     dust.scale.set(grow, grow, 1); red.scale.set(grow, grow, 1);
     red.material.opacity = t < 0.15 ? 0.9 : Math.max(0, 0.9 * (1 - (t - 0.15) / 0.35));
     dust.material.opacity = t < 0.15 ? t / 0.15 * 0.8 : Math.max(0, 0.8 * (1 - (t - 0.35) / 0.75));
-    for (const m of swirls) { const a = Math.max(0, Math.min(1, (t - m.userData.k * 0.025) / 0.1)); m.material.opacity = a * Math.max(0, 1 - (t - 0.1) / 0.3); m.rotation.z += dt * (m.userData.k % 2 ? 1.5 : -1.5); }
+    for (const m of swirls) {
+      const u = m.userData, a = Math.max(0, Math.min(1, (t - u.k * 0.025) / 0.08)), sw = Math.min(1, Math.max(0, (t - u.k * 0.025) / 0.28));
+      m.material.opacity = 1.1 * a * Math.max(0, 1 - (t - 0.12) / 0.35);
+      m.rotation.z = u.base - u.sweep + 2 * u.sweep * (1 - (1 - sw) * (1 - sw));
+    }
   } });
   return g;
 };

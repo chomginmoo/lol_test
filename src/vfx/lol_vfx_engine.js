@@ -43,7 +43,7 @@ function lolVfxCoverage(sys, registry) {
       if (p === 'VfxPrimitiveBeam' && e.primitive.mMesh && e.primitive.mMesh.mMeshName) missing.add('VfxPrimitiveBeam의 mMesh');
       if (e.distortionDefinition && (e.distortionDefinition.distortionMode ?? 1) !== 0) missing.add('distortionDefinition(화면 왜곡)');
       if (e.alphaErosionDefinition) missing.add('alphaErosionDefinition(알파 침식)');
-      if (e.paletteDefinition) missing.add('paletteDefinition(팔레트)');
+      // 121차: paletteDefinition은 재현한다(U·V 곡선, 줄 선택)
       if (e.reflectionDefinition) missing.add('reflectionDefinition(반사)');
       if (e.softParticleParams) missing.add('softParticleParams(소프트 파티클)');
       // 121차: textureMult는 재현한다(UV 변환은 오프셋·스크롤만)
@@ -73,13 +73,14 @@ function lolVfxFindChild(registry, id) {
 
 // ---------- 셰이더: 텍스처(플립북 칸·주소 방식) × 입자 색 × 색 조회 텍스처 ----------
 const LOL_VFX_VERT = `
-attribute vec4 aColor; attribute vec2 aUv; attribute vec4 aCell; attribute vec2 aLookup; attribute vec2 aUv2;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2;
-void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; vUv2 = aUv2; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+attribute vec4 aColor; attribute vec2 aUv; attribute vec4 aCell; attribute vec2 aLookup; attribute vec2 aUv2; attribute vec2 aPal;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec2 vPal;
+void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; vUv2 = aUv2; vPal = aPal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const LOL_VFX_FRAG = `
 uniform sampler2D map; uniform sampler2D colorMap; uniform float useColorMap; uniform float addressMode; uniform float alphaRef;
 uniform sampler2D multMap; uniform float useMult; uniform float multAddress;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2;
+uniform sampler2D palMap; uniform float usePal; uniform float palAddress; uniform vec4 palMix;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec2 vPal;
 float lolAddrM(float x){ if (multAddress < 0.5) return fract(x); if (multAddress < 1.5) { float m = mod(x, 2.0); return m > 1.0 ? 2.0 - m : m; } return clamp(x, 0.0, 1.0); }
 float lolAddr(float x){
   if (addressMode < 0.5) return fract(x);
@@ -92,6 +93,7 @@ void main(){
   vec2 g = vec2(vUv.x, -vUv.y) * vCell.zw; // 감기 전 좌표의 미분으로 밉맵을 고른다(fract 경계에서 가장 작은 밉이 찍혀 생기는 선 방지)
   vec4 tex = textureGrad(map, vec2(c.x, 1.0 - c.y), dFdx(g), dFdy(g));
   vec4 col = vColor * tex;
+  if (usePal > 0.5) { float l = dot(tex, palMix); float u = l + vPal.x; u = palAddress < 0.5 ? fract(u) : clamp(u, 0.0, 1.0); vec4 pc = texture2D(palMap, vec2(u, 1.0 - vPal.y)); col = vec4(vColor.rgb * pc.rgb, vColor.a * pc.a * tex.a); } // 121차: 팔레트(원작 채널 → 팔레트 색)
   if (useMult > 0.5) { if (multAddress > 2.5 && (vUv2.x < 0.0 || vUv2.x > 1.0 || vUv2.y < 0.0 || vUv2.y > 1.0)) discard; col *= texture2D(multMap, vec2(lolAddrM(vUv2.x), 1.0 - lolAddrM(vUv2.y))); } // 121차: textureMult(두 번째 무늬로 곱하기)
   if (useColorMap > 0.5) col *= texture2D(colorMap, vec2(clamp(vLookup.x, 0.0, 1.0), 1.0 - clamp(vLookup.y, 0.0, 1.0)));
   if (alphaRef > 0.0 && col.a < alphaRef) discard;
@@ -119,10 +121,12 @@ class LolVfxTextureCache {
 const LOL_VFX_BLACK = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })();
 const LOL_VFX_WHITE = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })();
 
-function lolVfxMakeMaterial(em, map, colorMap, multMap) {
+function lolVfxMakeMaterial(em, map, colorMap, multMap, palMap) {
   const tm = em.textureMult || null;
+  const pd = palMap ? lolVfxWithDefaults(em.paletteDefinition, 'VfxPaletteDefinitionData') : null;
+  const pmix = pd ? (lolVfxSample(pd.palleteSrcMixColor, 0, null, [0.299, 0.587, 0.114, 0]) || [0.299, 0.587, 0.114, 0]) : [0, 0, 0, 0];
   const mat = new THREE.ShaderMaterial({
-    uniforms: { multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 }, multAddress: { value: tm && [0, 1, 2, 3].includes(tm.texAddressModeMult) ? tm.texAddressModeMult : 0 }, map: { value: map || LOL_VFX_BLACK }, colorMap: { value: colorMap || LOL_VFX_WHITE }, useColorMap: { value: colorMap ? 1 : 0 },
+    uniforms: { palMap: { value: palMap || LOL_VFX_WHITE }, usePal: { value: palMap ? 1 : 0 }, palAddress: { value: pd ? (pd.PaletteTextureAddressMode ?? 1) : 1 }, palMix: { value: typeof THREE.Vector4 === 'function' ? new THREE.Vector4(pmix[0], pmix[1], pmix[2], pmix[3] || 0) : { x: pmix[0], y: pmix[1], z: pmix[2], w: pmix[3] || 0 } }, multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 }, multAddress: { value: tm && [0, 1, 2, 3].includes(tm.texAddressModeMult) ? tm.texAddressModeMult : 0 }, map: { value: map || LOL_VFX_BLACK }, colorMap: { value: colorMap || LOL_VFX_WHITE }, useColorMap: { value: colorMap ? 1 : 0 },
       addressMode: { value: [0, 1, 2, 3].includes(em.texAddressModeBase) ? em.texAddressModeBase : 0 }, alphaRef: { value: (em.alphaRef || 0) / 255 } },
     vertexShader: LOL_VFX_VERT, fragmentShader: LOL_VFX_FRAG, transparent: em.blendMode !== 3, side: THREE.DoubleSide,
     depthWrite: em.blendMode === 3, depthTest: !((em.miscRenderFlags || 0) & 1), toneMapped: false,
@@ -152,7 +156,7 @@ class LolVfxBatch {
     if (quads <= this.cap) return;
     const cap = Math.max(quads, this.cap * 2), v = cap * 4;
     const grow = (old, n) => { const a = new Float32Array(n); if (old) a.set(old.subarray(0, Math.min(old.length, n))); return a; }; // 이번 프레임에 이미 쓴 쿼드는 지키며 늘린다
-    this.pos = grow(this.pos, v * 3); this.col = grow(this.col, v * 4); this.uv = grow(this.uv, v * 2); this.cell = grow(this.cell, v * 4); this.lk = grow(this.lk, v * 2); this.uv2 = grow(this.uv2, v * 2);
+    this.pos = grow(this.pos, v * 3); this.col = grow(this.col, v * 4); this.uv = grow(this.uv, v * 2); this.cell = grow(this.cell, v * 4); this.lk = grow(this.lk, v * 2); this.uv2 = grow(this.uv2, v * 2); this.pal = grow(this.pal, v * 2);
     const idx = new Uint32Array(cap * 6);
     for (let q = 0; q < cap; q++) { const b = q * 4, o = q * 6; idx[o] = b; idx[o + 1] = b + 1; idx[o + 2] = b + 2; idx[o + 3] = b; idx[o + 4] = b + 2; idx[o + 5] = b + 3; }
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
@@ -161,22 +165,23 @@ class LolVfxBatch {
     this.geo.setAttribute('aCell', new THREE.BufferAttribute(this.cell, 4));
     this.geo.setAttribute('aLookup', new THREE.BufferAttribute(this.lk, 2));
     this.geo.setAttribute('aUv2', new THREE.BufferAttribute(this.uv2, 2));
+    this.geo.setAttribute('aPal', new THREE.BufferAttribute(this.pal, 2));
     this.geo.setIndex(new THREE.BufferAttribute(idx, 1));
     this.cap = cap;
   }
   begin() { this.count = 0; }
   // 꼭짓점 4개(p: [x,y,z]×4), 꼭짓점별 uv와 색, 칸(cell), 조회 좌표
-  quad(p, uvs, colors, cell, lookup, uv2) {
+  quad(p, uvs, colors, cell, lookup, uv2, pal) {
     this.ensure(this.count + 1);
     const q = this.count++;
     const perCell = Array.isArray(cell[0]), perLk = Array.isArray(lookup[0]);
     for (let k = 0; k < 4; k++) {
       const v = q * 4 + k, c = colors[k] || colors[0];
-      this.pos.set(p[k], v * 3); this.col.set(c, v * 4); this.uv.set(uvs[k], v * 2); this.cell.set(perCell ? cell[k] : cell, v * 4); this.lk.set(perLk ? lookup[k] : lookup, v * 2); this.uv2.set(uv2 ? uv2[k] : uvs[k], v * 2);
+      this.pos.set(p[k], v * 3); this.col.set(c, v * 4); this.uv.set(uvs[k], v * 2); this.cell.set(perCell ? cell[k] : cell, v * 4); this.lk.set(perLk ? lookup[k] : lookup, v * 2); this.uv2.set(uv2 ? uv2[k] : uvs[k], v * 2); this.pal.set(pal || [0, 0.5], v * 2);
     }
   }
   end() {
-    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup', 'aUv2']) this.geo.attributes[n].needsUpdate = true;
+    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup', 'aUv2', 'aPal']) this.geo.attributes[n].needsUpdate = true;
     this.geo.setDrawRange(0, this.count * 6);
     this.mesh.visible = this.count > 0;
   }
@@ -198,6 +203,7 @@ function lolVfxTranspose(m) { return [m[0], m[3], m[6], m[1], m[4], m[7], m[2], 
 function lolVfxRandArr(n) { const a = new Array(n); for (let i = 0; i < n; i++) a[i] = Math.random(); return a; }
 
 // ---------- 에미터 ----------
+function lolVfxStableRnd() { const r = [Math.random(), Math.random(), Math.random(), Math.random()]; return (c) => r[(c | 0) & 3]; }
 class LolVfxEmitter {
   constructor(system, raw, isSimple) {
     this.system = system; this.isSimple = isSimple;
@@ -215,7 +221,8 @@ class LolVfxEmitter {
     const cpath = e.particleColorTexture || '';
     const colorMap = cpath && !/defaultcoloroverlifetime/i.test(cpath) ? tc.get(cpath) : null; // 기본 색 텍스처는 흰색
     const tmd = e.textureMult && e.textureMult.textureMult ? e.textureMult : null; this.tmd = tmd;
-    this.material = lolVfxMakeMaterial(e, map, colorMap, tmd ? tc.get(tmd.textureMult) : null);
+    this.pald = e.paletteDefinition && e.paletteDefinition.paletteTexture ? lolVfxWithDefaults(e.paletteDefinition, 'VfxPaletteDefinitionData') : null;
+    this.material = lolVfxMakeMaterial(e, map, colorMap, tmd ? tc.get(tmd.textureMult) : null, this.pald ? tc.get(this.pald.paletteTexture) : null);
     this.batch = new LolVfxBatch(this.material);
     const pass = e.pass || 0, phase = e.isGroundLayer ? 0 : (pass < 0 ? 1 : 2);
     this.batch.mesh.renderOrder = 1000 + phase * 100000 + pass * 10 + (LOL_VFX_BLEND_RANK[e.blendMode] ?? 1);
@@ -311,6 +318,9 @@ class LolVfxEmitter {
     const frameRot = e.isLocalOrientation ? sys.rot.slice() : LOL_VFX_I3;
     const p = {
       age: 0, life: life < 0 ? -1 : life, birthT, local, vel, acc, shared,
+      // 121차: 나이에 따라 매 프레임 다시 읽는 값(scale0·Color·uvScale…)의 확률표는 입자마다 한 번 뽑은 수로 고정한다
+      // (매번 새로 뽑으면 꼭짓점·프레임마다 값이 달라져 uvScale ±1 뒤집기가 줄무늬로, 크기·색이 깜빡임으로 보였다)
+      prnd: lolVfxStableRnd(),
       spawnPos: sysPos.slice(), spawnRot: frameRot, bind: [0, 0, 0],
       drag: lolVfxSample(e.birthDrag, phase, () => Math.random(), [0, 0, 0]),
       bscale, bcolor: lolVfxSample(e.birthColor, phase, (i) => r4[i], [1, 1, 1, 1]),
@@ -340,7 +350,7 @@ class LolVfxEmitter {
     p.age += dt;
     const t = p.life > 0 ? Math.min(1, p.age / p.life) : 0;
     if (dt > 0) {
-      const accel = lolV.add(p.acc, lolVfxSample(e.acceleration, t, null, [0, 0, 0]));
+      const accel = lolV.add(p.acc, lolVfxSample(e.acceleration, t, p.prnd, [0, 0, 0]));
       const analytic = (sys.flags & 0x100) && (p.drag[0] || p.drag[1] || p.drag[2]);
       if (analytic) { // UseCalculusForPhysics: 닫힌 식으로 고정 오프셋까지 감속
         p.anOff = p.anOff || [0, 0, 0];
@@ -348,8 +358,8 @@ class LolVfxEmitter {
         p.anOff = [0, 1, 2].map((i) => (p.drag[i] ? (v0[i] / p.drag[i]) * (1 - Math.exp(-p.drag[i] * p.age)) : 0));
       } else {
         p.vel = lolV.add(p.vel, lolV.mul(accel, dt));
-        let sv = lolV.add(p.vel, lolVfxSample(e.velocity, t, null, [0, 0, 0]));
-        const drag = lolV.add(p.drag, lolVfxSample(e.drag, t, null, [0, 0, 0]));
+        let sv = lolV.add(p.vel, lolVfxSample(e.velocity, t, p.prnd, [0, 0, 0]));
+        const drag = lolV.add(p.drag, lolVfxSample(e.drag, t, p.prnd, [0, 0, 0]));
         for (let i = 0; i < 3; i++) if (drag[i]) { const dv = drag[i] * sv[i] * dt; const nv = Math.abs(dv) >= Math.abs(sv[i]) ? 0 : sv[i] - dv; p.vel[i] -= sv[i] - nv; sv[i] = nv; }
         sv = this.applyFields(p, sv, dt, sysT);
         p.local = lolV.add(p.local, lolV.mul(sv, dt));
@@ -378,7 +388,7 @@ class LolVfxEmitter {
     p.prevWorld = p.world || world; p.world = world; p.rot = rot;
     p.speed = dt > 0 ? lolV.len(lolV.sub(world, p.prevWorld)) / dt : p.speed;
     // 크기: scale0 × birthScale0 (isUniformScale면 X를 모든 축에), 시스템 배율
-    let sc = lolV.hmul(lolVfxSample(e.scale0, t, null, [1, 1, 1]), p.bscale);
+    let sc = lolV.hmul(lolVfxSample(e.scale0, t, p.prnd, [1, 1, 1]), p.bscale);
     if (this.isSimple) { // 단순 에미터: LegacySimple의 균일 크기(birthScale × scale)와 평면 회전
       const ls = lolVfxWithDefaults(e.LegacySimple, 'VfxEmitterLegacySimple');
       p.sbs = p.sbs ?? lolVfxSample(ls.birthScale, 0, null, 1);
@@ -391,7 +401,7 @@ class LolVfxEmitter {
     if (e.isUniformScale) sc = [sc[0], sc[0], sc[0]];
     p.scale = lolV.mul(sc, sys.scale);
     // 색: Color × birthColor × 시스템 색 × modulationFactor (+ Add/Subtract 미리 곱하기)
-    const cc = lolVfxSample(e.Color, t, null, [1, 1, 1, 1]), mf = e.modulationFactor || [1, 1, 1, 1], sc4 = sys.color;
+    const cc = lolVfxSample(e.Color, t, p.prnd, [1, 1, 1, 1]), mf = e.modulationFactor || [1, 1, 1, 1], sc4 = sys.color;
     const col = [0, 1, 2, 3].map((i) => cc[i] * p.bcolor[i] * sc4[i] * mf[i]);
     if (e.blendMode === 0 || e.blendMode === 2) { col[0] *= col[3]; col[1] *= col[3]; col[2] *= col[3]; col[3] = 1; }
     p.color = col;
@@ -428,6 +438,14 @@ class LolVfxEmitter {
   }
 
   // ---------- 그리기 ----------
+  // 121차: 팔레트 좌표 - U는 수명 동안 PaletteUAnimationCurve만큼 밀리고, V는 paletteSelector.x 번째 줄(paletteCount 줄 중) + PaletteVAnimationCurve.
+  palUv(p) {
+    const d = this.pald, t = p.life > 0 ? Math.min(1, p.age / p.life) : 0;
+    const n = Math.max(1, d.paletteCount || 1);
+    if (p.palRow == null) { const sel = lolVfxSample(d.paletteSelector, 0, () => Math.random(), [0, 0, 0]) || [0, 0, 0]; p.palRow = Math.max(0, Math.min(n - 1, Math.floor(sel[0] || 0))); }
+    const u = lolVfxSample(d.PaletteUAnimationCurve, t, null, 0) || 0, v = lolVfxSample(d.PaletteVAnimationCurve, t, null, 0) || 0;
+    return [u, (p.palRow + 0.5) / n + v];
+  }
   // 121차: textureMult의 UV - 쿼드 기본 UV에 birthUVOffsetMult + 나이 × birthUvScrollRateMult(문서의 기본 UV 변환을 단순화).
   multUv(p, sysT) {
     const t = this.tmd, ph = p.t || 0;
@@ -439,11 +457,11 @@ class LolVfxEmitter {
     const e = this.def;
     const ctr = e.uvTransformCenter || [0.5, 0.5];
     const t = p.t || 0;
-    let a = (lolVfxSample(e.uvRotation, t, null, 0) + p.age * p.buvRot + (p.life > 0 ? lolVfxIntegrate(e.particleUVRotateRate, t, p.life) : 0)) * Math.PI / 180;
+    let a = (lolVfxSample(e.uvRotation, t, p.prnd, 0) + p.age * p.buvRot + (p.life > 0 ? lolVfxIntegrate(e.particleUVRotateRate, t, p.life) : 0)) * Math.PI / 180;
     let u = uv[0] - ctr[0], v = uv[1] - ctr[1];
     const ca = Math.cos(a), sa = Math.sin(a);
     [u, v] = [u * ca - v * sa, u * sa + v * ca];
-    const s = lolVfxSample(e.uvScale, t, null, [1, 1]);
+    const s = lolVfxSample(e.uvScale, t, p.prnd, [1, 1]);
     u = u * s[0] + ctr[0]; v = v * s[1] + ctr[1];
     let off = [p.buvOff[0] + p.age * p.buvScroll[0], p.buvOff[1] + p.age * p.buvScroll[1]];
     off = e.uvScrollClamp ? off.map((x) => Math.max(-1, Math.min(1, x))) : off.map((x) => x - Math.floor(x));
@@ -508,9 +526,9 @@ class LolVfxEmitter {
         if (!corners) continue;
       } else continue;
       let color = p.color;
-      if (type === 'VfxPrimitivePlanarProjection') { const pd = this.prim.mProjection; if (pd && pd.colorModulate) color = lolVfxSample(pd.colorModulate, p.t || 0, null, [1, 1, 1, 1]); }
+      if (type === 'VfxPrimitivePlanarProjection') { const pd = this.prim.mProjection; if (pd && pd.colorModulate) color = lolVfxSample(pd.colorModulate, p.t || 0, p.prnd, [1, 1, 1, 1]); }
       if (type === 'VfxPrimitiveBeam') { const bd = this.prim.mBeam || {}; if (bd.mIsColorBindedWithDistance) { const k = lolVfxSample(bd.mAnimatedColorWithDistance, this.beamLen || 0, null, [1, 1, 1, 1]); color = color.map((x, i) => x * k[i]); } }
-      b.quad(corners, type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq, [color], cell, lk, this.tmd ? this.multUv(p, sysT) : null);
+      b.quad(corners, type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq, [color], cell, lk, this.tmd ? this.multUv(p, sysT) : null, this.pald ? this.palUv(p) : null);
     }
     b.end();
   }

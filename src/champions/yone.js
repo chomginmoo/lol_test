@@ -704,7 +704,8 @@ CharacterController.prototype._yoneSetSpiritTint = function(active) {
             emissive: ('emissive' in m && m.emissive) ? m.emissive.clone() : null,
             emissiveIntensity: m.emissiveIntensity,
           });
-          if (m.color) m.color.lerp(new THREE.Color(0x330000), 0.35);
+          // 121차: 원작 정신체(E_Demon_Avatar)는 몸 전체가 진홍색으로 빛난다(공식 E 영상) - 발광이 없는 재질도 붉게 물든다.
+          if (m.color) m.color.lerp(new THREE.Color(('emissive' in m) ? 0x5a0008 : 0xff2a3a), ('emissive' in m) ? 0.45 : 0.6);
           m.transparent = true;
           m.opacity = Math.max(m.opacity ?? 1, 0.85);
           if ('emissive' in m) { m.emissive = new THREE.Color(0xff1a1a); m.emissiveIntensity = 2.0; }

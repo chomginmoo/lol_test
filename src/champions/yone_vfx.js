@@ -27,11 +27,57 @@ function yfxStrip(path, len, width, dir, opts = {}) {
 }
 // 바닥에 눕힌 부채꼴 그림: 그림 아래 가운데(꼭짓점)가 origin, 위(+Y)가 dir.
 function yfxFan(path, size, dir, opts = {}) {
-  const geo = new THREE.PlaneGeometry(size, size); geo.translate(0, size / 2, 0);
-  const m = new THREE.Mesh(geo, texFxMaterial(path, opts));
+  // 121차: 부채꼴 판(사각 판이면 그림 가장자리가 네모로 보인다) - 앞쪽 반원 안의 판 좌표 그대로 그림을 입힌다
+  const half = opts.half || Math.PI / 2;
+  const geo = new THREE.RingGeometry(size * 0.01, size, 40, 10, Math.PI / 2 - half, half * 2); // 반지름 방향도 여러 칸(꼭짓점 하나로 모이면 극좌표 UV가 뭉개진다)
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) { // 극좌표 UV: u = 부채꼴 각도(0~1), v = 반지름(0 꼭짓점 ~ 1 끝)
+    const x = pos.getX(i), y = pos.getY(i), r = Math.hypot(x, y);
+    uv.setXY(i, r < 1e-6 ? 0.5 : (Math.atan2(y, x) - (Math.PI / 2 - half)) / (half * 2), r / size);
+  }
+  const mat = opts.canvas ? (() => { const mm = texFxMaterial(null, opts); mm.map = opts.canvas; mm.needsUpdate = true; return mm; })() : texFxMaterial(path, opts);
+  const m = new THREE.Mesh(geo, mat);
   m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(-dir.x, -dir.z);
   m.position.y = opts.y != null ? opts.y : 0.04; m.renderOrder = 3;
   return m;
+}
+// 121차: W 부채꼴 그림(극좌표 UV용) - 'red': 붉은 쓸림(호 모양 바람 줄기 + 부드러운 가장자리), 'dust': 흙먼지(얼룩진 갈색).
+// 원작 W_Slash의 쓸림 판(메시 입자)은 받을 수 없어 영상(붉은 물결이 부채꼴을 쓸고 갈색 먼지가 남음)대로 그린다.
+const _yfxConeTex = {};
+function yfxPolarUv(geo, r0, r1, th0, thLen) { // u = 각도(0~1), v = 반지름(r0→0, r1→1)
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); uv.setXY(i, (Math.atan2(y, x) - th0) / thLen, (Math.hypot(x, y) - r0) / Math.max(1e-6, r1 - r0)); }
+}
+function yfxConeTexture(kind) {
+  if (_yfxConeTex[kind]) return _yfxConeTex[kind];
+  if (typeof document === 'undefined' || !THREE.CanvasTexture) return null;
+  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+  const img = g.createImageData(N, N), sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  let seed = kind === 'red' ? 7 : 13; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const arcs = []; for (let k = 0; k < 26; k++) arcs.push({ v: 0.25 + 0.72 * rnd(), w: 0.006 + 0.014 * rnd(), u0: rnd() * 0.5, len: 0.3 + 0.6 * rnd(), a: 0.5 + 0.5 * rnd() });
+  const blobs = []; for (let k = 0; k < 40; k++) blobs.push({ u: rnd(), v: 0.2 + 0.8 * rnd(), r: 0.05 + 0.1 * rnd() });
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = x / (N - 1), v = 1 - y / (N - 1); // 캔버스 위쪽 = 부채꼴 끝(v=1)
+    const edge = sm(0, 0.16, u) * sm(1, 0.84, u) * sm(0.04, 0.3, v) * sm(1.0, 0.82, v);
+    let r, gg, b, a;
+    if (kind === 'arc') { // 바람 호 하나: 양 끝이 가늘어지는 붉은 줄기 몇 가닥(가장자리 부드럽게)
+      const taper = Math.pow(Math.sin(Math.PI * u), 1.4) * (0.4 + 0.6 * u); let s2 = 0;
+      for (let q = 0; q < 3; q++) { const vc = 0.3 + 0.2 * q + 0.08 * Math.sin(u * 6 + q); s2 += (q === 1 ? 1 : 0.55) * Math.exp(-((v - vc) * (v - vc)) / 0.004); }
+      a = Math.min(1, s2) * taper * sm(0, 0.15, v) * sm(1, 0.85, v); r = 255; gg = 80 + 120 * Math.min(1, s2 * taper); b = 110 + 80 * Math.min(1, s2 * taper);
+      const i = (y * N + x) * 4; img.data[i] = r; img.data[i + 1] = gg; img.data[i + 2] = b; img.data[i + 3] = Math.round(255 * a); continue;
+    }
+    if (kind === 'red') {
+      let s = 0.35 + 0.25 * v;
+      for (const c of arcs) { const du = u - c.u0; if (du < 0 || du > c.len) continue; const taper = Math.sin(Math.PI * du / c.len); s += c.a * taper * Math.exp(-((v - c.v) * (v - c.v)) / (c.w * c.w)); }
+      a = Math.min(1, s) * edge; r = 255; gg = 40 + 120 * Math.max(0, s - 1); b = 70 + 60 * Math.max(0, s - 1);
+    } else {
+      let s = 0.45; for (const c of blobs) { const d2 = ((u - c.u) * (u - c.u) + (v - c.v) * (v - c.v)) / (c.r * c.r); if (d2 < 4) s += 0.35 * Math.exp(-d2); }
+      a = Math.min(1, s) * edge * 0.9; r = 70; gg = 52; b = 44;
+    }
+    const i = (y * N + x) * 4; img.data[i] = r; img.data[i + 1] = Math.min(255, gg); img.data[i + 2] = Math.min(255, b); img.data[i + 3] = Math.round(255 * a);
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace; _yfxConeTex[kind] = t; return t;
 }
 /* ---------- 121차: 원작 파티클 정의(이펙트 파츠) 재생 ----------
  * CommunityDragon의 요네 skin0.bin(VfxSystemDefinitionData 41개 - Yone_Base_Q1_Slash, W_Slash, E_Timer, R_Cas_Warning_Enemy …)을
@@ -92,10 +138,21 @@ CharacterController.prototype._yorig_q3 = function(fx, origin, dir) {
   const mover = new THREE.Object3D(); mover.position.copy(o); mover.quaternion.copy(_yoneQuatFromDir(d)); scene.add(mover);
   const sys = [this._yoneOrig('Yone_Base_Q3_Dash_Tell', o, d), this._yoneOrig('Yone_Base_Q3_Dash_Mis_Child', mover)];
   const g = yoneOrigGroup(fx, sys, total / speed + 0.8);
+  // 121차: 원작 Q3의 흰 바람 줄기(Air/Temp_Mesh 메시 입자) - 돌진하는 요네를 감싸 뒤로 길게 흘러가는 흰 바람 띠
+  const U = BASE_UNIT, streaks = new THREE.Group(); mover.add(streaks);
+  const tex = ['yone_base_air_trail.png', 'yone_base_air_streaks.png', 'yone_base_air_trail_center.png'];
+  for (let k = 0; k < 5; k++) {
+    const len = U * (3.2 + 0.6 * (k % 3)), wid = U * (0.55 + 0.12 * (k % 2));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(wid, len), texFxMaterial(YFX(tex[k % 3]), { additive: true, color: new THREE.Color(1.6, 1.7, 1.8), opacity: 0 }));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = (k - 2) * 0.12;
+    m.position.set((k - 2) * U * 0.28, U * (0.35 + 0.22 * (k % 3)), -len * 0.42); m.renderOrder = 6; m.userData.k = k; streaks.add(m);
+  }
   const t0 = performance.now();
   fx.add({ obj: new THREE.Group(), life: total / speed + 0.8, onEnd: () => { if (mover.parent) mover.parent.remove(mover); }, update: () => {
-    const dist = Math.min(total, (performance.now() - t0) / 1000 * speed); mover.position.set(o.x + d.x * dist, o.y, o.z + d.z * dist);
+    const el = (performance.now() - t0) / 1000, dist = Math.min(total, el * speed); mover.position.set(o.x + d.x * dist, o.y, o.z + d.z * dist);
     if (dist >= total) for (const s of sys) if (s) s.stop(false);
+    const tEnd = total / speed, fade = el < 0.06 ? el / 0.06 : el > tEnd ? Math.max(0, 1 - (el - tEnd) / 0.25) : 1;
+    for (const m of streaks.children) { m.material.opacity = 0.85 * fade * (0.8 + 0.2 * Math.sin(el * 30 + m.userData.k * 1.7)); m.scale.y = 0.6 + 0.4 * Math.min(1, el / 0.12); }
   } });
   return g;
 };
@@ -103,7 +160,10 @@ CharacterController.prototype._yorig_q3Hit = function(fx, pos) { return yoneOrig
 // W
 CharacterController.prototype._yorig_wSlash = function(fx, origin, dir) {
   const d = _yfxV(dir);
-  const sys = [this._yoneOrig('Yone_Base_W_Cas', origin, d), this._yoneOrig('Yone_Base_W_Slash', origin, d), this._yoneOrig('Yone_Base_W_Sword_Trail', this.root, d)];
+  const trail = this._yoneOrig('Yone_Base_W_Sword_Trail', this.root, d);
+  const sys = [this._yoneOrig('Yone_Base_W_Cas', origin, d), this._yoneOrig('Yone_Base_W_Slash', origin, d), trail];
+  // 칼 궤적은 휘두르는 동안만(원작 영상: 베기가 끝나면 칼끝의 붉은 꼬리가 바로 사라진다 - 대기 자세에서 남아 있지 않게)
+  if (trail) { fx.add({ obj: new THREE.Group(), life: 0.3, onEnd: () => trail.stop(false) }); fx.add({ obj: new THREE.Group(), life: 0.55, onEnd: () => trail.stop(true) }); }
   // W_Slash는 메시 입자(쓸림 판)가 많아 근사 쓸림을 함께 그린다
   const approx = this._yfx_wSlash(fx, origin, dir);
   const g = yoneOrigGroup(fx, sys, 1.4); if (approx) g.add(approx); return g;
@@ -128,7 +188,18 @@ CharacterController.prototype._yorig_eOut = function(fx, castPos, bodyPos) {
     this._yoneOrig('Yone_Base_E_Demon_Trails', this.root), this._yoneOrig('Yone_Base_E_Demon_Head', this.root),
   ];
   const e = (this._champData() && this._champData().E) || {};
-  return yoneOrigGroup(fx, sys, (e.spiritFormDuration || 5) + 0.6, () => !spirit());
+  const g = yoneOrigGroup(fx, sys, (e.spiritFormDuration || 5) + 0.6, () => !spirit());
+  // E_Demon_Avatar(정신체 몸의 붉은 빛)는 메시 입자 - 공식 영상처럼 정신체 둘레 붉은 빛·발밑 붉은 빛을 함께
+  const U = BASE_UNIT, aura = texFxGroundQuad(YFX('aura_self.png'), U * 2.2, { additive: true, color: new THREE.Color(1.8, 0.05, 0.15), opacity: 0, y: 0.06 });
+  const halo = texFxSprite(YFX('yone_base_glow_solid.png'), U * 1.9, { additive: true, color: new THREE.Color(1.2, 0.05, 0.12), opacity: 0 });
+  const ag = new THREE.Group(); ag.add(aura, halo); g.add(ag);
+  fx.add({ obj: new THREE.Group(), life: (e.spiritFormDuration || 5) + 0.6, update: (fxe) => {
+    const on = !!spirit() && !texFxOwnerGone(self);
+    if (self.root) { aura.position.set(self.root.position.x, 0.06, self.root.position.z); halo.position.set(self.root.position.x, BASE_UNIT * 0.9, self.root.position.z); }
+    const k = on ? Math.min(1, fxe.t / 0.2) : 0; aura.material.opacity = 0.75 * k; halo.material.opacity = 0.45 * k * (0.85 + 0.15 * Math.sin(performance.now() / 140));
+    if (!on && fxe.t > 0.3) fxe.dead = true;
+  } });
+  return g;
 };
 CharacterController.prototype._yorig_eReturn = function(fx, pos) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_E_Tar', pos)], 1.0); };
 CharacterController.prototype._yorig_eDetonate = function(fx, pos) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_E_Mark_Execute', pos), this._yoneOrig('Yone_Base_E_Mark_End', pos)], 1.4); };
@@ -273,14 +344,20 @@ CharacterController.prototype._yfx_wSlash = function(fx, origin, dir) {
   const w = (this._champData() && this._champData().W) || {};
   const R = lolRangeToWorld(w.range || 600);
   const g = new THREE.Group(); g.position.set(o.x, 0, o.z);
-  const dust = yfxFan(YFX('yone_base_w_groundswipe_01.png'), R * 1.1, d, { color: new THREE.Color(0.32, 0.22, 0.18), opacity: 0 });
-  const red = yfxFan(YFX('yone_base_w_groundswipe_01.png'), R * 1.05, d, { additive: true, color: new THREE.Color(2.0, 0.05, 0.15), opacity: 0, y: 0.05 }); // (erode 그림은 사각 마스크라 쓰지 않는다)
   const half = THREE.MathUtils.degToRad((w.angleDeg || 80) / 2 + 6);
+  const dust = yfxFan(YFX('yone_base_w_groundswipe_01.png'), R * 1.1, d, { canvas: yfxConeTexture('dust'), color: new THREE.Color(1, 1, 1), opacity: 0, half });
+  const red = yfxFan(YFX('yone_base_w_groundswipe_01.png'), R * 1.05, d, { canvas: yfxConeTexture('red'), additive: true, color: new THREE.Color(1.6, 0.5, 0.6), opacity: 0, y: 0.05, half });
   const swirls = [];
   for (let k = 0; k < 4; k++) {
     const rr = R * (0.45 + 0.17 * k);
-    const m = new THREE.Mesh(new THREE.RingGeometry(rr * 0.82, rr, 40, 1, Math.PI / 2 - half, half * 2), texFxMaterial(YFX('yone_base_wind_horizontal.png'), { additive: true, color: new THREE.Color(2.0, 0.25 + 0.1 * k, 0.4), opacity: 0 }));
-    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(-d.x, -d.z); m.position.y = (0.2 + 0.12 * k) * U; m.renderOrder = 5; m.userData.k = k; swirls.push(m); g.add(m);
+    // 121차: 원작 W의 붉은 소용돌이 - 부채꼴 안에서 붉은 바람 호가 칼 휘두름처럼 한쪽에서 반대쪽으로 쓸려 간다(부채꼴 밖으로 돌지 않게)
+    const span = half * 1.1;
+    const geo = new THREE.RingGeometry(rr * 0.78, rr, 40, 3, Math.PI / 2 - span / 2, span); yfxPolarUv(geo, rr * 0.78, rr, Math.PI / 2 - span / 2, span);
+    const mat = texFxMaterial(null, { additive: true, color: new THREE.Color(2.2, 0.15 + 0.05 * k, 0.3), opacity: 0 }); mat.map = yfxConeTexture('arc'); mat.needsUpdate = true;
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.x = -Math.PI / 2; m.position.y = (0.2 + 0.12 * k) * U; m.renderOrder = 5;
+    m.userData = { k, base: Math.atan2(-d.x, -d.z), sweep: (half - span / 2 + half * 0.35) * (k % 2 ? 1 : -1) };
+    m.rotation.z = m.userData.base - m.userData.sweep; swirls.push(m); g.add(m);
   }
   g.add(dust, red);
   fx.add({ obj: g, life: 1.1, update: (e, dt, k) => {
@@ -288,7 +365,11 @@ CharacterController.prototype._yfx_wSlash = function(fx, origin, dir) {
     dust.scale.set(grow, grow, 1); red.scale.set(grow, grow, 1);
     red.material.opacity = t < 0.15 ? 0.9 : Math.max(0, 0.9 * (1 - (t - 0.15) / 0.35));
     dust.material.opacity = t < 0.15 ? t / 0.15 * 0.8 : Math.max(0, 0.8 * (1 - (t - 0.35) / 0.75));
-    for (const m of swirls) { const a = Math.max(0, Math.min(1, (t - m.userData.k * 0.025) / 0.1)); m.material.opacity = a * Math.max(0, 1 - (t - 0.1) / 0.3); m.rotation.z += dt * (m.userData.k % 2 ? 1.5 : -1.5); }
+    for (const m of swirls) {
+      const u = m.userData, a = Math.max(0, Math.min(1, (t - u.k * 0.025) / 0.08)), sw = Math.min(1, Math.max(0, (t - u.k * 0.025) / 0.28));
+      m.material.opacity = 1.1 * a * Math.max(0, 1 - (t - 0.12) / 0.35);
+      m.rotation.z = u.base - u.sweep + 2 * u.sweep * (1 - (1 - sw) * (1 - sw));
+    }
   } });
   return g;
 };
