@@ -87,6 +87,11 @@ const startServer = require('./server.js');
     await setup({ bots: [['darius', 500, 0]] });
     await shoot('R', 50, () => page.evaluate(new Function(`window.controller.castAbility('R', ${P(700, 0)});`)));
   }
+  if (skills.includes('A')) { // 122차: 평타(강철 검/아자카나 검 번갈아, 원작 BA_Tar 적중 파티클) - 치명타 확률 50%로 둘 다 보이게
+    await setup({ bots: [['darius', 180, 0]] });
+    await page.evaluate(() => { const c = window.controller; c.itemBonusCritChance = 0.5; if (c.stats) c.stats.critChance = 0.5; });
+    await shoot('A', 90, () => page.evaluate(() => { const c = window.controller; const b = window.__e2e.enemyBots[0]; if (b) c.selectTarget(b); }));
+  }
   fs.writeFileSync(path.join(outDir, 'errors.json'), JSON.stringify([...new Set(errors)]));
   console.log(JSON.stringify({ outDir, errors: [...new Set(errors)].slice(0, 10) }));
   await browser.close(); srv.close();

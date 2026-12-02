@@ -811,7 +811,7 @@ CharacterController.prototype._yoneCastE = function(mouseWorldPoint, free = fals
   if (this._yone) this._yone.azakanaNext = false;
   const dashDur = Math.max(0.05, dashDist / lolRangeToWorld(e.dashSpeed || 1200));
   const husk = this._yoneSpawnBodyHusk(castPos, bodyQuat); // 시전 자리에서 생겨 돌진하는 동안 뒤로 밀려난다(아래 _yoneUpdateESpirit)
-  this._yoneSetSpiritTint(true);
+  if (!(typeof yoneVfxReady === 'function' && yoneVfxReady())) this._yoneSetSpiritTint(true); // 122차: 원작 파츠(E_Demon_Avatar 몸 덮개)가 있으면 임의 붉은 물들임을 쓰지 않는다
   this._yone.eSpirit = {
     startedAt: performance.now(),
     duration: e.spiritFormDuration || 5,

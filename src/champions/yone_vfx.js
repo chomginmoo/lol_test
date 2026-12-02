@@ -60,10 +60,10 @@ function yfxConeTexture(kind) {
     const u = x / (N - 1), v = 1 - y / (N - 1); // 캔버스 위쪽 = 부채꼴 끝(v=1)
     const edge = sm(0, 0.16, u) * sm(1, 0.84, u) * sm(0.04, 0.3, v) * sm(1.0, 0.82, v);
     let r, gg, b, a;
-    if (kind === 'arc') { // 바람 호 하나: 양 끝이 가늘어지는 붉은 줄기 몇 가닥(가장자리 부드럽게)
+    if (kind === 'arc' || kind === 'arcw') { // arcw: 흰 줄기(색은 재질 색으로 - 평타 칼 궤적) // 바람 호 하나: 양 끝이 가늘어지는 붉은 줄기 몇 가닥(가장자리 부드럽게)
       const taper = Math.pow(Math.sin(Math.PI * u), 1.4) * (0.4 + 0.6 * u); let s2 = 0;
       for (let q = 0; q < 3; q++) { const vc = 0.3 + 0.2 * q + 0.08 * Math.sin(u * 6 + q); s2 += (q === 1 ? 1 : 0.55) * Math.exp(-((v - vc) * (v - vc)) / 0.004); }
-      a = Math.min(1, s2) * taper * sm(0, 0.15, v) * sm(1, 0.85, v); r = 255; gg = 80 + 120 * Math.min(1, s2 * taper); b = 110 + 80 * Math.min(1, s2 * taper);
+      a = Math.min(1, s2) * taper * sm(0, 0.15, v) * sm(1, 0.85, v); r = 255; gg = kind === 'arcw' ? 255 : 80 + 120 * Math.min(1, s2 * taper); b = kind === 'arcw' ? 255 : 110 + 80 * Math.min(1, s2 * taper);
       const i = (y * N + x) * 4; img.data[i] = r; img.data[i + 1] = gg; img.data[i + 2] = b; img.data[i + 3] = Math.round(255 * a); continue;
     }
     if (kind === 'red') {
@@ -87,7 +87,12 @@ let _yoneVfxState = 0; // 0 아직, 1 불러오는 중, 2 준비됨, -1 실패
 function yoneVfxEnsureLoaded() {
   if (_yoneVfxState !== 0 || typeof lolVfx === 'undefined' || typeof fetch !== 'function') return;
   _yoneVfxState = 1;
-  fetch('assets/lolvfx/data/yone_skin0.vfx.json').then((r) => r.json()).then((j) => { lolVfx.register(j); _yoneVfxState = 2; })
+  fetch('assets/lolvfx/data/yone_skin0.vfx.json').then((r) => r.json()).then((j) => {
+    const rmap = j.__resourceMap || {}; delete j.__resourceMap;
+    lolVfx.register(j);
+    // 122차: 원작 ResourceResolver(effectKey → 시스템) - 자식 이펙트가 'Yone_E_Timer' 같은 키로 부른다(E_Demon_Avatar → 정신체 발밑 먹 고리)
+    for (const [k, path] of Object.entries(rmap)) if (lolVfx.registry[path] && !lolVfx.registry[k]) lolVfx.registry[k] = lolVfx.registry[path];
+    _yoneVfxState = 2; })
     .catch((e) => { console.warn('[YONE VFX] 원작 정의를 불러오지 못함', e); _yoneVfxState = -1; });
 }
 function yoneVfxReady() { return _yoneVfxState === 2 && typeof lolVfx !== 'undefined' && !!lolVfx.find('Yone_Base_Q1_Slash'); }
@@ -99,6 +104,7 @@ CharacterController.prototype._yoneOrig = function(name, where, dir, extra = {})
   if (where && where.isObject3D) { const o3 = where; opts.attach = () => { const q = o3.getWorldQuaternion(new THREE.Quaternion()); const f = new THREE.Vector3(0, 0, 1).applyQuaternion(q).setY(0); return { position: o3.getWorldPosition(new THREE.Vector3()), quaternion: _yoneQuatFromDir(f.lengthSq() > 1e-8 ? f.normalize() : new THREE.Vector3(0, 0, 1)) }; }; }
   else if (where) { opts.position = _yfxV(where).clone(); const f = dir ? _yfxV(dir) : new THREE.Vector3(0, 0, 1).applyQuaternion(this.root ? this.root.quaternion : new THREE.Quaternion()); opts.quaternion = _yoneQuatFromDir(f); }
   if (dir && where && where.isObject3D) { const q = _yoneQuatFromDir(dir); const o3 = where; opts.attach = () => ({ position: o3.getWorldPosition(new THREE.Vector3()), quaternion: q }); }
+  if (where && where.isObject3D && !opts.meshOwner) opts.meshOwner = where; // 122차: AttachedMesh(몸 덮개) 파츠가 덮을 모델
   return lolVfx.spawn(name, opts);
 };
 // 원작 시스템 묶음을 tex_fx 자리표에 묶는다(수명·온라인 복제·정리용). stopWhen()이 참이 되면 부드럽게 멈춘다.
@@ -127,9 +133,11 @@ const _yd = (a, b) => { const d = new THREE.Vector3(b.x - a.x, 0, b.z - a.z); re
 CharacterController.prototype._yorig_qStab = function(fx, origin, dir) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_Q1_Slash', origin, _yfxV(dir))], 1.0); };
 CharacterController.prototype._yorig_qHit = function(fx, pos) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_Q1_Tar', pos)], 1.0); };
 CharacterController.prototype._yorig_qReady = function(fx) {
-  const self = this;
-  const r = this._yfx_qReady(fx); // Q3_Ready_Buf는 전부 메시 입자 - 발밑 바람은 근사로 둔다
-  return r;
+  // 122차: 원작 Q3_Ready_Buf(발밑 바람)를 Q3가 준비된 동안 붙인다. 파츠가 전부 메시(파일 없음)라 지금은 아래 근사 발밑 바람이 보인다.
+  const self = this, ready = () => self._yone && self._yone.qStacks >= 2 && performance.now() < (self._yone.qStackExpiresAt || 0);
+  const g = yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_Q3_Ready_Buf', this.root)], 6.5, () => !ready());
+  const r = this._yfx_qReady(fx); if (r) g.add(r); // 메시 파일이 없어 발밑 바람은 근사도 함께
+  return g;
 };
 CharacterController.prototype._yorig_q3 = function(fx, origin, dir) {
   const o = _yfxV(origin), d = _yfxV(dir).clone().setY(0).normalize();
@@ -138,7 +146,7 @@ CharacterController.prototype._yorig_q3 = function(fx, origin, dir) {
   const mover = new THREE.Object3D(); mover.position.copy(o); mover.quaternion.copy(_yoneQuatFromDir(d)); scene.add(mover);
   const sys = [this._yoneOrig('Yone_Base_Q3_Dash_Tell', o, d), this._yoneOrig('Yone_Base_Q3_Dash_Mis_Child', mover)];
   const g = yoneOrigGroup(fx, sys, total / speed + 0.8);
-  // 121차: 원작 Q3의 흰 바람 줄기(Air/Temp_Mesh 메시 입자) - 돌진하는 요네를 감싸 뒤로 길게 흘러가는 흰 바람 띠
+  // 121차: 원작 Q3의 흰 바람 줄기(Air/Temp_Mesh 메시 입자 - 메시 파일을 구할 수 없어 근사) - 돌진하는 요네를 감싸 뒤로 길게 흘러가는 흰 바람 띠
   // (줄기는 멀리 날아가는 바람 미사일이 아니라 돌진하는 요네 몸을 감싼다)
   const U = BASE_UNIT, streaks = new THREE.Group(); streaks.quaternion.copy(_yoneQuatFromDir(d)); scene.add(streaks); const self = this;
   const dashSec = (this._yone && this._yone.qDashTravel && this._yone.qDashTravel.bodyDuration) || 0.3;
@@ -164,7 +172,7 @@ CharacterController.prototype._yorig_q3Hit = function(fx, pos) { return yoneOrig
 CharacterController.prototype._yorig_wSlash = function(fx, origin, dir) {
   const d = _yfxV(dir);
   const trail = this._yoneOrig('Yone_Base_W_Sword_Trail', this.root, d);
-  const sys = [this._yoneOrig('Yone_Base_W_Cas', origin, d), this._yoneOrig('Yone_Base_W_Slash', origin, d), trail];
+  const sys = [this._yoneOrig('Yone_Base_W_Cas', origin, d, { skipChildren: ['Yone_W_Slash'] }), this._yoneOrig('Yone_Base_W_Slash', origin, d), trail]; // 122차: W는 예전 그대로(W_Cas의 자식 W_Slash는 위에서 직접 부르므로 건너뜀)
   // 칼 궤적은 휘두르는 동안만(원작 영상: 베기가 끝나면 칼끝의 붉은 꼬리가 바로 사라진다 - 대기 자세에서 남아 있지 않게)
   if (trail) { fx.add({ obj: new THREE.Group(), life: 0.3, onEnd: () => trail.stop(false) }); fx.add({ obj: new THREE.Group(), life: 0.55, onEnd: () => trail.stop(true) }); }
   // W_Slash는 메시 입자(쓸림 판)가 많아 근사 쓸림을 함께 그린다
@@ -184,24 +192,17 @@ CharacterController.prototype._yorig_eOut = function(fx, castPos, bodyPos) {
   const spirit = () => self.championId === 'yone' && self._yone && self._yone.eSpirit;
   const huskObj = (spirit() && spirit().husk && spirit().husk.outer) || null;
   const bodyAnchor = huskObj || (() => { const o = new THREE.Object3D(); o.position.copy(b); return o; })();
+  // 122차: 연결선은 몸의 가슴 높이에서 정신체 가슴 높이로(원작 영상) - 예전엔 몸 발밑에서 나가 끊겨 보였다
+  const beamFrom = new THREE.Object3D(); beamFrom.position.set(0, BASE_UNIT * 0.9, 0); bodyAnchor.add(beamFrom);
   const sys = [
     this._yoneOrig('Yone_Base_E_Dash', c, d), this._yoneOrig('Yone_Base_E_Dash_Head', this.root, d),
-    this._yoneOrig('Yone_Base_E_Timer', bodyAnchor), this._yoneOrig('Yone_Base_E_Invulnerable_Buf', bodyAnchor),
-    this._yoneOrig('Yone_Base_E_Beam', bodyAnchor, null, { target: () => (self.root ? self.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)) : null) }),
+    this._yoneOrig('Yone_Base_E_Invulnerable_Buf', bodyAnchor), // 122차: 몸 발밑 E_Timer는 이 파츠의 자식(원작) - 따로 부르지 않는다
+    this._yoneOrig('Yone_Base_E_Beam', beamFrom, null, { target: () => (self.root ? self.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.9, 0)) : null) }),
     this._yoneOrig('Yone_Base_E_Demon_Trails', this.root), this._yoneOrig('Yone_Base_E_Demon_Head', this.root),
+    this._yoneOrig('Yone_Base_E_Demon_Avatar', this.root), // 122차: 정신체 몸빛(원작 AttachedMesh - 어두운 연기 덮개 + 붉은 테두리)
   ];
   const e = (this._champData() && this._champData().E) || {};
   const g = yoneOrigGroup(fx, sys, (e.spiritFormDuration || 5) + 0.6, () => !spirit());
-  // E_Demon_Avatar(정신체 몸의 붉은 빛)는 메시 입자 - 공식 영상처럼 정신체 둘레 붉은 빛·발밑 붉은 빛을 함께
-  const U = BASE_UNIT, aura = texFxGroundQuad(YFX('aura_self.png'), U * 2.2, { additive: true, color: new THREE.Color(1.8, 0.05, 0.15), opacity: 0, y: 0.06 });
-  const halo = texFxSprite(YFX('yone_base_glow_solid.png'), U * 1.9, { additive: true, color: new THREE.Color(1.2, 0.05, 0.12), opacity: 0 });
-  const ag = new THREE.Group(); ag.add(aura, halo); g.add(ag);
-  fx.add({ obj: new THREE.Group(), life: (e.spiritFormDuration || 5) + 0.6, update: (fxe) => {
-    const on = !!spirit() && !texFxOwnerGone(self);
-    if (self.root) { aura.position.set(self.root.position.x, 0.06, self.root.position.z); halo.position.set(self.root.position.x, BASE_UNIT * 0.9, self.root.position.z); }
-    const k = on ? Math.min(1, fxe.t / 0.2) : 0; aura.material.opacity = 0.75 * k; halo.material.opacity = 0.45 * k * (0.85 + 0.15 * Math.sin(performance.now() / 140));
-    if (!on && fxe.t > 0.3) fxe.dead = true;
-  } });
   return g;
 };
 CharacterController.prototype._yorig_eReturn = function(fx, pos) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_E_Tar', pos)], 1.0); };
@@ -210,27 +211,56 @@ CharacterController.prototype._yorig_eDetonate = function(fx, pos) { return yone
 CharacterController.prototype._yorig_rWindup = function(fx, origin, dir) {
   const d = _yfxV(dir); const r = (this._champData() && this._champData().R) || {};
   const g = yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_R_Cas_Warning_Enemy', origin, d), this._yoneOrig('Yone_Base_R_Cas_Avatar', this.root, d)], (r.castTime || 0.75) + 0.2);
-  const approx = this._yfx_rWindup(fx, origin, dir); if (approx) g.add(approx); // 경고 띠(R_Cas_Warning_Enemy)는 메시 입자라 근사 띠를 함께(공식 영상: 분홍 띠 + 자홍 가장자리)
+  const approx = this._yfx_rWindup(fx, origin, dir); if (approx) g.add(approx); // 경고 띠(R_Cas_Warning_Enemy)는 메시 입자라 근사 띠
   return g;
 };
 CharacterController.prototype._yorig_rSlash = function(fx, origin, blinkPos) {
   const o = _yfxV(origin), d = _yd(o, _yfxV(blinkPos));
-  const sys = [this._yoneOrig('Yone_Base_R_Cas_Dust', o, d), this._yoneOrig('Yone_Base_R_Cas_Residual', o, d)];
+  const sys = [this._yoneOrig('Yone_Base_R_Cas_Residual', o, d)]; // 122차: R_Cas_Dust는 R_Cas_Warning_Enemy의 자식(0.55초 뒤, 원작) - 따로 부르지 않는다
   const approx = this._yfx_rSlash(fx, origin, blinkPos); // R_Cas_Dust 대부분이 메시라 근사를 함께
   const g = yoneOrigGroup(fx, sys, 2.0); if (approx) g.add(approx); return g;
 };
-CharacterController.prototype._yorig_rGust = function(fx, origin, blinkPos) { return this._yfx_rGust(fx, origin, blinkPos); };
+CharacterController.prototype._yorig_rGust = function(fx, origin, blinkPos) { return this._yfx_rGust(fx, origin, blinkPos); }; // 돌풍(R_Cas_Dust 메시) 근사
 CharacterController.prototype._yorig_rHit = function(fx, pos) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_R_Tar_Initial', pos), this._yoneOrig('Yone_Base_R_Tar_Residual', pos)], 2.0); };
 // 평타 적중
-CharacterController.prototype._yorig_baHit = function(fx, pos, crit) { return yoneOrigGroup(fx, [this._yoneOrig(crit ? 'Yone_Base_BA_Tar_Crit_0' + (1 + (Math.random() * 2 | 0)) : 'Yone_base_BA_Tar_0' + (1 + (Math.random() * 2 | 0)), pos)], 0.8); };
+CharacterController.prototype._yorig_baHit = function(fx, pos, info) {
+  const o = (info && typeof info === 'object') ? info : { crit: !!info }, n = o.azakana ? 2 : 1;
+  return yoneOrigGroup(fx, [this._yoneOrig(o.crit ? 'Yone_Base_BA_Tar_Crit_0' + n : 'Yone_base_BA_Tar_0' + n, pos)], 0.8);
+};
 CharacterController.prototype._yfx_baHit = function() { return null; };
+// 122차: 평타 칼 궤적(원작 BA_Slash_01·03 강철 검 = 하늘빛 / BA_Slash_02 아자카나 검 = 붉은빛 + 검은 악마 꼬리). 원작은 메시(BA_Mesh_0x.scb,
+// 파일 없음)라 같은 색·수명(0.25~0.6초)으로 요네 앞쪽 가슴 높이에 초승달 호를 휘둘러 근사한다.
+CharacterController.prototype._yorig_baSlash = function(fx, info) { return this._yfx_baSlash(fx, info); };
+CharacterController.prototype._yfx_baSlash = function(fx, info) {
+  if (!this.root) return null;
+  const o = info || {}, az = !!o.azakana, U = BASE_UNIT, self = this;
+  const f = new THREE.Vector3(0, 0, 1).applyQuaternion(this.root.quaternion).setY(0).normalize();
+  const g = new THREE.Group(); g.position.set(this.root.position.x, U * 0.8, this.root.position.z); g.rotation.y = Math.atan2(f.x, f.z);
+  const tilt = new THREE.Group(); tilt.rotation.z = (o.n || 0) % 2 ? 0.35 : -0.35; g.add(tilt);
+  const R = U * 1.55, span = Math.PI * 0.85, mk = (r0, r1, col, add, op) => {
+    const geo = new THREE.RingGeometry(r0, r1, 32, 3, -span / 2, span); yfxPolarUv(geo, r0, r1, -span / 2, span);
+    const mat = texFxMaterial(null, { additive: add, color: col, opacity: 0 }); mat.map = yfxConeTexture('arcw'); mat.needsUpdate = true; mat.depthWrite = false;
+    const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.rotation.z = -Math.PI / 2; m.renderOrder = 7; m.userData.op = op; tilt.add(m); return m;
+  };
+  const parts = az ? [mk(R * 0.55, R, new THREE.Color(2.0, 0.27, 0.27), true, 1.0), mk(R * 0.6, R * 0.95, new THREE.Color(0.08, 0.02, 0.04), false, 0.6)]
+    : [mk(R * 0.58, R, new THREE.Color(1.34, 1.69, 2.0), true, 1.0), mk(R * 0.7, R * 0.98, new THREE.Color(1.3, 1.64, 2.0), true, 0.25)];
+  const life = az ? 0.6 : 0.35, dirSign = (o.n || 0) % 2 ? -1 : 1;
+  fx.add({ obj: g, life, update: (e) => {
+    if (texFxOwnerGone(self)) { e.dead = true; return; }
+    const t = e.t / life, sw = Math.min(1, e.t / 0.12);
+    tilt.rotation.y = dirSign * (0.9 - 1.8 * (1 - (1 - sw) * (1 - sw))); // 칼이 지나가듯 호가 한쪽에서 반대쪽으로
+    for (const m of parts) m.material.opacity = m.userData.op * (t < 0.15 ? t / 0.15 : Math.max(0, 1 - (t - 0.15) / 0.85));
+  } });
+  return g;
+};
 CharacterController.prototype._yfx_q3Hit = function() { return null; };
 CharacterController.prototype._yfx_wHit = function() { return null; };
 CharacterController.prototype._yfx_rHit = function() { return null; };
 CharacterController.prototype._yorig_eMark = function(fx, target) {
   if (!target) return null;
   const self = this, anchor = new THREE.Object3D(); scene.add(anchor);
-  const sys = [this._yoneOrig('Yone_Base_E_Mark_Tar', getWorldPosition(target).clone()), this._yoneOrig('Yone_Base_E_Mark', anchor)];
+  const tObj = target.mesh || target.root || null; // 122차: E_Mark_Tar는 대상 몸을 덮는 파츠(어두운 연기 + 붉은 테두리) - 대상 모델에 붙인다
+  const sys = [this._yoneOrig('Yone_Base_E_Mark_Tar', tObj || getWorldPosition(target).clone(), null, tObj ? { meshOwner: tObj } : {}), this._yoneOrig('Yone_Base_E_Mark', anchor)];
   const g = yoneOrigGroup(fx, sys, 6, () => !(self._yone && self._yone.eSpirit) || !(target.hp > 0));
   fx.add({ obj: new THREE.Group(), life: 6, onEnd: () => { if (anchor.parent) anchor.parent.remove(anchor); }, update: (e) => {
     const p = getWorldPosition(target); anchor.position.set(p.x, (target.labelHeight != null ? target.labelHeight : BASE_UNIT * 1.8) + 0.3, p.z);

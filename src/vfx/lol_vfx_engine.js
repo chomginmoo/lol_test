@@ -74,13 +74,14 @@ function lolVfxFindChild(registry, id) {
 // ---------- 셰이더: 텍스처(플립북 칸·주소 방식) × 입자 색 × 색 조회 텍스처 ----------
 const LOL_VFX_VERT = `
 attribute vec4 aColor; attribute vec2 aUv; attribute vec4 aCell; attribute vec2 aLookup; attribute vec2 aUv2; attribute vec2 aPal;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec2 vPal;
-void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; vUv2 = aUv2; vPal = aPal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec2 vPal; attribute float aEro; varying float vEro;
+void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; vUv2 = aUv2; vPal = aPal; vEro = aEro; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const LOL_VFX_FRAG = `
 uniform sampler2D map; uniform sampler2D colorMap; uniform float useColorMap; uniform float addressMode; uniform float alphaRef;
 uniform sampler2D multMap; uniform float useMult; uniform float multAddress;
 uniform sampler2D palMap; uniform float usePal; uniform float palAddress; uniform vec4 palMix;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec2 vPal;
+uniform sampler2D eroMap; uniform float useEro; uniform vec4 eroMix; uniform float eroIn; uniform float eroOut;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2; varying vec2 vPal; varying float vEro;
 float lolAddrM(float x){ if (multAddress < 0.5) return fract(x); if (multAddress < 1.5) { float m = mod(x, 2.0); return m > 1.0 ? 2.0 - m : m; } return clamp(x, 0.0, 1.0); }
 float lolAddr(float x){
   if (addressMode < 0.5) return fract(x);
@@ -95,6 +96,7 @@ void main(){
   vec4 col = vColor * tex;
   if (usePal > 0.5) { float l = dot(tex, palMix); float u = l + vPal.x; u = palAddress < 0.5 ? fract(u) : clamp(u, 0.0, 1.0); vec4 pc = texture2D(palMap, vec2(u, 1.0 - vPal.y)); col = vec4(vColor.rgb * pc.rgb, vColor.a * pc.a * tex.a); } // 121차: 팔레트(원작 채널 → 팔레트 색)
   if (useMult > 0.5) { if (multAddress > 2.5 && (vUv2.x < 0.0 || vUv2.x > 1.0 || vUv2.y < 0.0 || vUv2.y > 1.0)) discard; col *= texture2D(multMap, vec2(lolAddrM(vUv2.x), 1.0 - lolAddrM(vUv2.y))); } // 121차: textureMult(두 번째 무늬로 곱하기)
+  if (useEro > 0.5) { float ev = dot(texture2D(eroMap, vec2(lolAddr(vUv.x), 1.0 - lolAddr(vUv.y))), eroMix); float lo = vEro * (1.0 + eroIn + eroOut) - eroIn - eroOut; col.a *= smoothstep(lo, lo + eroIn + eroOut, ev); } // 122차: 알파 침식(원작 erosionDriveCurve - 값이 커질수록 침식 그림의 어두운 곳부터 사라진다)
   if (useColorMap > 0.5) col *= texture2D(colorMap, vec2(clamp(vLookup.x, 0.0, 1.0), 1.0 - clamp(vLookup.y, 0.0, 1.0)));
   if (alphaRef > 0.0 && col.a < alphaRef) discard;
   gl_FragColor = col;
@@ -126,12 +128,18 @@ function lolVfxMakeMaterial(em, map, colorMap, multMap, palMap) {
   const pd = palMap ? lolVfxWithDefaults(em.paletteDefinition, 'VfxPaletteDefinitionData') : null;
   const pmix = pd ? (lolVfxSample(pd.palleteSrcMixColor, 0, null, [0.299, 0.587, 0.114, 0]) || [0.299, 0.587, 0.114, 0]) : [0, 0, 0, 0];
   const mat = new THREE.ShaderMaterial({
-    uniforms: { palMap: { value: palMap || LOL_VFX_WHITE }, usePal: { value: palMap ? 1 : 0 }, palAddress: { value: pd ? (pd.PaletteTextureAddressMode ?? 1) : 1 }, palMix: { value: typeof THREE.Vector4 === 'function' ? new THREE.Vector4(pmix[0], pmix[1], pmix[2], pmix[3] || 0) : { x: pmix[0], y: pmix[1], z: pmix[2], w: pmix[3] || 0 } }, multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 }, multAddress: { value: tm && [0, 1, 2, 3].includes(tm.texAddressModeMult) ? tm.texAddressModeMult : 0 }, map: { value: map || LOL_VFX_BLACK }, colorMap: { value: colorMap || LOL_VFX_WHITE }, useColorMap: { value: colorMap ? 1 : 0 },
+    uniforms: { palMap: { value: palMap || LOL_VFX_WHITE }, usePal: { value: palMap ? 1 : 0 }, palAddress: { value: pd ? (pd.PaletteTextureAddressMode ?? 1) : 1 }, palMix: { value: typeof THREE.Vector4 === 'function' ? new THREE.Vector4(pmix[0], pmix[1], pmix[2], pmix[3] || 0) : { x: pmix[0], y: pmix[1], z: pmix[2], w: pmix[3] || 0 } }, eroMap: { value: (em.__eroMap) || LOL_VFX_WHITE }, useEro: { value: em.__eroMap ? 1 : 0 }, eroMix: { value: (() => { const m = (em.alphaErosionDefinition && lolVfxSample(em.alphaErosionDefinition.erosionMapChannelMixer, 0, null, null)) || [0, 0, 0, 1]; return typeof THREE.Vector4 === 'function' ? new THREE.Vector4(m[0], m[1], m[2], m[3]) : { x: m[0], y: m[1], z: m[2], w: m[3] }; })() }, eroIn: { value: (em.alphaErosionDefinition && em.alphaErosionDefinition.erosionFeatherIn) ?? 0.1 }, eroOut: { value: (em.alphaErosionDefinition && em.alphaErosionDefinition.erosionFeatherOut) ?? 0.1 }, multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 }, multAddress: { value: tm && [0, 1, 2, 3].includes(tm.texAddressModeMult) ? tm.texAddressModeMult : 0 }, map: { value: map || LOL_VFX_BLACK }, colorMap: { value: colorMap || LOL_VFX_WHITE }, useColorMap: { value: colorMap ? 1 : 0 },
       addressMode: { value: [0, 1, 2, 3].includes(em.texAddressModeBase) ? em.texAddressModeBase : 0 }, alphaRef: { value: (em.alphaRef || 0) / 255 } },
     vertexShader: LOL_VFX_VERT, fragmentShader: LOL_VFX_FRAG, transparent: em.blendMode !== 3, side: THREE.DoubleSide,
     depthWrite: em.blendMode === 3, depthTest: !((em.miscRenderFlags || 0) & 1), toneMapped: false,
   });
-  switch (em.blendMode) {
+  lolVfxApplyBlend(mat, em.blendMode);
+  return mat;
+}
+
+// 배치 그리기용 동적 기하(정점 4개 = 쿼드 하나, 트레일·빔도 쿼드 띠로 만든다)
+function lolVfxApplyBlend(mat, mode) {
+  switch (mode) {
     case 0: case 4: mat.blending = THREE.AdditiveBlending; break; // Add(색에 알파를 미리 곱함)·AlphaAdd: 원본×알파 + 대상
     case 1: mat.blending = THREE.NormalBlending; break; // Alpha
     case 2: mat.blending = THREE.CustomBlending; mat.blendEquation = THREE.AddEquation; mat.blendSrc = THREE.ZeroFactor; mat.blendDst = THREE.OneMinusSrcColorFactor; break; // Subtract: 대상 × (1 - 색×알파)
@@ -142,10 +150,62 @@ function lolVfxMakeMaterial(em, map, colorMap, multMap, palMap) {
     case 8: mat.blending = THREE.CustomBlending; mat.blendEquation = THREE.AddEquation; mat.blendSrc = THREE.OneMinusDstAlphaFactor; mat.blendDst = THREE.DstAlphaFactor; break; // TargetAlpha
     default: mat.blending = THREE.AdditiveBlending;
   }
+}
+
+// 122차: VfxPrimitiveAttachedMesh - 붙은 챔피언의 모델(지정한 서브메시)을 같은 뼈대로 한 번 더 그려 덮는다
+// (원작 E_Demon_Avatar 정신체 붉은 몸빛, E_Mark_Tar 표식 대상, E_Invulnerable_Buf 남은 몸, R_Cas_Avatar).
+// 색 = Color×birthColor×텍스처(uvScale·birthUvScrollRate, textureMult 곱), reflectionDefinition은 시선각 테두리로 근사:
+//  fresnelColor(fresnel 거듭제곱)로 가장자리 섞기, reflectionFresnelColor를 가장자리에 더하기, reflectionOpacityDirect<0이면 정면을 투명하게.
+const LOL_VFX_ATT_VERT = `
+#include <common>
+#include <skinning_pars_vertex>
+varying vec3 vN; varying vec3 vV; varying vec2 vUv;
+void main() {
+  #include <skinbase_vertex>
+  #include <beginnormal_vertex>
+  #include <skinnormal_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
+  vN = normalize(normalMatrix * objectNormal); vV = normalize(-mv.xyz); vUv = uv;
+  gl_Position = projectionMatrix * mv;
+}`;
+const LOL_VFX_ATT_FRAG = `
+uniform sampler2D map; uniform sampler2D multMap; uniform float useMult;
+uniform vec4 uColor; uniform vec2 uUvScale; uniform vec2 uScroll;
+uniform float hasRefl; uniform vec3 uFres; uniform float uFresPow; uniform vec3 uRefl; uniform float uReflAmt; uniform float uOpDirect;
+varying vec3 vN; varying vec3 vV; varying vec2 vUv;
+void main() {
+  vec2 uv = fract(vUv * uUvScale + uScroll);
+  vec4 tex = texture2D(map, uv);
+  if (useMult > 0.5) tex *= texture2D(multMap, fract(vUv * uUvScale * 0.5 + uScroll * 0.5));
+  vec4 col = uColor * tex;
+  if (hasRefl > 0.5) {
+    float ndv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), rim = 1.0 - ndv;
+    if (uFresPow > 0.0) col.rgb = mix(col.rgb, uFres, pow(rim, uFresPow));
+    float rt = pow(rim, 2.5) * uReflAmt;
+    col.rgb += uRefl * rt; col.a = clamp(col.a + rt * max(uRefl.r, max(uRefl.g, uRefl.b)), 0.0, 1.0);
+    if (uOpDirect < 0.0) col.a *= clamp(1.0 + uOpDirect * ndv, 0.0, 1.0);
+  }
+  if (col.a <= 0.002) discard;
+  gl_FragColor = col;
+}`;
+function lolVfxMakeAttachedMaterial(e, map, multMap) {
+  const r = e.reflectionDefinition || null, u2 = (v) => (typeof THREE.Vector2 === 'function' ? new THREE.Vector2(v[0], v[1]) : { x: v[0], y: v[1] });
+  const c3 = (v) => (typeof THREE.Vector3 === 'function' ? new THREE.Vector3(v[0], v[1], v[2]) : { x: v[0], y: v[1], z: v[2] });
+  const uvs = lolVfxSample(e.uvScale, 0, null, [1, 1]) || [1, 1];
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: map || LOL_VFX_WHITE }, multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 },
+      uColor: { value: typeof THREE.Vector4 === 'function' ? new THREE.Vector4(1, 1, 1, 1) : { x: 1, y: 1, z: 1, w: 1 } }, uUvScale: { value: u2(uvs) }, uScroll: { value: u2([0, 0]) },
+      hasRefl: { value: r ? 1 : 0 }, uFres: { value: c3((r && r.fresnelColor) || [0, 0, 0]) }, uFresPow: { value: r && r.fresnel != null ? r.fresnel : (r && r.fresnelColor ? 1 : 0) },
+      uRefl: { value: c3((r && r.reflectionFresnelColor) || [0, 0, 0]) }, uReflAmt: { value: r ? 1 + (r.reflectionFresnel || 0) : 0 }, uOpDirect: { value: (r && r.reflectionOpacityDirect) || 0 } },
+    vertexShader: LOL_VFX_ATT_VERT, fragmentShader: LOL_VFX_ATT_FRAG, transparent: true, depthWrite: false, toneMapped: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+  });
+  lolVfxApplyBlend(mat, e.blendMode);
   return mat;
 }
 
-// 배치 그리기용 동적 기하(정점 4개 = 쿼드 하나, 트레일·빔도 쿼드 띠로 만든다)
 class LolVfxBatch {
   constructor(material) {
     this.cap = 0; this.count = 0; this.geo = new THREE.BufferGeometry();
@@ -156,7 +216,7 @@ class LolVfxBatch {
     if (quads <= this.cap) return;
     const cap = Math.max(quads, this.cap * 2), v = cap * 4;
     const grow = (old, n) => { const a = new Float32Array(n); if (old) a.set(old.subarray(0, Math.min(old.length, n))); return a; }; // 이번 프레임에 이미 쓴 쿼드는 지키며 늘린다
-    this.pos = grow(this.pos, v * 3); this.col = grow(this.col, v * 4); this.uv = grow(this.uv, v * 2); this.cell = grow(this.cell, v * 4); this.lk = grow(this.lk, v * 2); this.uv2 = grow(this.uv2, v * 2); this.pal = grow(this.pal, v * 2);
+    this.pos = grow(this.pos, v * 3); this.col = grow(this.col, v * 4); this.uv = grow(this.uv, v * 2); this.cell = grow(this.cell, v * 4); this.lk = grow(this.lk, v * 2); this.uv2 = grow(this.uv2, v * 2); this.pal = grow(this.pal, v * 2); this.ero = grow(this.ero, v);
     const idx = new Uint32Array(cap * 6);
     for (let q = 0; q < cap; q++) { const b = q * 4, o = q * 6; idx[o] = b; idx[o + 1] = b + 1; idx[o + 2] = b + 2; idx[o + 3] = b; idx[o + 4] = b + 2; idx[o + 5] = b + 3; }
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
@@ -166,22 +226,23 @@ class LolVfxBatch {
     this.geo.setAttribute('aLookup', new THREE.BufferAttribute(this.lk, 2));
     this.geo.setAttribute('aUv2', new THREE.BufferAttribute(this.uv2, 2));
     this.geo.setAttribute('aPal', new THREE.BufferAttribute(this.pal, 2));
+    this.geo.setAttribute('aEro', new THREE.BufferAttribute(this.ero, 1));
     this.geo.setIndex(new THREE.BufferAttribute(idx, 1));
     this.cap = cap;
   }
   begin() { this.count = 0; }
   // 꼭짓점 4개(p: [x,y,z]×4), 꼭짓점별 uv와 색, 칸(cell), 조회 좌표
-  quad(p, uvs, colors, cell, lookup, uv2, pal) {
+  quad(p, uvs, colors, cell, lookup, uv2, pal, ero) {
     this.ensure(this.count + 1);
     const q = this.count++;
     const perCell = Array.isArray(cell[0]), perLk = Array.isArray(lookup[0]);
     for (let k = 0; k < 4; k++) {
       const v = q * 4 + k, c = colors[k] || colors[0];
-      this.pos.set(p[k], v * 3); this.col.set(c, v * 4); this.uv.set(uvs[k], v * 2); this.cell.set(perCell ? cell[k] : cell, v * 4); this.lk.set(perLk ? lookup[k] : lookup, v * 2); this.uv2.set(uv2 ? uv2[k] : uvs[k], v * 2); this.pal.set(pal || [0, 0.5], v * 2);
+      this.pos.set(p[k], v * 3); this.col.set(c, v * 4); this.uv.set(uvs[k], v * 2); this.cell.set(perCell ? cell[k] : cell, v * 4); this.lk.set(perLk ? lookup[k] : lookup, v * 2); this.uv2.set(uv2 ? uv2[k] : uvs[k], v * 2); this.pal.set(pal || [0, 0.5], v * 2); this.ero[v] = Array.isArray(ero) ? (ero[k] || 0) : (ero || 0);
     }
   }
   end() {
-    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup', 'aUv2', 'aPal']) this.geo.attributes[n].needsUpdate = true;
+    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup', 'aUv2', 'aPal', 'aEro']) this.geo.attributes[n].needsUpdate = true;
     this.geo.setDrawRange(0, this.count * 6);
     this.mesh.visible = this.count > 0;
   }
@@ -222,6 +283,8 @@ class LolVfxEmitter {
     const colorMap = cpath && !/defaultcoloroverlifetime/i.test(cpath) ? tc.get(cpath) : null; // 기본 색 텍스처는 흰색
     const tmd = e.textureMult && e.textureMult.textureMult ? e.textureMult : null; this.tmd = tmd;
     this.pald = e.paletteDefinition && e.paletteDefinition.paletteTexture ? lolVfxWithDefaults(e.paletteDefinition, 'VfxPaletteDefinitionData') : null;
+    this.erod = e.alphaErosionDefinition && e.alphaErosionDefinition.erosionMapName ? e.alphaErosionDefinition : null; // 122차: 알파 침식
+    e.__eroMap = this.erod ? tc.get(this.erod.erosionMapName) : null;
     this.material = lolVfxMakeMaterial(e, map, colorMap, tmd ? tc.get(tmd.textureMult) : null, this.pald ? tc.get(this.pald.paletteTexture) : null);
     this.batch = new LolVfxBatch(this.material);
     const pass = e.pass || 0, phase = e.isGroundLayer ? 0 : (pass < 0 ? 1 : 2);
@@ -277,7 +340,7 @@ class LolVfxEmitter {
       if (this.lingerStart != null) {
         const L = this.lingerCap();
         const type = this.isSimple ? 0 : (e.particleLingerType || 0);
-        if (type === 0 && sys.stopping) p.life = Math.min(p.life, L);
+        if (type === 0 && sys.stopping) { if (p.life < 0) { if (!p.lingered) { p.life = p.age + (e.particleLinger != null ? Math.min(e.particleLinger, L) : 0.3); p.lingered = true; } } else if (!p.lingered) p.life = Math.min(p.life, L); } // 122차: 수명 무한(-1) 입자도 멈추면 링거 뒤 사라진다(예전엔 min(-1, L)로 영원히 남았다)
         else if ((type === 1 && sys.stopping) || type === 2) { if (!p.lingered) { p.life = p.age + L; p.lingered = true; } }
       }
       if (p.life >= 0 && p.age + dt >= p.life) { this.kill(p); this.particles.splice(i, 1); continue; }
@@ -439,8 +502,10 @@ class LolVfxEmitter {
 
   // ---------- 그리기 ----------
   // 121차: 팔레트 좌표 - U는 수명 동안 PaletteUAnimationCurve만큼 밀리고, V는 paletteSelector.x 번째 줄(paletteCount 줄 중) + PaletteVAnimationCurve.
+  eroOf(p) { return lolVfxSample(this.erod.erosionDriveCurve, p.t || 0, p.prnd, 0) || 0; }
   palUv(p) {
-    const d = this.pald, t = p.life > 0 ? Math.min(1, p.age / p.life) : 0;
+    // 122차: 수명 무한(-1) 입자는 에미터 lifetime을 한 주기로 본다(E_Beam 연결선의 팔레트가 0→5로 흐른다 - 예전엔 t=0에 멈춰 색이 고정)
+    const lt = this.def.lifetime, d = this.pald, t = p.life > 0 ? Math.min(1, p.age / p.life) : (lt > 0 ? (p.age / lt) % 1 : 0);
     const n = Math.max(1, d.paletteCount || 1);
     if (p.palRow == null) { const sel = lolVfxSample(d.paletteSelector, 0, () => Math.random(), [0, 0, 0]) || [0, 0, 0]; p.palRow = Math.max(0, Math.min(n - 1, Math.floor(sel[0] || 0))); }
     const u = lolVfxSample(d.PaletteUAnimationCurve, t, null, 0) || 0, v = lolVfxSample(d.PaletteVAnimationCurve, t, null, 0) || 0;
@@ -485,7 +550,8 @@ class LolVfxEmitter {
   draw(cam, sysT) {
     const b = this.batch; b.begin();
     const e = this.def, type = this.primType;
-    if (type === 'VfxPrimitiveNonRenderable' || type === 'VfxPrimitiveMesh' || type === 'VfxPrimitiveAttachedMesh' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
+    if (type === 'VfxPrimitiveAttachedMesh') { this.drawAttached(); b.end(); return; }
+    if (type === 'VfxPrimitiveNonRenderable' || type === 'VfxPrimitiveMesh' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
     if (this.isTrail) { this.drawTrail(cam, sysT); b.end(); return; }
     for (const p of this.particles) {
       if (!p.world) continue;
@@ -528,10 +594,39 @@ class LolVfxEmitter {
       let color = p.color;
       if (type === 'VfxPrimitivePlanarProjection') { const pd = this.prim.mProjection; if (pd && pd.colorModulate) color = lolVfxSample(pd.colorModulate, p.t || 0, p.prnd, [1, 1, 1, 1]); }
       if (type === 'VfxPrimitiveBeam') { const bd = this.prim.mBeam || {}; if (bd.mIsColorBindedWithDistance) { const k = lolVfxSample(bd.mAnimatedColorWithDistance, this.beamLen || 0, null, [1, 1, 1, 1]); color = color.map((x, i) => x * k[i]); } }
-      b.quad(corners, type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq, [color], cell, lk, this.tmd ? this.multUv(p, sysT) : null, this.pald ? this.palUv(p) : null);
+      b.quad(corners, type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq, [color], cell, lk, this.tmd ? this.multUv(p, sysT) : null, this.pald ? this.palUv(p) : null, this.erod ? this.eroOf(p) : 0);
     }
     b.end();
   }
+  // 122차: 붙은 대상(opts.meshOwner)의 스킨 메시 중 mSubmeshesToDraw(재질 이름)만 같은 뼈대로 덮어 그린다
+  drawAttached() {
+    const p = this.particles.find((q) => q.color);
+    if (!p) { this.setAttVisible(false); return; }
+    if (!this.att) {
+      let owner = this.system.opts.meshOwner; if (typeof owner === 'function') owner = owner();
+      if (!owner || !owner.traverse || typeof THREE.SkinnedMesh !== 'function') return;
+      const mesh = (this.prim && this.prim.mMesh) || {}, want = (mesh.mSubmeshesToDraw || []).map((n) => String(n).toLowerCase());
+      const tc = this.system.manager.textures, e = this.def;
+      this.attMat = lolVfxMakeAttachedMaterial(e, tc.get(e.texture), this.tmd ? tc.get(this.tmd.textureMult) : null);
+      const pass = e.pass || 0; this.att = [];
+      const srcs = []; owner.traverse((o) => { if (o.isSkinnedMesh && !(o.userData && o.userData.lolAtt) && o.visible !== false) srcs.push(o); });
+      for (const src of srcs) {
+        const mn = String((src.material && src.material.name) || src.name || '').toLowerCase();
+        if (want.length ? !want.includes(mn) : /smear|ghost/.test(mn)) continue;
+        if (src.geometry && !src.geometry.attributes.normal && src.geometry.computeVertexNormals) src.geometry.computeVertexNormals(); // 챔피언 GLB에 법선이 없다 - 시선각 테두리에 필요
+        const o = new THREE.SkinnedMesh(src.geometry, this.attMat);
+        o.bind(src.skeleton, src.bindMatrix); o.bindMode = src.bindMode; o.frustumCulled = false; o.userData.lolAtt = true;
+        o.position.copy(src.position); o.quaternion.copy(src.quaternion); o.scale.copy(src.scale);
+        o.renderOrder = (src.renderOrder || 0) + 2 + (pass > 0 ? 1 : 0); src.parent.add(o); this.att.push({ o, src });
+      }
+    }
+    const u = this.attMat.uniforms, c = p.color, sr = this.attScroll || (this.attScroll = lolVfxSample(this.def.birthUvScrollRate, 0, () => Math.random(), [0, 0]) || [0, 0]);
+    u.uColor.value.x = c[0]; u.uColor.value.y = c[1]; u.uColor.value.z = c[2]; u.uColor.value.w = c[3];
+    u.uScroll.value.x = sr[0] * (p.age || 0); u.uScroll.value.y = sr[1] * (p.age || 0);
+    for (const a of this.att) a.o.visible = a.src.visible !== false && !!a.src.parent;
+  }
+  setAttVisible(v) { if (this.att) for (const a of this.att) a.o.visible = v; }
+  disposeAttached() { if (this.att) { for (const a of this.att) if (a.o.parent) a.o.parent.remove(a.o); this.att = null; } if (this.attMat) { this.attMat.dispose(); this.attMat = null; } }
   beamCorners(p, cam) {
     const sys = this.system, bd = (this.prim && this.prim.mBeam) || {};
     const tgt = sys.targetPos(); if (!tgt) return null;
@@ -578,12 +673,12 @@ class LolVfxEmitter {
       const va = this.trailV(A, wa), vb = this.trailV(B, wb);
       const corners = [lolV.add(A.world, lolV.mul(side[i], wa)), lolV.sub(A.world, lolV.mul(side[i], wa)), lolV.sub(B.world, lolV.mul(side[i + 1], wb)), lolV.add(B.world, lolV.mul(side[i + 1], wb))];
       const uvs = [this.uvTransform(A, [ua, va[0]], sysT), this.uvTransform(A, [ua, va[1]], sysT), this.uvTransform(B, [ub, vb[1]], sysT), this.uvTransform(B, [ub, vb[0]], sysT)];
-      b.quad(corners, uvs, [A.color, A.color, B.color, B.color], [this.cellOf(A), this.cellOf(A), this.cellOf(B), this.cellOf(B)], [this.lookupOf(A), this.lookupOf(A), this.lookupOf(B), this.lookupOf(B)]);
+      b.quad(corners, uvs, [A.color, A.color, B.color, B.color], [this.cellOf(A), this.cellOf(A), this.cellOf(B), this.cellOf(B)], [this.lookupOf(A), this.lookupOf(A), this.lookupOf(B), this.lookupOf(B)], null, null, this.erod ? [this.eroOf(A), this.eroOf(A), this.eroOf(B), this.eroOf(B)] : 0);
     }
   }
   trailU(p, distAlong) { const tx = (p.tiling || [0])[0]; if (!(tx > 0)) return 0; return ((this.trail.mMode || 0) !== 0 ? (this.trailTravel - p.trailU) : distAlong) / tx; }
   trailV(p, halfWidth) { const ty = (p.tiling || [0, 0])[1]; if (!ty) return [0, 1]; const span = ty > 0 ? halfWidth / ty : -ty; return [0.5 - span / 2, 0.5 + span / 2]; }
-  dispose() { this.system.group.remove(this.batch.mesh); this.batch.dispose(); this.material.dispose(); for (const p of this.particles) if (p.child) p.child.stop(true); this.particles = []; }
+  dispose() { this.disposeAttached(); this.system.group.remove(this.batch.mesh); this.batch.dispose(); this.material.dispose(); for (const p of this.particles) if (p.child) p.child.stop(true); this.particles = []; }
 }
 
 // ---------- 시스템(인스턴스 하나) ----------
@@ -623,6 +718,7 @@ class LolVfxSystem {
     else if (this.opts.position) { wp = this.opts.position; wq = this.opts.quaternion; }
     if (wp) this.pos = this.manager.toLol(wp);
     if (wq) this.rot = this.manager.rotToLol(wq);
+    else if (this.opts.rotLol) this.rot = this.opts.rotLol; // 122차: 자식 이펙트는 부모 시스템의 방향을 이어받는다(예전엔 항상 기본 방향)
     if (this.opts.groundY != null) this.groundY = this.opts.groundY / this.manager.unit;
   }
   targetPos() {
@@ -639,11 +735,12 @@ class LolVfxSystem {
     if ((c.boneToSpawnAt || []).length) { if (c.boneToSpawnAt.length < ids.length) return; list = ids; }
     else { const idx = Math.max(0, Math.min(ids.length - 1, Math.floor(lolVfxSample(c.childrenProbability, 0, null, 0)))); list = [ids[idx]]; }
     for (const id of list) {
+      if ((this.opts.skipChildren || []).includes(id.effectKey || id.effectName || id.effect)) continue;
       const def = lolVfxFindChild(this.manager.registry, id);
       if (!def) continue;
       const mgr = this.manager;
       const getter = () => ({ position: mgr.fromLol(p.world || p.spawnPos), quaternion: null });
-      const child = mgr.spawn(def, { attach: onDeath ? null : getter, position: onDeath ? mgr.fromLol(p.world || p.spawnPos) : undefined, scale: this.scale, flex: [0, 0, 0] }); // 자식은 flex 값을 받지 않는다(문서)
+      const child = mgr.spawn(def, { attach: onDeath ? null : getter, position: onDeath ? mgr.fromLol(p.world || p.spawnPos) : undefined, rotLol: this.rot, meshOwner: this.opts.meshOwner, scale: this.scale, flex: [0, 0, 0] }); // 자식은 flex 값을 받지 않는다(문서)
       if (!onDeath) p.child = child;
     }
   }
