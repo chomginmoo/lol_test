@@ -8471,6 +8471,13 @@ const _vexStandPlane = (hx, h0, h1, tilt = 50) => _lolMeshGrid(1, 1, (a, b) => {
 });
 // 원작 에미터의 birthRotation0(도, Z→X→Y)을 미리 되돌린 모양: 아래 모양은 "회전이 끝난 뒤의 모습"(+Z 앞, Y 위)으로 그리고,
 // 원작 정의가 메시를 돌리는 각도(ang)의 역회전을 꼭짓점에 먼저 걸어 둔다. 원작 메시는 대개 Z가 위인 좌표로 만들어져 -90°X로 세운다.
+// 155차: 벡스 R 탄 - 앞(v 0)이 가시 spikes개로 갈라지고 뒤로 갈수록 가늘고 흐려지는 판(공식 R1 영상의 그림자 창 모양 [추정])
+function _vexClaw(hw, zFront, zBack, spikes, depth, y) {
+  return _lolMeshGrid(6, spikes * 6, (a, b) => {
+    const zf = zFront - depth * (1 - Math.abs(Math.sin(spikes * Math.PI * a)));
+    return { p: [(a - 0.5) * 2 * hw * (1 - 0.7 * b), y, zf + (zBack - zf) * b], uv: [a, b], a: 1 - Math.pow(b, 1.5) };
+  });
+}
 function _vexPre(shape, ang) {
   if (!shape || typeof lolVfxEulerZXY !== 'function') return shape;
   const m = lolVfxEulerZXY(ang), inv = (v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
@@ -8519,9 +8526,9 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   teemo_skin08_r_praxis: () => lolMeshRing(120, 160, 48),
   vex_base_spell3_missile: () => lolMeshFromData('vex_base_spell3_missile'),
   // R 탄(영상 R1: 귀 달린 보라 창 - 폭 약 100·길이 약 350): 바닥과 나란한 판, 텍스처 위(귀)가 앞
-  vex_base_r1_missile_plane_v2: () => _vexPre(_lolMeshGrid(1, 1, (a, b) => ({ p: [-11 + 22 * a, 12, 14 - 46 * b], uv: [a, b] })), [-90, 0, 180]),
+  vex_base_r1_missile_plane_v2: () => _vexPre(_vexClaw(10, 26, -48, 2, 22, 12), [-90, 0, 180]), // 155차: 사각판 → 가시 창(길이 46 → 74, 폭 22 → 20, 앞 갈고리 2개)
   vex_base_r_missile_plane_v2_eyes: () => _vexPre(_lolMeshGrid(1, 1, (a, b) => ({ p: [-12 + 24 * a, 16, 14 - 24 * b], uv: [a, b] })), [-90, 0, 180]),
-  vex_r_r1_mis_top: () => _vexPre(_lolMeshGrid(1, 1, (a, b) => ({ p: [-14 + 28 * a, 10, 16 - 28 * b], uv: [a, b] })), [-90, 0, 180]),
+  vex_r_r1_mis_top: () => _vexPre(_vexClaw(11, 28, -26, 2, 18, 10), [-90, 0, 180]),
   vex_base_r_missilecapsule: () => _vexPre(_vexEllipsoid(20, 10, 24, 10), [90, 0, 0]),
   vex_base_r_target_shadowmesh: () => _vexStandPlane(40, 0, 80),
   vex_base_r_target_shadowmesh_eyes: () => _vexStandPlane(25, 40, 65),
@@ -15575,6 +15582,7 @@ CharacterController.prototype.moveTo = function(point) {
       this.targetPos = point.clone();
       this.isChasing = false;
       this.currentTarget = null;
+      this.attackOrderActive = false; this.attackOrderAnchor = null; // 155차: 앞 공격 명령도 끝낸다(남아 있으면 추적이 같은 대상을 다시 잡았다)
       targetRing.clear();
       this.setState(STATE.MOVE);
       return;
@@ -15593,6 +15601,7 @@ CharacterController.prototype.moveTo = function(point) {
       this.targetPos = point.clone();
       this.isChasing = false;
       this.currentTarget = null;
+      this.attackOrderActive = false; this.attackOrderAnchor = null; // 155차: 앞 공격 명령도 끝낸다(남아 있으면 추적이 같은 대상을 다시 잡았다)
       targetRing.clear();
       this.setState(STATE.MOVE);
       return;
@@ -15608,6 +15617,7 @@ CharacterController.prototype.moveTo = function(point) {
       this.targetPos = point.clone();
       this.isChasing = false;
       this.currentTarget = null;
+      this.attackOrderActive = false; this.attackOrderAnchor = null; // 155차: 앞 공격 명령도 끝낸다(남아 있으면 추적이 같은 대상을 다시 잡았다)
       targetRing.clear();
       this.setState(STATE.MOVE);
       return;
@@ -15647,6 +15657,7 @@ CharacterController.prototype.moveTo = function(point) {
       this.targetPos = point.clone();
       this.isChasing = false;
       this.currentTarget = null;
+      this.attackOrderActive = false; this.attackOrderAnchor = null; // 155차: 앞 공격 명령도 끝낸다(남아 있으면 추적이 같은 대상을 다시 잡았다)
       targetRing.clear();
       this.moveDir.subVectors(this.targetPos, this.root.position).setY(0);
       if (this.moveDir.lengthSq() > 1e-6) this.moveDir.normalize();
@@ -15957,6 +15968,16 @@ CharacterController.prototype._tryEngageTarget = function() {
       return;
     }
     const inRange = this._isInAttackRangeWithBonus(this.currentTarget);
+    // 155차: 이동은 되고 평타는 안 되는 행동(가렌 E 회전·닐라 R·다리우스 Q) 중에는 평타를 시작하지 않는다 - 예전엔 대상을 잡은 채
+    // 가렌 E를 쓰면 0.4초 뒤 평타가 회전(eChannel)을 덮어써 회전이 끊기고 이동 명령도 먹지 않았다. 사거리 밖이면 대상 쪽으로 걷고,
+    // 끝나면(_endEChannel 등 → _resumeAfterAction) 평타를 잇는다.
+    if (this.currentActionKey === 'eChannel' || this.currentActionKey === 'nilahR' || this.currentActionKey === 'qChain') {
+      this.isChasing = !inRange;
+      if (inRange) { this.targetPos = null; return; }
+      this.targetPos = this.currentTarget.mesh.position.clone();
+      this.setState(STATE.MOVE); // moveTo의 같은 행동 분기와 같다(행동 키·애니메이션은 그대로)
+      return;
+    }
     if (!inRange) {
       this.targetPos = this.currentTarget.mesh.position.clone();
       this.isChasing = true;
