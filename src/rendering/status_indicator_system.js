@@ -131,7 +131,7 @@ function unitMarkEntries(c, unit, now) {
 // 발밑 "준비됨" 고리: 색과 이름
 function championReadyAura(c, now) {
   if (c.championId === 'yasuo' && c._yasuo && c._yasuo.qStacks >= 2 && c._yasuo.qStackExpiresAt > now) return { color: 0x7fd6ff, spin: 5 };
-  if (c.championId === 'yone' && c._yone && c._yone.qStacks >= 2 && c._yone.qStackExpiresAt > now) return { color: 0x8fb8ff, spin: 5 };
+  // 123차: 요네 Q3 준비는 원작 Q3_Ready_Buf(몸을 감싸 도는 바람)로 보여 준다 - 임의 발밑 고리는 쓰지 않는다
   if (c.championId === 'masteryi' && c._masteryi) {
     const d = c._champData(), n = (d && d.passive && d.passive.everyNAttacks) || 4;
     if ((c._masteryi.attackCount || 0) % n === n - 1) return { color: 0xf2c14e, spin: 3 };

@@ -206,6 +206,31 @@ function lolVfxMakeAttachedMaterial(e, map, multMap) {
   return mat;
 }
 
+
+// 123차: 메시 입자(.scb) 대체 모양 - 원작 메시 파일은 공개돼 있지 않아(CommunityDragon은 텍스처만), 이름으로 알 수 있는 단순한 모양
+// (원기둥·판)만 같은 원작 좌표(LoL 단위)로 만들어 둔다. 색·텍스처·크기·회전·UV 흐름·수명은 원작 에미터 데이터를 그대로 쓴다.
+// 반환: 쿼드 목록 [{ v: [[x,y,z]×4], uv: [[u,v]×4] }] (원작 UV는 v가 아래로)
+const _lolVfxStandin = {};
+function lolVfxStandinMesh(path) {
+  const n = String(path || '').split(/[\\/]/).pop().toLowerCase().replace(/\.scb$/, '');
+  if (n in _lolVfxStandin) return _lolVfxStandin[n];
+  const quads = [], seg = 24;
+  const cyl = (r, a0, a1, axis) => { // axis 'z': z=a0..a1, 'y': y=a0..a1
+    for (let i = 0; i < seg; i++) {
+      const t0 = i / seg, t1 = (i + 1) / seg, c0 = Math.cos(t0 * Math.PI * 2), s0 = Math.sin(t0 * Math.PI * 2), c1 = Math.cos(t1 * Math.PI * 2), s1 = Math.sin(t1 * Math.PI * 2);
+      const P = (c, s, h) => (axis === 'z' ? [r * c, r * s, h] : [r * c, h, r * s]);
+      quads.push({ v: [P(c0, s0, a1), P(c1, s1, a1), P(c1, s1, a0), P(c0, s0, a0)], uv: [[t0, 0], [t1, 0], [t1, 1], [t0, 1]] });
+    }
+  };
+  let m = null;
+  if (n === 'yone_base_q_cylinder' || n === 'yone_q_wind_passive') { cyl(10, -5, 5, 'z'); m = quads; } // 축이 Z(원작 birthRotation 90°X로 세움, scale.z가 높이 - 7×1.5×10 ≈ 105: 발밑~허리)
+  else if (n === 'yone_base_cylinder') { cyl(100, 0, 100, 'y'); m = quads; } // 축이 Y(scale.y가 자라며 위로 솟음)
+  else if (n === 'yone_base_swirl') { cyl(30, -15, 15, 'z'); m = quads; }
+  else if (n === 'yone_base_r_dash') { quads.push({ v: [[-132, 2, -770], [132, 2, -770], [132, 2, 0], [-132, 2, 0]], uv: [[0, 0], [1, 0], [1, 1], [0, 1]] }); m = quads; } // 바닥 띠(원작 R 경고: 180° 돌려 앞으로, ×(0.85,1,1.3) ≈ 폭 225·길이 1000)
+  else if (n === 'yone_base_r_plane') { quads.push({ v: [[-10, 20, 0], [10, 20, 0], [10, 0, 0], [-10, 0, 0]], uv: [[0, 0], [1, 0], [1, 1], [0, 1]] }); m = quads; } // 세로 판(바닥에서 위로)
+  _lolVfxStandin[n] = m;
+  return m;
+}
 class LolVfxBatch {
   constructor(material) {
     this.cap = 0; this.count = 0; this.geo = new THREE.BufferGeometry();
@@ -512,6 +537,28 @@ class LolVfxEmitter {
     return [u, (p.palRow + 0.5) / n + v];
   }
   // 121차: textureMult의 UV - 쿼드 기본 UV에 birthUVOffsetMult + 나이 × birthUvScrollRateMult(문서의 기본 UV 변환을 단순화).
+  // 123차: 메시 입자를 대체 모양(lolVfxStandinMesh)의 쿼드로 그린다 - 꼭짓점 = 입자 위치 + 입자 회전 × (모양 × 입자 크기)
+  drawStandinMesh(sysT) {
+    const mm = (this.prim && this.prim.mMesh) || {}, tpl = lolVfxStandinMesh(mm.mSimpleMeshName || mm.mMeshName);
+    if (!tpl) return;
+    const b = this.batch, e = this.def;
+    for (const p of this.particles) {
+      if (!p.world || !p.color) continue;
+      const cell = this.cellOf(p), lk = this.lookupOf(p), P = p.world, S = p.scale, rot = p.rot || LOL_VFX_I3;
+      const pal = this.pald ? this.palUv(p) : null, ero = this.erod ? this.eroOf(p) : 0;
+      for (const q of tpl) {
+        const corners = q.v.map((v) => lolV.add(P, lolVfxMat3Apply(rot, [v[0] * S[0], v[1] * S[1], v[2] * S[2]])));
+        const uvq = q.uv.map((u) => this.uvTransform(p, u, sysT));
+        b.quad(corners, uvq, [p.color], cell, lk, this.tmd ? this.multUvFor(p, q.uv) : null, pal, ero);
+      }
+    }
+  }
+  multUvFor(p, base) {
+    const t = this.tmd, ph = p.t || 0;
+    if (!p.multOff) { p.multOff = lolVfxSample(t.birthUVOffsetMult, ph, () => Math.random(), [0, 0]) || [0, 0]; p.multRate = lolVfxSample(t.birthUvScrollRateMult, ph, () => Math.random(), [0, 0]) || [0, 0]; }
+    const sc = lolVfxSample(t.uvScaleMult, ph, null, [1, 1]) || [1, 1], a = p.age || 0;
+    return base.map((q) => [q[0] * sc[0] + p.multOff[0] + a * p.multRate[0], q[1] * sc[1] + p.multOff[1] + a * p.multRate[1]]);
+  }
   multUv(p, sysT) {
     const t = this.tmd, ph = p.t || 0;
     if (!p.multOff) { p.multOff = lolVfxSample(t.birthUVOffsetMult, ph, () => Math.random(), [0, 0]) || [0, 0]; p.multRate = lolVfxSample(t.birthUvScrollRateMult, ph, () => Math.random(), [0, 0]) || [0, 0]; }
@@ -551,7 +598,8 @@ class LolVfxEmitter {
     const b = this.batch; b.begin();
     const e = this.def, type = this.primType;
     if (type === 'VfxPrimitiveAttachedMesh') { this.drawAttached(); b.end(); return; }
-    if (type === 'VfxPrimitiveNonRenderable' || type === 'VfxPrimitiveMesh' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
+    if (type === 'VfxPrimitiveMesh') { this.drawStandinMesh(sysT); b.end(); return; }
+    if (type === 'VfxPrimitiveNonRenderable' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
     if (this.isTrail) { this.drawTrail(cam, sysT); b.end(); return; }
     for (const p of this.particles) {
       if (!p.world) continue;

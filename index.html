@@ -9732,6 +9732,31 @@ function lolVfxMakeAttachedMaterial(e, map, multMap) {
   return mat;
 }
 
+
+// 123차: 메시 입자(.scb) 대체 모양 - 원작 메시 파일은 공개돼 있지 않아(CommunityDragon은 텍스처만), 이름으로 알 수 있는 단순한 모양
+// (원기둥·판)만 같은 원작 좌표(LoL 단위)로 만들어 둔다. 색·텍스처·크기·회전·UV 흐름·수명은 원작 에미터 데이터를 그대로 쓴다.
+// 반환: 쿼드 목록 [{ v: [[x,y,z]×4], uv: [[u,v]×4] }] (원작 UV는 v가 아래로)
+const _lolVfxStandin = {};
+function lolVfxStandinMesh(path) {
+  const n = String(path || '').split(/[\\/]/).pop().toLowerCase().replace(/\.scb$/, '');
+  if (n in _lolVfxStandin) return _lolVfxStandin[n];
+  const quads = [], seg = 24;
+  const cyl = (r, a0, a1, axis) => { // axis 'z': z=a0..a1, 'y': y=a0..a1
+    for (let i = 0; i < seg; i++) {
+      const t0 = i / seg, t1 = (i + 1) / seg, c0 = Math.cos(t0 * Math.PI * 2), s0 = Math.sin(t0 * Math.PI * 2), c1 = Math.cos(t1 * Math.PI * 2), s1 = Math.sin(t1 * Math.PI * 2);
+      const P = (c, s, h) => (axis === 'z' ? [r * c, r * s, h] : [r * c, h, r * s]);
+      quads.push({ v: [P(c0, s0, a1), P(c1, s1, a1), P(c1, s1, a0), P(c0, s0, a0)], uv: [[t0, 0], [t1, 0], [t1, 1], [t0, 1]] });
+    }
+  };
+  let m = null;
+  if (n === 'yone_base_q_cylinder' || n === 'yone_q_wind_passive') { cyl(10, -5, 5, 'z'); m = quads; } // 축이 Z(원작 birthRotation 90°X로 세움, scale.z가 높이 - 7×1.5×10 ≈ 105: 발밑~허리)
+  else if (n === 'yone_base_cylinder') { cyl(100, 0, 100, 'y'); m = quads; } // 축이 Y(scale.y가 자라며 위로 솟음)
+  else if (n === 'yone_base_swirl') { cyl(30, -15, 15, 'z'); m = quads; }
+  else if (n === 'yone_base_r_dash') { quads.push({ v: [[-132, 2, -770], [132, 2, -770], [132, 2, 0], [-132, 2, 0]], uv: [[0, 0], [1, 0], [1, 1], [0, 1]] }); m = quads; } // 바닥 띠(원작 R 경고: 180° 돌려 앞으로, ×(0.85,1,1.3) ≈ 폭 225·길이 1000)
+  else if (n === 'yone_base_r_plane') { quads.push({ v: [[-10, 20, 0], [10, 20, 0], [10, 0, 0], [-10, 0, 0]], uv: [[0, 0], [1, 0], [1, 1], [0, 1]] }); m = quads; } // 세로 판(바닥에서 위로)
+  _lolVfxStandin[n] = m;
+  return m;
+}
 class LolVfxBatch {
   constructor(material) {
     this.cap = 0; this.count = 0; this.geo = new THREE.BufferGeometry();
@@ -10038,6 +10063,28 @@ class LolVfxEmitter {
     return [u, (p.palRow + 0.5) / n + v];
   }
   // 121차: textureMult의 UV - 쿼드 기본 UV에 birthUVOffsetMult + 나이 × birthUvScrollRateMult(문서의 기본 UV 변환을 단순화).
+  // 123차: 메시 입자를 대체 모양(lolVfxStandinMesh)의 쿼드로 그린다 - 꼭짓점 = 입자 위치 + 입자 회전 × (모양 × 입자 크기)
+  drawStandinMesh(sysT) {
+    const mm = (this.prim && this.prim.mMesh) || {}, tpl = lolVfxStandinMesh(mm.mSimpleMeshName || mm.mMeshName);
+    if (!tpl) return;
+    const b = this.batch, e = this.def;
+    for (const p of this.particles) {
+      if (!p.world || !p.color) continue;
+      const cell = this.cellOf(p), lk = this.lookupOf(p), P = p.world, S = p.scale, rot = p.rot || LOL_VFX_I3;
+      const pal = this.pald ? this.palUv(p) : null, ero = this.erod ? this.eroOf(p) : 0;
+      for (const q of tpl) {
+        const corners = q.v.map((v) => lolV.add(P, lolVfxMat3Apply(rot, [v[0] * S[0], v[1] * S[1], v[2] * S[2]])));
+        const uvq = q.uv.map((u) => this.uvTransform(p, u, sysT));
+        b.quad(corners, uvq, [p.color], cell, lk, this.tmd ? this.multUvFor(p, q.uv) : null, pal, ero);
+      }
+    }
+  }
+  multUvFor(p, base) {
+    const t = this.tmd, ph = p.t || 0;
+    if (!p.multOff) { p.multOff = lolVfxSample(t.birthUVOffsetMult, ph, () => Math.random(), [0, 0]) || [0, 0]; p.multRate = lolVfxSample(t.birthUvScrollRateMult, ph, () => Math.random(), [0, 0]) || [0, 0]; }
+    const sc = lolVfxSample(t.uvScaleMult, ph, null, [1, 1]) || [1, 1], a = p.age || 0;
+    return base.map((q) => [q[0] * sc[0] + p.multOff[0] + a * p.multRate[0], q[1] * sc[1] + p.multOff[1] + a * p.multRate[1]]);
+  }
   multUv(p, sysT) {
     const t = this.tmd, ph = p.t || 0;
     if (!p.multOff) { p.multOff = lolVfxSample(t.birthUVOffsetMult, ph, () => Math.random(), [0, 0]) || [0, 0]; p.multRate = lolVfxSample(t.birthUvScrollRateMult, ph, () => Math.random(), [0, 0]) || [0, 0]; }
@@ -10077,7 +10124,8 @@ class LolVfxEmitter {
     const b = this.batch; b.begin();
     const e = this.def, type = this.primType;
     if (type === 'VfxPrimitiveAttachedMesh') { this.drawAttached(); b.end(); return; }
-    if (type === 'VfxPrimitiveNonRenderable' || type === 'VfxPrimitiveMesh' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
+    if (type === 'VfxPrimitiveMesh') { this.drawStandinMesh(sysT); b.end(); return; }
+    if (type === 'VfxPrimitiveNonRenderable' || type === 'VfxPrimitiveCameraSegmentBeam') { b.end(); return; }
     if (this.isTrail) { this.drawTrail(cam, sysT); b.end(); return; }
     for (const p of this.particles) {
       if (!p.world) continue;
@@ -13794,7 +13842,7 @@ function unitMarkEntries(c, unit, now) {
 // 발밑 "준비됨" 고리: 색과 이름
 function championReadyAura(c, now) {
   if (c.championId === 'yasuo' && c._yasuo && c._yasuo.qStacks >= 2 && c._yasuo.qStackExpiresAt > now) return { color: 0x7fd6ff, spin: 5 };
-  if (c.championId === 'yone' && c._yone && c._yone.qStacks >= 2 && c._yone.qStackExpiresAt > now) return { color: 0x8fb8ff, spin: 5 };
+  // 123차: 요네 Q3 준비는 원작 Q3_Ready_Buf(몸을 감싸 도는 바람)로 보여 준다 - 임의 발밑 고리는 쓰지 않는다
   if (c.championId === 'masteryi' && c._masteryi) {
     const d = c._champData(), n = (d && d.passive && d.passive.everyNAttacks) || 4;
     if ((c._masteryi.attackCount || 0) % n === n - 1) return { color: 0xf2c14e, spin: 3 };
@@ -24341,10 +24389,9 @@ const _yd = (a, b) => { const d = new THREE.Vector3(b.x - a.x, 0, b.z - a.z); re
 CharacterController.prototype._yorig_qStab = function(fx, origin, dir) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_Q1_Slash', origin, _yfxV(dir))], 1.0); };
 CharacterController.prototype._yorig_qHit = function(fx, pos) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_Q1_Tar', pos)], 1.0); };
 CharacterController.prototype._yorig_qReady = function(fx) {
-  // 122차: 원작 Q3_Ready_Buf(발밑 바람)를 Q3가 준비된 동안 붙인다. 파츠가 전부 메시(파일 없음)라 지금은 아래 근사 발밑 바람이 보인다.
+  // 123차: 원작 Q3_Ready_Buf(몸을 감싸 도는 바람) - 메시 파츠는 엔진의 원기둥 대체 모양에 원작 데이터로 그린다
   const self = this, ready = () => self._yone && self._yone.qStacks >= 2 && performance.now() < (self._yone.qStackExpiresAt || 0);
   const g = yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_Q3_Ready_Buf', this.root)], 6.5, () => !ready());
-  const r = this._yfx_qReady(fx); if (r) g.add(r); // 메시 파일이 없어 발밑 바람은 근사도 함께
   return g;
 };
 CharacterController.prototype._yorig_q3 = function(fx, origin, dir) {
@@ -24352,26 +24399,13 @@ CharacterController.prototype._yorig_q3 = function(fx, origin, dir) {
   const q = (this._champData() && this._champData().Q) || {};
   const total = lolRangeToWorld(q.missileRange || 1050), speed = lolRangeToWorld(q.dashSpeed || 1500);
   const mover = new THREE.Object3D(); mover.position.copy(o); mover.quaternion.copy(_yoneQuatFromDir(d)); scene.add(mover);
-  const sys = [this._yoneOrig('Yone_Base_Q3_Dash_Tell', o, d), this._yoneOrig('Yone_Base_Q3_Dash_Mis_Child', mover)];
+  const back = d.clone().negate(); // 123차: 투사체 시스템(Q3_Dash_Mis_Child)은 원작에서 진행 방향이 로컬 -Z(앞 초승달 EmitterPosition z=-120) - 예전엔 반대로 서서 초승달이 뒤를 봤다
+  const sys = [this._yoneOrig('Yone_Base_Q3_Dash_Tell', o, d), this._yoneOrig('Yone_Base_Q3_Dash_Mis_Child', mover, back)];
   const g = yoneOrigGroup(fx, sys, total / speed + 0.8);
-  // 121차: 원작 Q3의 흰 바람 줄기(Air/Temp_Mesh 메시 입자 - 메시 파일을 구할 수 없어 근사) - 돌진하는 요네를 감싸 뒤로 길게 흘러가는 흰 바람 띠
-  // (줄기는 멀리 날아가는 바람 미사일이 아니라 돌진하는 요네 몸을 감싼다)
-  const U = BASE_UNIT, streaks = new THREE.Group(); streaks.quaternion.copy(_yoneQuatFromDir(d)); scene.add(streaks); const self = this;
-  const dashSec = (this._yone && this._yone.qDashTravel && this._yone.qDashTravel.bodyDuration) || 0.3;
-  const tex = ['yone_base_air_trail.png', 'yone_base_air_streaks.png', 'yone_base_air_trail_center.png'];
-  for (let k = 0; k < 5; k++) {
-    const len = U * (3.2 + 0.6 * (k % 3)), wid = U * (0.55 + 0.12 * (k % 2));
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(wid, len), texFxMaterial(YFX(tex[k % 3]), { additive: true, color: new THREE.Color(1.6, 1.7, 1.8), opacity: 0 }));
-    m.rotation.x = -Math.PI / 2; m.rotation.z = (k - 2) * 0.12;
-    m.position.set((k - 2) * U * 0.28, U * (0.35 + 0.22 * (k % 3)), -len * 0.42); m.renderOrder = 6; m.userData.k = k; streaks.add(m);
-  }
   const t0 = performance.now();
-  fx.add({ obj: new THREE.Group(), life: total / speed + 0.8, onEnd: () => { if (mover.parent) mover.parent.remove(mover); if (streaks.parent) streaks.parent.remove(streaks); }, update: () => {
+  fx.add({ obj: new THREE.Group(), life: total / speed + 0.8, onEnd: () => { if (mover.parent) mover.parent.remove(mover); }, update: () => {
     const el = (performance.now() - t0) / 1000, dist = Math.min(total, el * speed); mover.position.set(o.x + d.x * dist, o.y, o.z + d.z * dist);
     if (dist >= total) for (const s of sys) if (s) s.stop(false);
-    if (self.root) streaks.position.set(self.root.position.x, 0, self.root.position.z);
-    const tEnd = dashSec, fade = el < 0.06 ? el / 0.06 : el > tEnd ? Math.max(0, 1 - (el - tEnd) / 0.2) : 1;
-    for (const m of streaks.children) { m.material.opacity = 0.85 * fade * (0.8 + 0.2 * Math.sin(el * 30 + m.userData.k * 1.7)); m.scale.y = 0.6 + 0.4 * Math.min(1, el / 0.12); }
   } });
   return g;
 };
@@ -24390,7 +24424,12 @@ CharacterController.prototype._yorig_wSlash = function(fx, origin, dir) {
 CharacterController.prototype._yorig_wHit = function(fx, pos) { return yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_W_Tar', pos)], 1.0); };
 CharacterController.prototype._yorig_wShield = function(fx) {
   const self = this;
-  const sys = [this._yoneOrig('Yone_Base_W_Shield', this.root)];
+  // 123차: 보호막은 몸(골반)을 따라간다 - W 모션이 몸을 옆으로 옮겨 발밑 기준이면 구체가 몸에서 비껴났다
+  const anchor = new THREE.Object3D(); scene.add(anchor); const pel = this.model && (this.model.getObjectByName('Pelvis') || this.model.getObjectByName('pelvis'));
+  const follow = () => { const v = new THREE.Vector3(); if (pel) pel.getWorldPosition(v); else if (self.root) v.copy(self.root.position); anchor.position.set(v.x, 0, v.z); if (self.root) anchor.quaternion.copy(self.root.quaternion); };
+  follow(); fx.add({ obj: new THREE.Group(), life: 1.6, onEnd: () => { if (anchor.parent) anchor.parent.remove(anchor); }, update: () => follow() });
+  this._yoneWShieldAnchor = anchor;
+  const sys = [this._yoneOrig('Yone_Base_W_Shield', anchor)];
   const approx = this._yfx_wShield(fx); // 구체(W_Shield.scb)는 메시라 근사 구체를 함께
   const g = yoneOrigGroup(fx, sys, 1.6); if (approx) g.add(approx); return g;
 };
@@ -24419,7 +24458,8 @@ CharacterController.prototype._yorig_eDetonate = function(fx, pos) { return yone
 CharacterController.prototype._yorig_rWindup = function(fx, origin, dir) {
   const d = _yfxV(dir); const r = (this._champData() && this._champData().R) || {};
   const g = yoneOrigGroup(fx, [this._yoneOrig('Yone_Base_R_Cas_Warning_Enemy', origin, d), this._yoneOrig('Yone_Base_R_Cas_Avatar', this.root, d)], (r.castTime || 0.75) + 0.2);
-  const approx = this._yfx_rWindup(fx, origin, dir); if (approx) g.add(approx); // 경고 띠(R_Cas_Warning_Enemy)는 메시 입자라 근사 띠
+  // 123차: 경고 띠는 원작 R_Cas_Warning_Enemy(R_Dash 메시 → 엔진의 바닥 띠 대체 모양)로 그리고, 원작 영상의 진한 자홍 단계가 약해 근사 띠를 함께
+  const approx = this._yfx_rWindup(fx, origin, dir); if (approx) g.add(approx);
   return g;
 };
 CharacterController.prototype._yorig_rSlash = function(fx, origin, blinkPos) {
@@ -24615,17 +24655,27 @@ CharacterController.prototype._yfx_wSlash = function(fx, origin, dir) {
   return g;
 };
 // 보호막 구체: 분홍빛 반투명 + 붉은 테두리(보호막이 있는 동안, 최대 1.5초).
+// 123차: 원작 W 보호막(W_Shield.scb 구체 - 파일 없음) 근사를 원작 영상 색으로: 가장자리가 진홍색으로 빛나고(시선각 테두리)
+// 안쪽은 어둡게 비치며 아래쪽에 보랏빛이 도는 구체. 예전 분홍 판(glow_solid·w_shield 분홍)은 원작보다 분홍빛이었다.
 CharacterController.prototype._yfx_wShield = function(fx) {
   const U = BASE_UNIT, self = this, g = new THREE.Group();
-  const bubble = texFxSprite(YFX('yone_base_glow_solid.png'), U * 2.2, { additive: true, color: new THREE.Color(1.1, 0.25, 0.55), opacity: 0 });
-  const shell = texFxSprite(YFX('yone_base_w_shield.png'), U * 2.3, { additive: true, color: new THREE.Color(1.9, 0.5, 0.9), opacity: 0 });
-  const rim = texFxSprite(YFX('yone_base_glow_ring_edge.png'), U * 2.3, { additive: true, color: new THREE.Color(2.0, 0.2, 0.3), opacity: 0 });
-  g.add(bubble, shell, rim);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uOp: { value: 0 }, uRim: { value: new THREE.Color(1.0, 0.07, 0.24) }, uIn: { value: new THREE.Color(0.10, 0.02, 0.10) }, uLow: { value: new THREE.Color(0.42, 0.12, 0.62) } },
+    vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vY; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = position.y; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform float uOp; uniform vec3 uRim; uniform vec3 uIn; uniform vec3 uLow; varying vec3 vN; varying vec3 vV; varying float vY;\n' +
+      'void main(){ float ndv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), rim = pow(1.0 - ndv, 2.2); float low = smoothstep(0.2, -0.9, vY);\n' +
+      ' vec3 c = mix(uIn, uLow, low * 0.6) + uRim * rim * 1.6; float a = clamp(0.28 + rim * 0.75, 0.0, 1.0) * uOp; gl_FragColor = vec4(c, a); }',
+    transparent: true, depthWrite: false, side: THREE.FrontSide,
+  });
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), mat); sphere.scale.setScalar(U * 1.1); sphere.renderOrder = 6;
+  const shell = texFxSprite(YFX('yone_base_w_shield.png'), U * 2.3, { additive: true, color: new THREE.Color(0.9, 0.06, 0.18), opacity: 0 }); // 원작 W_Shield 무늬(진홍)
+  g.add(sphere, shell);
   fx.add({ obj: g, life: 1.5, update: (e, dt, k) => {
     if (texFxOwnerGone(self)) { e.dead = true; return; }
-    g.position.set(self.root.position.x, U * 0.9, self.root.position.z);
+    const an = self._yoneWShieldAnchor && self._yoneWShieldAnchor.parent ? self._yoneWShieldAnchor.position : self.root.position;
+    g.position.set(an.x, U * 0.9, an.z);
     const a = (k < 0.08 ? k / 0.08 : k > 0.8 ? (1 - k) / 0.2 : 1);
-    bubble.material.opacity = 0.45 * a; shell.material.opacity = 0.7 * a; rim.material.opacity = 0.9 * a * (0.85 + 0.15 * Math.sin(performance.now() / 90));
+    mat.uniforms.uOp.value = 0.85 * a * (0.92 + 0.08 * Math.sin(performance.now() / 90)); shell.material.opacity = 0.35 * a;
   } });
   return g;
 };
