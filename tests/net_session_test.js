@@ -23,7 +23,7 @@ ctx.withCombatActor = (a, fn) => { ctx.actorLog.push(a); return fn(); };
 vm.createContext(ctx);
 let src = '';
 for (const f of ['src/session/entity_registry.js', 'src/session/game_commands.js', 'src/net/net_session.js', 'src/net/net_transport.js']) src += fs.readFileSync(path.join(ROOT, f), 'utf8') + '\n';
-src += ';globalThis.__t = { _netJitterBuffer, _netRenderTime, _netGuestDrain, _netProjPresent, _netRateControl, _netQueueSample, _netCodeHash, AutoNetClient, NET_MQTT_TOPIC, _netHistAt, _netRewound, MqttWs, _mqttPacket, _mqttStr, _mqttLen, _netTimeShift, _netApplyChampState, _netStatusFrom, _netDelta, _netSer, _netDeser, _netEffectiveIntent, _netReconcile, _netNewPred: (p) => ({ pos: p, intent: null, intentSeq: 0, hist: [], corr: new THREE.Vector3(), srv: null, follow: false, corrections: 0, snaps: 0 }), _netSampleAt, RemoteSession, _netHostOnMessage, assignEntityId, reserveEntityIds, entityId, findEntityById, getGameSession: () => gameSession, setGameSession: (s) => { gameSession = s; } };';
+src += ';globalThis.__t = { _netPredictTick, _netJitterBuffer, _netRenderTime, _netGuestDrain, _netProjPresent, _netRateControl, _netQueueSample, _netCodeHash, AutoNetClient, NET_MQTT_TOPIC, _netHistAt, _netRewound, MqttWs, _mqttPacket, _mqttStr, _mqttLen, _netTimeShift, _netApplyChampState, _netStatusFrom, _netDelta, _netSer, _netDeser, _netEffectiveIntent, _netReconcile, _netNewPred: (p) => ({ pos: p, intent: null, intentSeq: 0, hist: [], corr: new THREE.Vector3(), srv: null, follow: false, corrections: 0, snaps: 0 }), _netSampleAt, RemoteSession, _netHostOnMessage, assignEntityId, reserveEntityIds, entityId, findEntityById, getGameSession: () => gameSession, setGameSession: (s) => { gameSession = s; } };';
 vm.runInContext(src, ctx);
 const T = ctx.__t;
 
@@ -118,6 +118,29 @@ assert(st2.pred.corr.x === 0, '보정: 멈췄는데 방장 쪽은 아직 걷는 
 st2.pred.intentSeq = 9; st2.pred.intent = { kind: 'move', p: new V(0, 0, 0) }; st2.own = { x: 0, y: 0, z: 0, at: 10000 }; st2.pred.hist = [{ t: 9800, x: 30, z: 0 }];
 T._netReconcile(st2);
 assert(st2.pred.pos.x === 30, '보정: 방장이 내 최신 명령을 받기 전에는 비교하지 않는다');
+
+// 8-1) 105차: 방장 쪽에서 못 움직일 때(follow) - 기절은 천천히 되돌아가고, 돌진·넉백(dm)만 바짝 따라간다.
+//   흔들리는 와이파이에서 기절 직전 자리와 기절한 자리가 한꺼번에 와도(방장 쪽이 "움직이는 중"처럼 보여도) 순간 이동하지 않는다.
+{
+  const pos0 = new V(0, 0, 0); pos0.copy = function (o) { this.x = o.x; this.y = o.y; this.z = o.z; return this; };
+  const fakeC = { root: { position: pos0, quaternion: { setFromAxisAngle() {} } }, state: 'IDLE', stats: {} };
+  ctx.controller = fakeC;
+  const mk = (dm) => {
+    const st = { units: new Map(), pred: T._netNewPred(new V(0, 0, 0)), own: { x: 1.09, y: 0, z: 0, r: 0, at: 20000 }, ownPrev: { x: 0.5, y: 0, z: 0 }, gapAvg: 33 };
+    st.pred.srv = { ack: 1, fr: false, dm, ms: 3.25 }; // 이동 속도 325(LoL) - lolRangeToWorld 스텁은 1/100
+    return st;
+  };
+  realNow = 20000;
+  const dt = 1 / 12; // 느린 화면(12fps)
+  const stun = mk(false); T._netPredictTick(stun, dt);
+  const moved = stun.pred.pos.x;
+  assert(stun.pred.follow && moved > 0 && moved <= 3.25 * 2 * dt + 1e-9, '따라가기: 기절(강제 이동 아님)은 방장 쪽이 움직이는 중처럼 보여도 이동속도 2배 이하로 되돌아간다');
+  const dash = mk(true); T._netPredictTick(dash, dt);
+  assert(dash.pred.pos.x > 3.25 * 2 * dt, '따라가기: 돌진·넉백(dm)은 방장 움직임을 바짝 따라간다');
+  const still = mk(false); still.ownPrev = { x: 1.09, y: 0, z: 0 }; T._netPredictTick(still, dt);
+  assert(still.pred.pos.x <= 3.25 * 1.5 * dt + 1e-9, '따라가기: 방장 쪽이 멈춰 있으면 이동속도 1.5배 이하(103차 그대로)');
+  ctx.controller = undefined;
+}
 
 // 9) 100차: MQTT 패킷 - 길이(가변 길이 정수), PUBLISH 만들기 → 받는 쪽 해석(조각으로 나뉘어 와도)
 assert(JSON.stringify(T._mqttLen(0)) === '[0]' && JSON.stringify(T._mqttLen(127)) === '[127]' && JSON.stringify(T._mqttLen(128)) === '[128,1]' && JSON.stringify(T._mqttLen(16383)) === '[255,127]', 'MQTT: 남은 길이 가변 정수');

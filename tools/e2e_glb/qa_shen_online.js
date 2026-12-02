@@ -55,6 +55,11 @@ const LAG = Number(process.env.LAG || 60);
   // 1) 참가자 화면에 영혼의 검(방장이 만든 메시를 복제)이 보인다
   r.blade = await guest.evaluate(() => { const st = window.netState; return { mirrors: st.mirrors ? st.mirrors.size : 0, champ: window.controller.championId }; });
   check('guest: plays Shen and sees the Spirit Blade mirrored from the host', r.blade.champ === 'shen' && r.blade.mirrors >= 1);
+  // 111차: 참가자 화면에도 원작 검 이펙트(같은 메서드로 만든 검 자리 + Shen_Base_P_sword)가 있다
+  await guest.waitForFunction(() => window.lolVfx.systems.some((s) => /Shen_Base_P_sword/.test(s.def.particleName || '')), null, { timeout: 20000 }).catch(() => {});
+  r.bladeFx = await guest.evaluate(() => window.lolVfx.systems.map((s) => s.def.particleName).filter((n) => /Shen_Base_P_sword/.test(n || '')));
+  check('guest: the Spirit Blade is drawn with the original-format effect (Shen_Base_P_sword)', r.bladeFx.some((n) => /^Shen_Base_P_sword(_enemy)?$/.test(n)));
+  await guest.evaluate(() => { window.__seenFx = new Set(); const v = window.lolVfx, sp = v.spawn; v.spawn = function (n, o) { const s = sp.call(v, n, o); if (s) window.__seenFx.add(s.def.particleName); return s; }; });
   // 2) 참가자 E → 방장 화면의 가렌이 피해·도발, 참가자 기력이 줄었다가 회복
   const hostId = await guest.evaluate(() => window.netState.hostPuppet && window.__e2eEntityId(window.netState.hostPuppet));
   const hp0 = await host.evaluate(() => window.controller.hp);
@@ -74,6 +79,8 @@ const LAG = Number(process.env.LAG || 60);
     hostCd: await host.evaluate(() => window.__e2e.enemyBots[0].cooldowns.Q), hostMp: await host.evaluate(() => Math.round(window.__e2e.enemyBots[0].mp)), recall: await host.evaluate(() => !!window.__e2e.enemyBots[0]._shen.recall),
     lv: await host.evaluate(() => JSON.stringify(window.__e2e.enemyBots[0].skillLevels)), qUntil: await host.evaluate(() => window.__e2e.enemyBots[0]._shen.qUntil > 0) };
   check('guest Q: empowered attacks start on the host and the guest sees the same state', r.Q.host > 0 && r.Q.guest === r.Q.host);
+  r.guestFx = await guest.evaluate(() => [...window.__seenFx]);
+  check('guest: skill effects are replayed on the guest screen (E dash, Q trail on the blade, Q ready)', r.guestFx.includes('Shen_Base_E_mis') && r.guestFx.includes('Shen_Base_Q_mis_trail') && r.guestFx.some((n) => /Shen_Base_Q_ready/.test(n)));
   r.errors = errors; r.fails = fails;
   if (errors.length) fails.push('page errors');
   console.log(JSON.stringify(r, null, 1));

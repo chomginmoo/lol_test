@@ -297,6 +297,17 @@ const championAbilityDatabase = {
     R: { animationNames: ['Spell4'], animationPatterns: [/^spell4$/i], ultAttackClips: ['Attack1_Ult', 'Attack2_Ult'],
       substateLocomotion: { idleClips: ['Idle_Ult_Base'], moveClips: ['Run_Ult'] } },
   },
+  // 126차: 오른.glb(48클립, 사용자 제공). Q Spell1(0.4초), W Spell2(0.93초 - 불을 뿜는 동작), E Spell3(준비) → Spell3_Dash(돌진) →
+  // Spell3_Hit(지형에 부딪힘), R Spell4(소환), 재시전 Spell4_Charge(박치기 돌진) → Spell4_Hit. 평타 3개(+Crit).
+  ornn: {
+    idleAnimationNames: ['Idle1_Base'],
+    moveAnimationNames: ['Run_Base'],
+    attackAnimationNames: ['Attack1', 'Attack2', 'Attack3'],
+    Q: { animationNames: ['Spell1'], animationPatterns: [/^spell1$/i] },
+    W: { animationNames: ['Spell2'], animationPatterns: [/^spell2$/i] },
+    E: { animationNames: ['Spell3'], animationPatterns: [/^spell3$/i], dashClip: 'Spell3_Dash', hitClip: 'Spell3_Hit' },
+    R: { animationNames: ['Spell4'], animationPatterns: [/^spell4$/i], chargeClip: 'Spell4_Charge', hitClip: 'Spell4_Hit' },
+  },
   rammus: {
     idleAnimationNames: ['Idle1'],
     moveAnimationNames: ['Run'],

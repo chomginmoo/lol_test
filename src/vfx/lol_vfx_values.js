@@ -177,6 +177,12 @@ function lolVfxSampleShape(shape, phase, rand) {
     for (let i = 0; i < angles.length && i < axes.length; i++) rot = lolVfxMat3Mul(lolVfxAxisAngle(axes[i], lolVfxSample(angles[i], phase, () => rand(), 0) || 0), rot);
     return { offset: lolVfxMat3Apply(rot, off), raw: off, rot };
   }
+  // 107차: 이름이 해시로만 남은 모양(예: {ee39916f} - 닐라 Q·R에서 emitOffset만 가진 모양)은 생성 위치 이동만 적용한다.
+  //   예전엔 모르는 모양이라 0으로 봐서, 닐라 Q 빛줄기(emitOffset 앞 360)가 닐라 뒤까지 뻗었다.
+  if (t && /^(\{[0-9a-f]+\}|0x[0-9a-f]+)$/i.test(t) && shape.emitOffset != null) { // 해시 표기 둘 다({..}·읽은 뒤 0x..)
+    const off = Array.isArray(shape.emitOffset) ? shape.emitOffset.slice(0, 3) : (lolVfxSample(shape.emitOffset, phase, () => rand(), [0, 0, 0]) || [0, 0, 0]);
+    return { offset: off, raw: off, rot: I };
+  }
   if (t === 'VfxShapeBox') {
     const s = shape.Size || [0, 0, 0];
     const off = [(rand() * 2 - 1) * s[0], (rand() * 2 - 1) * s[1], fill ? (rand() * 2 - 1) * s[2] : s[2]];
