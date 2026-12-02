@@ -178,6 +178,12 @@ function updateSkillUI(cooldowns) {
       if (cdEl) cdEl.remove();
       slot.classList.add('ready');
     }
+    // 157차(원작): 재사용 대기 중이면 아이콘 흑백, 배운 스킬인데 마나가 모자라면 파랗게(대기 중이 아닐 때)
+    { const c = typeof controller !== 'undefined' ? controller : null, cooling = remaining > 0 && !(recast && !recast.keepCd);
+      slot.classList.toggle('cooling', cooling);
+      let oom = false;
+      if (c && !cooling && (c.skillLevels && c.skillLevels[key]) > 0 && c.maxMp > 0) { try { const cc = (typeof c._skillCostFor === 'function' && c._skillCostFor(key)) || (typeof SKILL_COST !== 'undefined' ? SKILL_COST[key] : null); oom = !!(cc && cc.mana > 0 && c.mp < cc.mana); } catch (e) {} }
+      slot.classList.toggle('oom', oom); }
     // 107차: 그웬 Q 가위질 중첩(0~4) 배지
     if (key === 'Q' && typeof controller !== 'undefined' && controller && controller.championId === 'gwen' && controller._gwen) {
       const st = controller._gwen, n = (st.snipsUntil || 0) > performance.now() ? (st.snips || 0) : 0;

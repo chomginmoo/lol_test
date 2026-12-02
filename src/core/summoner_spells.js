@@ -356,7 +356,7 @@ function updateSummonerUI(ctrl, force) {
   const markReady = ctrl._summonerMark && now < ctrl._summonerMark.expiresAt;
   const parts = SUMMONER_SLOTS.map((k) => {
     const r = Math.max(0, (s[k].readyAt - now) / 1000);
-    return `${k}:${s[k].id}:${r > 0 ? (r >= 1 ? Math.ceil(r) : r.toFixed(1)) : 0}:${s[k].id === 'mark' && markReady ? 'M' : ''}`;
+    return `${k}:${s[k].id}:${r > 0 ? Math.ceil(r * 10) : 0}:${s[k].id === 'mark' && markReady ? 'M' : ''}`; // 157차: 0.1초 단위로 갱신(시계 방향 덮개가 부드럽게)
   });
   const sig = parts.join('|');
   if (!force && sig === _summonerUiSig) return;
@@ -375,7 +375,8 @@ function updateSummonerUI(ctrl, force) {
     const cd = el.querySelector('.cd');
     const showCd = r > 0 && !recast;
     cd.style.display = showCd ? '' : 'none';
-    if (showCd) cd.textContent = r >= 1 ? Math.ceil(r) : r.toFixed(1);
+    if (showCd) { if (typeof applySkillCooldownSweep === 'function') applySkillCooldownSweep(cd, 'S' + k, r); else cd.textContent = r >= 1 ? Math.ceil(r) : r.toFixed(1); } // 157차: 스킬 칸과 같은 원작 덮개
+    el.classList.toggle('cooling', showCd);
     el.classList.toggle('ready', !showCd);
     el.classList.toggle('recast', !!recast);
   }

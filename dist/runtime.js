@@ -33823,6 +33823,12 @@ function updateSkillUI(cooldowns) {
       if (cdEl) cdEl.remove();
       slot.classList.add('ready');
     }
+    // 157차(원작): 재사용 대기 중이면 아이콘 흑백, 배운 스킬인데 마나가 모자라면 파랗게(대기 중이 아닐 때)
+    { const c = typeof controller !== 'undefined' ? controller : null, cooling = remaining > 0 && !(recast && !recast.keepCd);
+      slot.classList.toggle('cooling', cooling);
+      let oom = false;
+      if (c && !cooling && (c.skillLevels && c.skillLevels[key]) > 0 && c.maxMp > 0) { try { const cc = (typeof c._skillCostFor === 'function' && c._skillCostFor(key)) || (typeof SKILL_COST !== 'undefined' ? SKILL_COST[key] : null); oom = !!(cc && cc.mana > 0 && c.mp < cc.mana); } catch (e) {} }
+      slot.classList.toggle('oom', oom); }
     // 107차: 그웬 Q 가위질 중첩(0~4) 배지
     if (key === 'Q' && typeof controller !== 'undefined' && controller && controller.championId === 'gwen' && controller._gwen) {
       const st = controller._gwen, n = (st.snipsUntil || 0) > performance.now() ? (st.snips || 0) : 0;
@@ -41678,7 +41684,7 @@ function updateSummonerUI(ctrl, force) {
   const markReady = ctrl._summonerMark && now < ctrl._summonerMark.expiresAt;
   const parts = SUMMONER_SLOTS.map((k) => {
     const r = Math.max(0, (s[k].readyAt - now) / 1000);
-    return `${k}:${s[k].id}:${r > 0 ? (r >= 1 ? Math.ceil(r) : r.toFixed(1)) : 0}:${s[k].id === 'mark' && markReady ? 'M' : ''}`;
+    return `${k}:${s[k].id}:${r > 0 ? Math.ceil(r * 10) : 0}:${s[k].id === 'mark' && markReady ? 'M' : ''}`; // 157차: 0.1초 단위로 갱신(시계 방향 덮개가 부드럽게)
   });
   const sig = parts.join('|');
   if (!force && sig === _summonerUiSig) return;
@@ -41697,7 +41703,8 @@ function updateSummonerUI(ctrl, force) {
     const cd = el.querySelector('.cd');
     const showCd = r > 0 && !recast;
     cd.style.display = showCd ? '' : 'none';
-    if (showCd) cd.textContent = r >= 1 ? Math.ceil(r) : r.toFixed(1);
+    if (showCd) { if (typeof applySkillCooldownSweep === 'function') applySkillCooldownSweep(cd, 'S' + k, r); else cd.textContent = r >= 1 ? Math.ceil(r) : r.toFixed(1); } // 157차: 스킬 칸과 같은 원작 덮개
+    el.classList.toggle('cooling', showCd);
     el.classList.toggle('ready', !showCd);
     el.classList.toggle('recast', !!recast);
   }

@@ -709,6 +709,15 @@
   #hud.clarity .skillCost{ position:absolute; top:2px; right:3px; z-index:3; font:700 12px/1 'Spiegel',sans-serif; color:#f0f0f0; text-shadow:0 0 3px #000,0 1px 2px #000,0 0 2px #000; pointer-events:none; }
   #hud.clarity .spellSlot .key{ top:calc(100% + 3px) !important; left:1px !important; font:700 13px/1 'Beaufort for LOL', serif !important; color:#c8aa6e !important; }
   #hud.clarity .spellSlot{ overflow:visible !important; }
+  /* 157차: 원작 스킬 칸 상태 - 배우지 않음(흑백·어둡게), 재사용 대기(흑백 + 12시부터 시계 방향으로 걷히는 덮개 + 가운데 남은 초), 마나 부족(파랗게).
+     아이콘은 칸의 배경 그림이라 위에 덮은 막(::after)의 backdrop-filter로 그림만 흑백으로 바꾸고 글자(키·레벨·마나)는 그대로 둔다. */
+  #hud.clarity .skillSlot::after, #hud.clarity .spellSlot::after{ content:''; position:absolute; inset:0; z-index:0; pointer-events:none; }
+  #hud.clarity .skillSlot.unlearned::after{ -webkit-backdrop-filter:grayscale(1) brightness(0.42); backdrop-filter:grayscale(1) brightness(0.42); }
+  #hud.clarity .skillSlot.cooling::after, #hud.clarity .spellSlot.cooling::after{ -webkit-backdrop-filter:grayscale(1) brightness(0.8); backdrop-filter:grayscale(1) brightness(0.8); }
+  #hud.clarity .skillSlot.oom::after{ -webkit-backdrop-filter:grayscale(0.7) brightness(0.75); backdrop-filter:grayscale(0.7) brightness(0.75); background:rgba(30,90,220,0.38); }
+  #hud.clarity .skillSlot.unlearned .skillCost{ display:none; }
+  #hud.clarity .skillSlot .cd, #hud.clarity .spellSlot .cd{ z-index:2 !important; font:700 22px/1 'Spiegel','Noto Sans KR',sans-serif !important; color:#fff !important; text-shadow:0 0 4px #000,0 0 2px #000,0 1px 2px #000 !important; }
+  #hud.clarity .spellSlot .cd{ font-size:18px !important; background:transparent; }
   #hud.clarity #bars .barRegen{ font:700 12px/1 'Spiegel',sans-serif !important; color:#f0e6d2 !important; right:8px !important; }
   #hud.clarity #spellChangeBtn{ top:8px !important; }
   /* 118차: 원작 처치 알림 그림(assets/ux/announce - CommunityDragon ux/announcements/announcementicons.png에서 잘라 냄) */
@@ -35482,6 +35491,12 @@ function updateSkillUI(cooldowns) {
       if (cdEl) cdEl.remove();
       slot.classList.add('ready');
     }
+    // 157차(원작): 재사용 대기 중이면 아이콘 흑백, 배운 스킬인데 마나가 모자라면 파랗게(대기 중이 아닐 때)
+    { const c = typeof controller !== 'undefined' ? controller : null, cooling = remaining > 0 && !(recast && !recast.keepCd);
+      slot.classList.toggle('cooling', cooling);
+      let oom = false;
+      if (c && !cooling && (c.skillLevels && c.skillLevels[key]) > 0 && c.maxMp > 0) { try { const cc = (typeof c._skillCostFor === 'function' && c._skillCostFor(key)) || (typeof SKILL_COST !== 'undefined' ? SKILL_COST[key] : null); oom = !!(cc && cc.mana > 0 && c.mp < cc.mana); } catch (e) {} }
+      slot.classList.toggle('oom', oom); }
     // 107차: 그웬 Q 가위질 중첩(0~4) 배지
     if (key === 'Q' && typeof controller !== 'undefined' && controller && controller.championId === 'gwen' && controller._gwen) {
       const st = controller._gwen, n = (st.snipsUntil || 0) > performance.now() ? (st.snips || 0) : 0;
@@ -43337,7 +43352,7 @@ function updateSummonerUI(ctrl, force) {
   const markReady = ctrl._summonerMark && now < ctrl._summonerMark.expiresAt;
   const parts = SUMMONER_SLOTS.map((k) => {
     const r = Math.max(0, (s[k].readyAt - now) / 1000);
-    return `${k}:${s[k].id}:${r > 0 ? (r >= 1 ? Math.ceil(r) : r.toFixed(1)) : 0}:${s[k].id === 'mark' && markReady ? 'M' : ''}`;
+    return `${k}:${s[k].id}:${r > 0 ? Math.ceil(r * 10) : 0}:${s[k].id === 'mark' && markReady ? 'M' : ''}`; // 157차: 0.1초 단위로 갱신(시계 방향 덮개가 부드럽게)
   });
   const sig = parts.join('|');
   if (!force && sig === _summonerUiSig) return;
@@ -43356,7 +43371,8 @@ function updateSummonerUI(ctrl, force) {
     const cd = el.querySelector('.cd');
     const showCd = r > 0 && !recast;
     cd.style.display = showCd ? '' : 'none';
-    if (showCd) cd.textContent = r >= 1 ? Math.ceil(r) : r.toFixed(1);
+    if (showCd) { if (typeof applySkillCooldownSweep === 'function') applySkillCooldownSweep(cd, 'S' + k, r); else cd.textContent = r >= 1 ? Math.ceil(r) : r.toFixed(1); } // 157차: 스킬 칸과 같은 원작 덮개
+    el.classList.toggle('cooling', showCd);
     el.classList.toggle('ready', !showCd);
     el.classList.toggle('recast', !!recast);
   }
