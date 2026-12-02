@@ -1647,7 +1647,15 @@ function withCombatActor(actor, fn) {
 
 const __gcRealNow = (() => { const p = globalThis.performance; const f = p.now; return () => f.call(p); })(); // 실제 시간(덮어쓰기 전 원본)
 let __gcLostMs = 0, __gcPauseStartedAt = null, __gcLastRaw = null;
-function gameClockNow() { return (__gcPauseStartedAt != null ? __gcPauseStartedAt : __gcRealNow()) - __gcLostMs; }
+function __gcUnpinnedNow() { return (__gcPauseStartedAt != null ? __gcPauseStartedAt : __gcRealNow()) - __gcLostMs; }
+// 153차: 시뮬레이션 단계 안에서는 그 단계의 게임 시각을 돌려준다(아래 gameClockStepBegin). 밖에서는 지금 게임 시각.
+let __gcPinned = null, __gcLastHanded = -Infinity;
+function gameClockNow() {
+  if (__gcPinned != null) return __gcPinned;
+  const t = __gcUnpinnedNow();
+  if (t > __gcLastHanded) __gcLastHanded = t;
+  return t;
+}
 function gameClockSetPaused(p) {
   const t = __gcRealNow();
   if (p && __gcPauseStartedAt == null) __gcPauseStartedAt = t;
@@ -1659,6 +1667,50 @@ function gameClockFrame(maxStepMs = 50) {
   const raw = __gcRealNow();
   if (__gcLastRaw != null && __gcPauseStartedAt == null) { const d = raw - __gcLastRaw; if (d > maxStepMs) __gcLostMs += d - maxStepMs; }
   __gcLastRaw = raw;
+}
+/* 153차: 타이머를 시뮬레이션 단계 안에서 실행한다.
+ * 예전엔 setTimeout으로 예약한 일(스킬 지연 피해·상태 해제 등)이 브라우저 타이머로 프레임 사이 아무 때나 실행됐다. 그래서
+ *  - 한 프레임을 여러 단계(0.05초씩 최대 3번)로 나눠 돌릴 때 모든 단계가 같은 시각을 보고, 그 사이에 끼어야 할 타이머는
+ *    단계 순서와 상관없이 프레임 밖에서 실행됐다(느린 화면일수록 판정 순서가 어긋남).
+ *  - 같은 시각의 이동·충돌·피해 처리와 타이머의 앞뒤가 매번 달랐다.
+ * 이제 simulateStep이 단계마다 gameClockStepBegin(dt)을 불러 그 단계의 게임 시각을 정하고(앞 단계 + dt, 지금 시각을 넘지 않게,
+ * 뒤로 가지 않게), 시각이 된 타이머를 예약 시각·예약 순서대로 그 자리에서 실행한다. 단계 안에서는 performance.now()가 그 단계 시각이다.
+ * 시뮬레이션이 돌지 않을 때(로비·온라인 대전 참가자 화면·단위 테스트)는 예전처럼 브라우저 타이머에서 바로 실행한다. */
+const __gcReady = []; // 시각이 됐고 다음 단계에서 실행할 타이머 {id, due, fn, args, actor}(due·id 순)
+let __gcSimCursor = null, __gcSimLastRealAt = -Infinity, __gcReadyWatch = null;
+const __GC_SIM_ALIVE_MS = 250;
+function __gcSimRunning() { return __gcRealNow() - __gcSimLastRealAt < __GC_SIM_ALIVE_MS; }
+function __gcRunTimer(e) {
+  try { withCombatActor(e.actor, () => e.fn(...e.args)); } catch (err) { console.error('[게임 타이머] 실행 중 오류', err); }
+}
+function __gcEnqueueReady(e) {
+  let i = __gcReady.length;
+  while (i > 0 && (__gcReady[i - 1].due > e.due || (__gcReady[i - 1].due === e.due && __gcReady[i - 1].id > e.id))) i--;
+  __gcReady.splice(i, 0, e);
+  // 시뮬레이션이 멈춘 채(일시정지가 아닌데) 단계가 오지 않으면 여기서 실행한다 - 로비로 나가거나 참가자 화면으로 바뀐 경우.
+  if (!__gcReadyWatch) __gcReadyWatch = __hostSetTimeout(__gcReadyWatchdog, __GC_SIM_ALIVE_MS + 50);
+}
+function __gcReadyWatchdog() {
+  __gcReadyWatch = null;
+  if (!__gcReady.length) return;
+  if (!__gcSimRunning() && !gameClockIsPaused()) { const list = __gcReady.splice(0); for (const e of list) { __gcTimers.delete(e.id); __gcRunTimer(e); } }
+  if (__gcReady.length) __gcReadyWatch = __hostSetTimeout(__gcReadyWatchdog, __GC_SIM_ALIVE_MS + 50);
+}
+function gameClockStepBegin(dtSec) {
+  const raw = __gcUnpinnedNow();
+  let c = __gcSimCursor == null ? raw : __gcSimCursor + Math.max(0, dtSec) * 1000;
+  if (c > raw) c = raw;
+  // 밖(입력 처리 등)에서 이미 본 시각보다 뒤로 가지 않는다. 단 탭을 오래 가렸다 돌아와 게임 시계가 버린 시간만큼 당겨진
+  // 경우(본 시각이 지금보다 한참 뒤)는 지금 시각을 따른다 - 그러지 않으면 가렸던 시간만큼 게임이 멈춘다.
+  if (__gcLastHanded > raw + __GC_SIM_ALIVE_MS) __gcLastHanded = raw;
+  if (c < __gcLastHanded) c = __gcLastHanded;
+  if (raw - c > __GC_SIM_ALIVE_MS) c = raw;    // 오래 멈췄다 다시 돌면 지금 시각부터
+  __gcSimCursor = c; __gcPinned = c; __gcSimLastRealAt = __gcRealNow();
+  while (__gcReady.length && __gcReady[0].due <= c) { const e = __gcReady.shift(); __gcTimers.delete(e.id); __gcRunTimer(e); }
+}
+function gameClockStepEnd() {
+  if (__gcPinned != null && __gcPinned > __gcLastHanded) __gcLastHanded = __gcPinned;
+  __gcPinned = null;
 }
 const performance = { now: gameClockNow };
 try { globalThis.performance.now = gameClockNow; } catch (e) { /* 덮어쓸 수 없으면 번들 안에서만 게임 시계 */ }
@@ -1680,8 +1732,9 @@ const setTimeout = function setTimeout(fn, ms = 0, ...args) {
   const fire = () => {
     // 일시정지 중이거나(멈춘 시간만큼 뒤로 밀렸다) 아직 게임 시각이 안 됐으면 다시 기다린다.
     if (gameClockIsPaused()) { __gcTimers.set(id, __hostSetTimeout(fire, 50)); return; }
-    const left = due - gameClockNow();
+    const left = due - __gcUnpinnedNow(); // 153차: 내부 확인용 - '이미 본 시각'으로 치지 않는다
     if (left > 1) { __gcTimers.set(id, __hostSetTimeout(fire, left)); return; }
+    if (__gcSimRunning()) { __gcTimers.set(id, null); __gcEnqueueReady({ id, due, fn, args, actor }); return; } // 153차: 다음 시뮬레이션 단계에서 실행
     __gcTimers.delete(id);
     withCombatActor(actor, () => fn(...args));
   };
@@ -1696,10 +1749,15 @@ const setInterval = function setInterval(fn, ms = 0, ...args) {
 };
 const clearTimeout = function clearTimeout(id) {
   const h = __gcTimers.get(id);
-  if (h !== undefined) { __hostClearTimeout(h); __gcTimers.delete(id); } else if (!(id >= __GC_TIMER_BASE)) __hostClearTimeout(id);
+  if (h !== undefined) {
+    if (h === null) { const i = __gcReady.findIndex((e) => e.id === id); if (i >= 0) __gcReady.splice(i, 1); } // 실행 대기 중이던 타이머
+    else __hostClearTimeout(h);
+    __gcTimers.delete(id);
+  } else if (!(id >= __GC_TIMER_BASE)) __hostClearTimeout(id);
 };
 const clearInterval = function clearInterval(id) {
   const h = __gcTimers.get(id);
+  if (h === null) { clearTimeout(id); return; } // setTimeout 번호를 clearInterval로 지운 경우(브라우저도 허용)
   if (h !== undefined) { __hostClearInterval(h); __gcTimers.delete(id); } else if (!(id >= __GC_TIMER_BASE)) __hostClearInterval(id);
 };
 // 96차: 페이지 전체 타이머도 게임 시계로 - 번들 밖 코드(브라우저 점검 스크립트 등)의 대기도 같은 시계로 잰다.
@@ -2184,14 +2242,15 @@ function getDirection(source, target) {
 // 요청 5/13: 사거리 판정 시 공격자 크기도 함께 뺀다(기존엔 target.radius만
 // 뺐고 attacker 쪽은 항상 0 취급이었다). attacker.collisionRadius가 아직
 // 없는 호출부(월드 오브젝트 등)는 기존과 동일하게 0으로 안전하게 폴백한다.
-function isInAttackRange(attacker, target) {
+// 153차: bonusWorld - 이번 판정에만 더하는 사거리(세트 왼손·다리우스 W). 예전엔 호출하는 쪽이 stats.attackRange를 잠깐 늘렸다 되돌렸다.
+function isInAttackRange(attacker, target, bonusWorld = 0) {
   if (!attacker || !target) return false;
   // stats.attackRange는 computeChampionStats()에서 이미 LoL→World로 한 번
   // 변환된 값이므로(생성자 기본값 ATTACK_RANGE도 원래부터 world-scale),
   // 여기서는 isInRange()의 LoL 변환을 거치지 않고 Effective Distance와
   // 직접 비교한다 - 이중 변환을 방지한다.
   // 44차: 레넥톤 R 사거리 +25는 recomputeStats()가 이미 stats.attackRange에 넣는다 - 여기서 또 더해 +50이 되던 것을 뺐다.
-  return getEffectiveDistance(attacker, target) <= attacker.stats.attackRange;
+  return getEffectiveDistance(attacker, target) <= attacker.stats.attackRange + (bonusWorld > 0 ? bonusWorld : 0);
 }
 
 // 44차: 원거리 평타 여부 - 원작 기준 기본 사거리 300 초과. 예전엔 world 단위 stats.attackRange(최대 약 5)를 LoL 단위
@@ -2752,15 +2811,20 @@ function clearStatus(target, id) {
   if (!target || !target.statusEffects) return;
   target.statusEffects = target.statusEffects.filter((e) => e.id !== id);
 }
+// 153차: 매 프레임 유닛마다 여러 번 불리는 함수라 콜백(클로저)을 만들지 않고 반복문으로 찾는다(동작 같음).
 function hasStatus(target, type) {
-  if (!target || !target.statusEffects) return false;
+  const list = target && target.statusEffects;
+  if (!list || !list.length) return false;
   const now = performance.now();
-  return target.statusEffects.some((e) => e.type === type && e.expiresAt > now);
+  for (let i = 0; i < list.length; i++) { const e = list[i]; if (e.type === type && e.expiresAt > now) return true; }
+  return false;
 }
 function getStatus(target, id) {
-  if (!target || !target.statusEffects) return null;
+  const list = target && target.statusEffects;
+  if (!list || !list.length) return null;
   const now = performance.now();
-  return target.statusEffects.find((e) => e.id === id && e.expiresAt > now) || null;
+  for (let i = 0; i < list.length; i++) { const e = list[i]; if (e.id === id && e.expiresAt > now) return e; }
+  return null;
 }
 function getSlowPercent(target) {
   if (!target || !target.statusEffects) return 0;
@@ -3224,8 +3288,14 @@ function isSilenced(target) { return hasStatus(target, 'SILENCE'); }
 function isStunned(target) {
   // 공포(FEAR, 벡스 패시브)도 매혹처럼 행동을 막고 강제로 이동시킨다(시전자에게서 멀어짐).
   // 83차: 도발(TAUNT)은 여기서 뺐다 - 원작에서 도발된 유닛은 시전자를 "기본 공격"한다(스킬·아이템·자유 이동만 막힘).
-  return hasStatus(target, 'STUN') || hasStatus(target, 'STASIS') || hasStatus(target, 'KNOCKUP') || hasStatus(target, 'SUPPRESSION') || hasStatus(target, 'CHARM') || hasStatus(target, 'FEAR');
+  // 153차: 상태 목록을 한 번만 훑는다(예전엔 종류마다 한 번씩 6번).
+  const list = target && target.statusEffects;
+  if (!list || !list.length) return false;
+  const now = performance.now();
+  for (let i = 0; i < list.length; i++) { const e = list[i]; if (e.expiresAt > now && STUN_LIKE_STATUS[e.type]) return true; }
+  return false;
 }
+const STUN_LIKE_STATUS = { STUN: true, STASIS: true, KNOCKUP: true, SUPPRESSION: true, CHARM: true, FEAR: true };
 function isRooted(target) { return hasStatus(target, 'ROOT'); }
 function isTaunted(target) { return hasStatus(target, 'TAUNT'); }
 // 도발한 시전자(살아 있으면). 도발된 유닛의 공격 대상은 이것으로 고정된다.
@@ -9199,6 +9269,53 @@ const VFX_TEXTURES = {
   target:     generateRingTexture(0xffffff),
 };
 
+
+/* ===== src/rendering/flat_decal_single_pass.js ===== */
+/* ============================================================
+   153차: 납작한 반투명 양면 표시를 한 번에 그리기
+   ------------------------------------------------------------
+   three.js는 반투명(transparent) + 양면(DoubleSide) 재질을 뒷면·앞면 두 번에 나눠 그리고, 그때마다 재질을 "바뀜"으로
+   표시해(needsUpdate) 셰이더 설정을 다시 맞춘다 - 재질 하나당 매 프레임 두 번. 둥근 물체의 앞뒤 순서를 맞추려는 것인데,
+   바닥에 까는 고리·원판(사거리 표시, 회복 유물 받침, 럭스 E 영역 등)처럼 납작한 모양은 앞뒤가 겹치지 않아 한 번에 그려도
+   똑같이 보인다. 그런 재질에 forceSinglePass를 켠다(점검: 전투 중 프레임마다 생기던 셰이더 설정 계산이 사라졌다).
+   - 납작한지: 경계 상자의 가장 얇은 변이 가장 긴 변의 2% 이하(평면·원판·고리, 높이 0.05짜리 원기둥 판 등).
+   - 같은 재질이 납작하지 않은 물체에도 쓰이면 켜지 않는다(이미 켰으면 되돌린다).
+   - 새로 생긴 이펙트도 잡도록 0.5초마다 장면을 훑는다(이미 본 기하는 결과를 기억).
+   ============================================================ */
+const FLAT_DECAL_SCAN_MS = 500;
+let _flatDecalLastScan = -Infinity;
+function _isFlatGeometry(geo) {
+  if (!geo) return false;
+  if (geo.userData && geo.userData.__flatDecal != null) return geo.userData.__flatDecal;
+  let flat = false;
+  try {
+    if (!geo.boundingBox && typeof geo.computeBoundingBox === 'function') geo.computeBoundingBox();
+    const b = geo.boundingBox;
+    if (b && isFinite(b.min.x)) {
+      const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
+      const big = Math.max(sx, sy, sz), small = Math.min(sx, sy, sz);
+      flat = big > 0 && small <= big * 0.02;
+    }
+  } catch (e) { flat = false; }
+  if (geo.userData) geo.userData.__flatDecal = flat;
+  return flat;
+}
+function markFlatDecalsSinglePass(root, nowMs) {
+  if (!root || typeof THREE === 'undefined') return;
+  if (nowMs - _flatDecalLastScan < FLAT_DECAL_SCAN_MS) return;
+  _flatDecalLastScan = nowMs;
+  root.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : null;
+    const n = mats ? mats.length : 1;
+    for (let i = 0; i < n; i++) {
+      const m = mats ? mats[i] : o.material;
+      if (!m || !m.transparent || m.side !== THREE.DoubleSide || m.__flatDecalMixed) continue;
+      if (_isFlatGeometry(o.geometry)) { if (!m.forceSinglePass) { m.forceSinglePass = true; m.__flatDecalSet = true; } }
+      else { m.__flatDecalMixed = true; if (m.__flatDecalSet) { m.forceSinglePass = false; m.__flatDecalSet = false; } }
+    }
+  });
+}
 
 /* ===== src/vfx/lol_vfx_defaults.js ===== */
 // 89차: tools/gen_lol_vfx_defaults.py가 lol-meta-wiki의 meta.db.json에서 만든 표 - 손으로 고치지 말 것.
@@ -17139,7 +17256,7 @@ CharacterController.prototype.updateMovement = function(dt) {
     // 83차: 이동 중에 기절·속박 등이 걸리면 그 자리에서 멈춘다(예전엔 moveTo에서만 막아 걷던 걸음은 계속됐다).
     if ((typeof isCrowdControlled === 'function' && isCrowdControlled(this)) || (typeof isRooted === 'function' && isRooted(this))) return;
     const pos = this.root.position;
-    const toTarget = new THREE.Vector3().subVectors(this.targetPos, pos);
+    const toTarget = (this._moveScratch || (this._moveScratch = new THREE.Vector3())).subVectors(this.targetPos, pos); // 153차: 매 프레임 새 벡터를 만들지 않는다
     toTarget.y = 0;
     const dist = toTarget.length();
     // 152차: 가는 길을 막는 구조물·챔피언을 접선 방향으로 돌아간다(목적지 옆 유닛에 막혔으면 그 자리에서 도착).
@@ -17248,9 +17365,12 @@ CharacterController.prototype.updateTargetChase = function() {
 const LOCOMOTION_TURN_RATE = Math.PI / 0.1;
 CharacterController.prototype.faceDirection = function(dir, dt) {
     if (dir.lengthSq() < 1e-6) return;
-    const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1), dir.clone().normalize());
-    this.root.quaternion.rotateTowards(targetQuat, LOCOMOTION_TURN_RATE * dt);
+    // 153차: 매 프레임 쓰는 계산용 객체는 미리 만들어 둔 것을 다시 쓴다.
+    const S = _faceScratch || (_faceScratch = { q: new THREE.Quaternion(), fwd: new THREE.Vector3(0, 0, 1), d: new THREE.Vector3() });
+    S.q.setFromUnitVectors(S.fwd, S.d.copy(dir).normalize());
+    this.root.quaternion.rotateTowards(S.q, LOCOMOTION_TURN_RATE * dt);
 };
+let _faceScratch = null;
 // 이동 애니메이션 재생 속도를 실제 이동 속도에 맞춘다(발 미끄러짐 방지). 기준은 버프·둔화 없는 기본 이동 속도
 // (= 1.0배). 이동 속도가 충분히 빨라지면 GLB에 들어 있는 원작 빠른 달리기 클립(Run_Haste 등)으로 바꾼다.
 // 원작의 전환 기준·재생 배율은 공개 자료에 없어 근사값이다: 기본의 1.3배 이상에서 빠른 달리기(1.2배 미만이면 복귀),
@@ -17345,11 +17465,8 @@ CharacterController.prototype._dariusWRangeBonusWorld = function() {
 // 세트 왼손·다리우스 W 사거리 보너스까지 넣은 평타 사거리 판정. 44차: 쫓아가다 멈추는 판정(updateTargetChase)과
 // 휘두르기 판정(_tryEngageTarget)이 같은 값을 쓰게 한다 - 예전엔 쫓아갈 때 보너스를 빼고 봐서 기본 사거리까지 걸어 들어갔다.
 CharacterController.prototype._isInAttackRangeWithBonus = function(target) {
-    const rangeBonus = this._settLeftHandRangeBonusWorld() + this._dariusWRangeBonusWorld();
-    if (rangeBonus > 0) this.stats.attackRange += rangeBonus;
-    const inRange = isInAttackRange(this, target);
-    if (rangeBonus > 0) this.stats.attackRange -= rangeBonus; // 판정 직후 즉시 원상복구 - 사거리 표시 링 등 다른 시스템에 영향 주지 않음
-    return inRange;
+    // 153차: 스탯을 잠깐 바꿨다 되돌리지 않고 보너스를 판정에만 더한다(판정 도중 예외가 나면 사거리가 영영 늘어난 채 남을 수 있었다).
+    return isInAttackRange(this, target, this._settLeftHandRangeBonusWorld() + this._dariusWRangeBonusWorld());
 };
 CharacterController.prototype._tryEngageTarget = function() {
     if (!this.currentTarget || this.currentTarget.hp <= 0 || this.currentTarget.isUntargetable || (typeof canRealmInteract === 'function' && !canRealmInteract(this, this.currentTarget))) { this.currentTarget = null; this.isChasing = false; return; } // 94차: 비대상도 놓는다
@@ -17530,12 +17647,15 @@ function _isDisplaced(u) {
 }
 
 // 몸으로 길을 막는 유닛: 챔피언(플레이어·적/아군 봇)과 허수아비(가운데·설치한 적 허수아비, 아군 허수아비).
+// 153차: 매 프레임 유닛마다 불린다 - 돌려받은 배열은 다음 호출에서 다시 쓰므로 바로 훑고 버린다(붙잡아 두지 말 것).
+const _bodyBlockersBuf = [];
 function listBodyBlockers() {
-  const out = [];
-  if (typeof listChampionUnits === 'function') for (const c of listChampionUnits()) if (c) out.push(c);
+  const out = _bodyBlockersBuf; out.length = 0;
+  if (typeof controller !== 'undefined' && controller) out.push(controller);
+  if (typeof enemyBots !== 'undefined' && enemyBots) for (let i = 0; i < enemyBots.length; i++) if (enemyBots[i]) out.push(enemyBots[i]);
   if (typeof dummy !== 'undefined' && dummy) out.push(dummy);
-  if (typeof placedDummies !== 'undefined' && placedDummies) for (const d of placedDummies) if (d) out.push(d);
-  if (typeof placedAllies !== 'undefined' && placedAllies) for (const a of placedAllies) if (a) out.push(a);
+  if (typeof placedDummies !== 'undefined' && placedDummies) for (let i = 0; i < placedDummies.length; i++) if (placedDummies[i]) out.push(placedDummies[i]);
+  if (typeof placedAllies !== 'undefined' && placedAllies) for (let i = 0; i < placedAllies.length; i++) if (placedAllies[i]) out.push(placedAllies[i]);
   return out;
 }
 function _blocksBody(self, u) {
@@ -17556,7 +17676,9 @@ function _bodyCollisionOff(ctrl) {
 function resolveChampionBodyCollisions(ctrl) {
   if (_bodyCollisionOff(ctrl)) return;
   const pos = ctrl.root.position, r = _moveBodyRadius(ctrl), walking = _isWalking(ctrl);
-  for (const u of listBodyBlockers()) {
+  const blockers = listBodyBlockers();
+  for (let bi = 0; bi < blockers.length; bi++) {
+    const u = blockers[bi];
     if (!_blocksBody(ctrl, u)) continue;
     let share;
     if (walking) share = 1;
@@ -17577,23 +17699,34 @@ function resolveChampionBodyCollisions(ctrl) {
 }
 
 // 이동 장애물 목록: 구조물(파괴된 잔해 포함 - 기존 충돌과 같다) + 몸으로 막는 유닛.
+// 153차: 장애물 칸 객체는 모아 두고 다시 쓴다(매 프레임 새로 만들지 않음). 돌려받은 목록은 다음 호출 전까지만 유효.
+const _obsPool = [], _obsList = [];
+function _pushObstacle(unit, x, z, r, body) {
+  let o = _obsPool[_obsList.length];
+  if (!o) { o = { unit: null, x: 0, z: 0, r: 0, body: false }; _obsPool.push(o); }
+  o.unit = unit; o.x = x; o.z = z; o.r = r; o.body = body;
+  _obsList.push(o);
+}
 function _moveObstacles(ctrl) {
-  const out = [];
+  _obsList.length = 0;
   const self = _moveBodyRadius(ctrl), margin = lolRangeToWorld(AVOID_MARGIN_LOL);
   if (typeof minionStructureList === 'function') {
-    for (const s of minionStructureList()) {
-      const p = getWorldPosition(s);
-      if (p) out.push({ unit: s, x: p.x, z: p.z, r: (s.collisionRadius || s.radius || 0) + self + margin, body: false });
+    const structs = minionStructureList();
+    for (let i = 0; i < structs.length; i++) {
+      const s = structs[i], p = getWorldPosition(s);
+      if (p) _pushObstacle(s, p.x, p.z, (s.collisionRadius || s.radius || 0) + self + margin, false);
     }
   }
   if (!_bodyCollisionOff(ctrl)) {
-    for (const u of listBodyBlockers()) {
+    const blockers = listBodyBlockers();
+    for (let i = 0; i < blockers.length; i++) {
+      const u = blockers[i];
       if (u === ctrl.currentTarget || !_blocksBody(ctrl, u)) continue;
       const p = getWorldPosition(u);
-      out.push({ unit: u, x: p.x, z: p.z, r: _moveBodyRadius(u) + self + margin, body: true });
+      _pushObstacle(u, p.x, p.z, _moveBodyRadius(u) + self + margin, true);
     }
   }
-  return out;
+  return _obsList;
 }
 function _insideOtherObstacle(obs, skip, x, z) {
   for (const o of obs) if (o !== skip && Math.hypot(x - o.x, z - o.z) < o.r) return true;
@@ -35733,17 +35866,28 @@ function notifyChampionAttackedChampion(attacker, victim) {
 // 넥서스까지 바로 때릴 수 있었다. 억제기가 다시 살아나면 넥서스 포탑도 다시 보호된다.
 function isStructureProtected(s) {
   if (!s || !s.team || s.destroyed) return false;
-  const team = s.team;
-  const alive = (pred) => turrets.some((t) => t.team === team && !t.destroyed && pred(t));
-  const inhibAlive = inhibitorBuildings.some((i) => i.team === team && !i.destroyed);
+  // 153차: 미니언마다 매 프레임 여러 번 불린다 - 콜백을 만들지 않고 반복문으로 센다(규칙 같음).
+  const team = s.team, T = TURRET_TYPE;
+  let outer = false, inhibT = false, nonWell = false;
+  for (let i = 0; i < turrets.length; i++) {
+    const t = turrets[i];
+    if (t.team !== team || t.destroyed) continue;
+    if (t.type === T.OUTER1) outer = true;
+    else if (t.type === T.INHIBITOR) inhibT = true;
+    if (t.type !== T.NEXUS_WELL) nonWell = true;
+  }
   if (s.isTurret) {
-    if (s.type === TURRET_TYPE.OUTER1 || s.type === TURRET_TYPE.NEXUS_WELL) return false;
-    if (s.type === TURRET_TYPE.INHIBITOR) return alive((t) => t.type === TURRET_TYPE.OUTER1);
-    if (s.type === TURRET_TYPE.NEXUS_TWIN) return alive((t) => t.type === TURRET_TYPE.OUTER1 || t.type === TURRET_TYPE.INHIBITOR) || inhibAlive;
+    if (s.type === T.OUTER1 || s.type === T.NEXUS_WELL) return false;
+    if (s.type === T.INHIBITOR) return outer;
+    if (s.type === T.NEXUS_TWIN) {
+      if (outer || inhibT) return true;
+      for (let i = 0; i < inhibitorBuildings.length; i++) { const b = inhibitorBuildings[i]; if (b.team === team && !b.destroyed) return true; }
+      return false;
+    }
     return false;
   }
-  if (s.isInhibitor) return alive((t) => t.type === TURRET_TYPE.OUTER1 || t.type === TURRET_TYPE.INHIBITOR);
-  if (s.isNexus) return alive((t) => t.type !== TURRET_TYPE.NEXUS_WELL); // 넥서스 포탑까지 다 깨지면(그 뒤 억제기가 살아나도) 공격 가능
+  if (s.isInhibitor) return outer || inhibT;
+  if (s.isNexus) return nonWell; // 넥서스 포탑까지 다 깨지면(그 뒤 억제기가 살아나도) 공격 가능
   return false;
 }
 function isValidTurretTarget(turret, target) {
@@ -37783,7 +37927,11 @@ function canMinionAcquire(minion, target) {
 }
 function getMinionEnemyChampions(minion) {
   // 95차: 상대 팀 챔피언 모두(적 챔피언 봇 포함). 생존·대상 지정 가능 여부는 쓰는 쪽(canMinionAcquire 등)이 본다.
-  return (typeof listChampionUnits === 'function' ? listChampionUnits() : []).filter((c) => c && c.team && c.team !== minion.team);
+  const out = typeof listChampionUnits === 'function' ? listChampionUnits() : []; // 153차: 새 배열이므로 제자리에서 거른다(filter 배열·콜백을 만들지 않음)
+  let n = 0;
+  for (let i = 0; i < out.length; i++) { const c = out[i]; if (c && c.team && c.team !== minion.team) out[n++] = c; }
+  out.length = n;
+  return out;
 }
 function closestAcquirable(minion, candidates) {
   let best = null, bestDist = Infinity;
@@ -37821,6 +37969,13 @@ function minionTargetRank(minion, u, now) {
   if (isChampionLike(u)) return 7;
   return 9;
 }
+let _mtBest = null, _mtRank = 99, _mtDist = Infinity;
+function _minionIgnores(minion, u, now) { return !!u && u === minion._ignoreTarget && now < (minion._ignoreTargetUntil || 0); }
+function _mtConsider(minion, u, now, pos) {
+  const r = minionTargetRank(minion, u, now);
+  const up = getWorldPosition(u), dx = pos.x - up.x, dz = pos.z - up.z, d = Math.sqrt(dx * dx + dz * dz);
+  if (r < _mtRank || (r === _mtRank && d < _mtDist)) { _mtBest = u; _mtRank = r; _mtDist = d; }
+}
 function getMinionAttackTarget(minion) {
   if (minion.isDead) return null;
   // 83차: 도발되면 시전자만 공격한다(원작).
@@ -37841,22 +37996,18 @@ function getMinionAttackTarget(minion) {
       minion.attackTarget = null; minion._engageTarget = null;
     }
   } else minion._engageTarget = null;
-  const ignoredNow = (u) => u && u === minion._ignoreTarget && now < (minion._ignoreTargetUntil || 0);
   const ignoreChamps = false;
   // 후보: 인식 범위 안 적 미니언·챔피언 + 공격 사거리 안 적 포탑(4순위용)
-  let best = null, bestRank = 99, bestDist = Infinity;
-  const consider = (u) => {
-    const r = minionTargetRank(minion, u, now);
-    const d = getHorizontalDistance(pos, getWorldPosition(u));
-    if (r < bestRank || (r === bestRank && d < bestDist)) { best = u; bestRank = r; bestDist = d; }
-  };
-  for (const m of minionsNear(pos, _minionGridCellSize())) if (m !== minion && m.team !== minion.team && !m.isDead && !ignoredNow(m) && canMinionAcquire(minion, m)) consider(m); // 95차: 격자 후보
-  for (const c of getMinionEnemyChampions(minion)) if (!ignoredNow(c) && (canMinionAcquire(minion, c) || (minion._callForHelp && minion._callForHelp.target === c && now < minion._callForHelp.until))) consider(c);
+  // 153차: 미니언마다 매 프레임 불린다 - 후보 비교용 클로저를 만들지 않고 모듈 변수(_mtBest 등)에 모은다(규칙 같음).
+  _mtBest = null; _mtRank = 99; _mtDist = Infinity;
+  for (const m of minionsNear(pos, _minionGridCellSize())) if (m !== minion && m.team !== minion.team && !m.isDead && !_minionIgnores(minion, m, now) && canMinionAcquire(minion, m)) _mtConsider(minion, m, now, pos); // 95차: 격자 후보
+  for (const c of getMinionEnemyChampions(minion)) if (!_minionIgnores(minion, c, now) && (canMinionAcquire(minion, c) || (minion._callForHelp && minion._callForHelp.target === c && now < minion._callForHelp.until))) _mtConsider(minion, c, now, pos);
   const engagedTurret = findTurretAttackingAllyMinion(minion);
-  if (engagedTurret) consider(engagedTurret);
+  if (engagedTurret) _mtConsider(minion, engagedTurret, now, pos);
   // 지금 대상 유지(같거나 더 높은 순위면)
   const cur = minion.attackTarget;
-  if (cur && !ignoredNow(cur)) {
+  const best = _mtBest, bestRank = _mtRank; _mtBest = null;
+  if (cur && !_minionIgnores(minion, cur, now)) {
     // 86차: 이미 잡은 대상은 인식 범위를 벗어나도 살아 있는 동안 계속 쫓는다(4초 동안 못 때리면 위에서 포기).
     const curOk = cur.isStructure ? isValidMinionTarget(minion, cur) : isAliveEnemyForMinion(minion, cur);
     // 86차(PC 위키 Minion): 대상을 정하면 "더 높은 우선순위"가 나타날 때만 바꾼다(같은 순위끼리는 바꾸지 않음).
@@ -37936,7 +38087,7 @@ function resolvePlayerMinionCollisions(ctrl) {
     const mp = m.mesh.position;
     let dx = pos.x - mp.x, dz = pos.z - mp.z;
     const minDist = pr + lolRangeToWorld(MINION_PATHING_RADIUS_LOL[m.type] || 35.7);
-    let d = Math.hypot(dx, dz);
+    let d = _hyp2(dx, dz);
     if (d >= minDist) continue;
     if (d < 1e-4) { dx = 1; dz = 0; d = 1; }
     const overlap = minDist - d;
@@ -38003,7 +38154,7 @@ function computeFriendlySeparation(minion) {
 // 59차: 모델이 (dx, dz) 방향을 보게 한다. lookAt은 월드 좌표를 받으므로 바깥 group의 월드 위치 기준으로 계산한다(예전엔
 // 로컬 위치(0,0,0) + 방향을 넘겨 엉뚱한 곳을 봤다). 사용자 제공 GLB는 두 팀 모두 +Z가 정면이라 팀별 보정이 필요 없다.
 function faceMinionToward(minion, dx, dz) {
-  if (!minion.body || Math.hypot(dx, dz) < 1e-6) return;
+  if (!minion.body || _hyp2(dx, dz) < 1e-6) return;
   const p = minion.mesh.position;
   if (minion.body === minion.mesh) return;
   // 151차(최적화): 예전엔 매 프레임 미니언 모델 전체(뼈 포함) 행렬 갱신 + lookAt을 했다(프로파일: 미니언 이동의 대부분).
@@ -38024,7 +38175,7 @@ function computeStructureAvoidance(minion, dirX, dirZ) {
   for (const s of minionStructureList()) {
     if (minion.attackTarget === s) continue; // 때리러 가는 구조물은 피하지 않는다
     const sp = getWorldPosition(s);
-    const vx = sp.x - p.x, vz = sp.z - p.z, d = Math.hypot(vx, vz);
+    const vx = sp.x - p.x, vz = sp.z - p.z, d = _hyp2(vx, vz);
     const R = (s.collisionRadius || s.radius || 0) + minion.collisionRadius;
     const margin = 1.6;
     if (d < 1e-4 || d > R + margin) continue;
@@ -38037,8 +38188,11 @@ function computeStructureAvoidance(minion, dirX, dirZ) {
     const w = along * (1 - Math.max(0, d - R) / margin) * 2.2;
     ax += tx * w; az += tz * w;
   }
-  return { x: ax, z: az };
+  const out = _structAvoidOut; out.x = ax; out.z = az; return out; // 153차: 부르는 쪽이 바로 쓰고 버린다 - 같은 객체를 다시 쓴다
 }
+const _structAvoidOut = { x: 0, z: 0 };
+// 153차: 미니언 이동처럼 매 프레임 수백 번 도는 곳의 2차원 길이(Math.hypot보다 가볍다).
+function _hyp2(x, z) { return Math.sqrt(x * x + z * z); }
 function minionSkipPassedWaypoints(minion, waypoints) {
   const p = minion.mesh.position;
   for (let guard = 0; guard < 8 && minion.waypointIndex < waypoints.length; guard++) {
@@ -38047,7 +38201,7 @@ function minionSkipPassedWaypoints(minion, waypoints) {
     // 진행 방향: 이전 → 지금 웨이포인트(처음이면 지금 → 다음)
     let dx, dz;
     if (prev) { dx = cur.x - prev.x; dz = cur.z - prev.z; } else if (next) { dx = next.x - cur.x; dz = next.z - cur.z; } else return;
-    const l = Math.hypot(dx, dz); if (l < 1e-4) { minion.waypointIndex++; continue; }
+    const l = _hyp2(dx, dz); if (l < 1e-4) { minion.waypointIndex++; continue; }
     const ahead = ((p.x - cur.x) * dx + (p.z - cur.z) * dz) / l; // + 이면 이 웨이포인트보다 앞(지나감)
     if (ahead > -0.6) minion.waypointIndex++; else return;
   }
@@ -38057,7 +38211,7 @@ function updateMinionMovement(minion, dt) {
   resolveMinionStructureCollisions(minion); // 이동 여부와 상관없이 매 프레임 겹침을 즉시 풀어준다
   const target = minion.attackTarget;
   const sep = computeFriendlySeparation(minion);
-  const sepLen = Math.hypot(sep.x, sep.z);
+  const sepLen = _hyp2(sep.x, sep.z);
   // 요청("우선순위 Death>Attack>Hit>Move>Idle") - 피격 직후 짧은 창
   // 동안은 여기서 Idle/Move 클립을 다시 요청하지 않는다(그래야 Hit
   // 애니메이션이 화면에 실제로 보인다). 공격 중이면 updateMinionAttack이
@@ -38071,10 +38225,10 @@ function updateMinionMovement(minion, dt) {
     // 들어오기를 반복해 사거리 경계에서 떨었다.
     if (sepLen > 0.01) {
       const tp0 = getWorldPosition(target);
-      let tx = tp0.x - minion.mesh.position.x, tz = tp0.z - minion.mesh.position.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+      let tx = tp0.x - minion.mesh.position.x, tz = tp0.z - minion.mesh.position.z; const tl = _hyp2(tx, tz) || 1; tx /= tl; tz /= tl;
       let sx = sep.x / sepLen, sz = sep.z / sepLen;
       const along = sx * tx + sz * tz; sx -= along * tx; sz -= along * tz; // 대상 방향 성분 제거(옆으로만)
-      const sl = Math.hypot(sx, sz);
+      const sl = _hyp2(sx, sz);
       if (sl > 1e-3) {
         minion.mesh.position.x += (sx / sl) * MINION_SEPARATION_WEIGHT * 0.6 * dt;
         minion.mesh.position.z += (sz / sl) * MINION_SEPARATION_WEIGHT * 0.6 * dt;
@@ -38100,20 +38254,20 @@ function updateMinionMovement(minion, dt) {
     const wp = wpBase ? new THREE.Vector3(wpBase.x + (minion.laneOffset || 0), 0, wpBase.z) : null;
     if (!wp) { if (!inHitFlash && minion.usingRealModel) playAssetClip(minion, `${minion.team} ${minion.type} minion`, MINION_IDLE_CLIP); return; } // 라인 끝(상대 진영 끝까지 전부 통과함)
     dirX = wp.x - minion.mesh.position.x; dirZ = wp.z - minion.mesh.position.z;
-    if (Math.hypot(dirX, dirZ) < 0.6) atWaypoint = true;
+    if (_hyp2(dirX, dirZ) < 0.6) atWaypoint = true;
   }
   if (atWaypoint) { minion.waypointIndex++; return; }
-  const dist = Math.hypot(dirX, dirZ);
+  const dist = _hyp2(dirX, dirZ);
   if (dist > 0.0001) { dirX /= dist; dirZ /= dist; }
   // 요청 문서 6/23절 "최종 이동 = 목표 방향 + 아군 Separation" - 목표
   // 방향에 분리력을 섞고 다시 정규화한다.
   let mx = dirX, mz = dirZ;
   const avoid = computeStructureAvoidance(minion, dirX, dirZ);
-  if (avoid.x || avoid.z) { mx += avoid.x; mz += avoid.z; const l = Math.hypot(mx, mz); if (l > 1e-4) { mx /= l; mz /= l; } }
+  if (avoid.x || avoid.z) { mx += avoid.x; mz += avoid.z; const l = _hyp2(mx, mz); if (l > 1e-4) { mx /= l; mz /= l; } }
   if (sepLen > 0.01) {
     mx += (sep.x / sepLen) * MINION_SEPARATION_WEIGHT;
     mz += (sep.z / sepLen) * MINION_SEPARATION_WEIGHT;
-    const len = Math.hypot(mx, mz);
+    const len = _hyp2(mx, mz);
     if (len > 0.0001) { mx /= len; mz /= len; }
   }
   // 83차: 둔화·이속 증가가 실제로 적용된다(예전엔 고정 속도라 미니언 둔화가 표시만 됐다).
@@ -42999,9 +43153,25 @@ function listEntities() {
   if (typeof wardSystem !== 'undefined' && wardSystem && wardSystem.wards) wardSystem.wards.forEach((w) => { if (!w.destroyed) add(w); });
   return out;
 }
+// 153차: 목록 배열·Set을 만들지 않고 listEntities와 같은 순서로 바로 찾는다(온라인 대전·명령 처리에서 자주 불린다).
+function _findIn(arr, id) {
+  if (!arr) return null;
+  for (let i = 0; i < arr.length; i++) { const u = arr[i]; if (u && entityId(u) === id) return u; }
+  return null;
+}
 function findEntityById(id) {
   if (id == null) return null;
-  for (const u of listEntities()) if (entityId(u) === id) return u;
+  let u;
+  if (typeof controller !== 'undefined' && controller && entityId(controller) === id) return controller;
+  if (typeof enemyBots !== 'undefined' && (u = _findIn(enemyBots, id))) return u;
+  if (typeof dummy !== 'undefined' && dummy && entityId(dummy) === id) return dummy;
+  if (typeof placedDummies !== 'undefined' && (u = _findIn(placedDummies, id))) return u;
+  if (typeof placedAllies !== 'undefined' && (u = _findIn(placedAllies, id))) return u;
+  if (typeof minions !== 'undefined' && (u = _findIn(minions, id))) return u;
+  if (typeof turrets !== 'undefined' && (u = _findIn(turrets, id))) return u;
+  if (typeof inhibitorBuildings !== 'undefined' && (u = _findIn(inhibitorBuildings, id))) return u;
+  if (typeof nexusBuildings !== 'undefined' && (u = _findIn(nexusBuildings, id))) return u;
+  if (typeof wardSystem !== 'undefined' && wardSystem && wardSystem.wards) for (const w of wardSystem.wards) if (!w.destroyed && entityId(w) === id) return w;
   return null;
 }
 
@@ -44920,9 +45090,21 @@ function runeSetPage(ctrl, page) {
 }
 function runeHas(ctrl, key) {
   const p = ctrl && ctrl.runePage; if (!p) return false;
-  const ids = [p.keystone, ...(p.rows || []), ...(p.secondaryRunes || [])];
-  return ids.some((id) => { const f = runeFind(id); return f && f.rune.key === key; });
+  // 153차: 매 프레임 불린다 - 배열·객체를 새로 만들지 않고 룬 번호 → 키 표(처음 한 번 만듦)로 차례로 본다.
+  if (_runeKeyOf(p.keystone) === key) return true;
+  const rows = p.rows || _RUNE_EMPTY, sec = p.secondaryRunes || _RUNE_EMPTY;
+  for (let i = 0; i < rows.length; i++) if (_runeKeyOf(rows[i]) === key) return true;
+  for (let i = 0; i < sec.length; i++) if (_runeKeyOf(sec[i]) === key) return true;
+  return false;
 }
+let _runeKeyMap = null;
+function _runeKeyOf(id) {
+  if (id == null || typeof RUNE_TREES === 'undefined') return null;
+  if (!_runeKeyMap) { _runeKeyMap = new Map(); for (const t of RUNE_TREES) for (const row of t.slots) for (const r of row) if (!_runeKeyMap.has(r.id)) _runeKeyMap.set(r.id, r.key); }
+  const k = _runeKeyMap.get(id);
+  return k === undefined ? null : k;
+}
+const _RUNE_EMPTY = [];
 function runeResetState(ctrl) {
   ctrl._rune = {
     hits: new Map(), cds: {}, conquerorStacks: 0, conquerorUntil: 0, tempoStacks: 0, tempoUntil: 0, hailLeft: 0, hailUntil: 0,
@@ -46095,17 +46277,6 @@ if (healDummyBtnEl) {
 
 // 64차 공격 이동(A키): 누르면 다음 좌클릭이 공격 이동 명령이 된다(커서가 조준 십자로 바뀐다). 우클릭·Esc로 취소.
 let attackMoveArmed = false;
-const ATTACK_MOVE_PICK_RADIUS_LOL = 400;
-function findAttackMoveTarget(point) {
-  let best = null, bestD = Infinity;
-  for (const u of getTargetableEnemyUnits()) {
-    if (!u || u.hp <= 0 || u.isWard || u.isUntargetable) continue;
-    if (u.isStructure && typeof isStructureProtected === 'function' && isStructureProtected(u)) continue;
-    const d = getHorizontalDistance(point, getWorldPosition(u)) - getCollisionRadius(u);
-    if (d <= lolRangeToWorld(ATTACK_MOVE_PICK_RADIUS_LOL) && d < bestD) { bestD = d; best = u; }
-  }
-  return best;
-}
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (paused || !controller) return;
   // 조준 중(일반 시전): 좌클릭 = 그 자리로 시전, 우클릭 = 조준 취소(아래 이동 명령은 그대로 처리).
@@ -48501,6 +48672,11 @@ let _debugPanelAccumMs = 0;
 const SIM_STEP_SEC = 0.05, SIM_MAX_STEPS = 3;
 // 게임 상태를 dt만큼 진행한다(조각마다 한 번).
 function simulateStep(dt) {
+  // 153차: 이 단계의 게임 시각을 정하고 시각이 된 타이머를 먼저 실행한다(00_game_clock.js). 단계 안 performance.now()는 이 시각.
+  if (typeof gameClockStepBegin === 'function') gameClockStepBegin(dt);
+  try { _simulateStepBody(dt); } finally { if (typeof gameClockStepEnd === 'function') gameClockStepEnd(); }
+}
+function _simulateStepBody(dt) {
   if (typeof gameSession !== 'undefined' && gameSession) gameSession.advance(dt);
   if (typeof advanceTurretGameClock === 'function') advanceTurretGameClock(dt); // 94차: 게임 시계 = 시뮬레이션 시간
   if (controller) controller.update(dt);
@@ -48578,6 +48754,7 @@ function animate() {
     _debugPanelAccumMs += dt * 1000;
     if (_debugPanelAccumMs >= 100) { _debugPanelAccumMs = 0; updateDebugPanel(); }
   }
+  if (typeof markFlatDecalsSinglePass === 'function') markFlatDecalsSinglePass(scene, __gcRealNow()); // 153차: 납작한 반투명 표시는 한 번에 그린다
   renderer.render(scene, camera);
   labelRenderer.render(scene, camera);
 }

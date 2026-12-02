@@ -183,8 +183,14 @@ function isSilenced(target) { return hasStatus(target, 'SILENCE'); }
 function isStunned(target) {
   // 공포(FEAR, 벡스 패시브)도 매혹처럼 행동을 막고 강제로 이동시킨다(시전자에게서 멀어짐).
   // 83차: 도발(TAUNT)은 여기서 뺐다 - 원작에서 도발된 유닛은 시전자를 "기본 공격"한다(스킬·아이템·자유 이동만 막힘).
-  return hasStatus(target, 'STUN') || hasStatus(target, 'STASIS') || hasStatus(target, 'KNOCKUP') || hasStatus(target, 'SUPPRESSION') || hasStatus(target, 'CHARM') || hasStatus(target, 'FEAR');
+  // 153차: 상태 목록을 한 번만 훑는다(예전엔 종류마다 한 번씩 6번).
+  const list = target && target.statusEffects;
+  if (!list || !list.length) return false;
+  const now = performance.now();
+  for (let i = 0; i < list.length; i++) { const e = list[i]; if (e.expiresAt > now && STUN_LIKE_STATUS[e.type]) return true; }
+  return false;
 }
+const STUN_LIKE_STATUS = { STUN: true, STASIS: true, KNOCKUP: true, SUPPRESSION: true, CHARM: true, FEAR: true };
 function isRooted(target) { return hasStatus(target, 'ROOT'); }
 function isTaunted(target) { return hasStatus(target, 'TAUNT'); }
 // 도발한 시전자(살아 있으면). 도발된 유닛의 공격 대상은 이것으로 고정된다.

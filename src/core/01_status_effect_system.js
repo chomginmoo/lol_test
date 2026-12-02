@@ -161,15 +161,20 @@ function clearStatus(target, id) {
   if (!target || !target.statusEffects) return;
   target.statusEffects = target.statusEffects.filter((e) => e.id !== id);
 }
+// 153차: 매 프레임 유닛마다 여러 번 불리는 함수라 콜백(클로저)을 만들지 않고 반복문으로 찾는다(동작 같음).
 function hasStatus(target, type) {
-  if (!target || !target.statusEffects) return false;
+  const list = target && target.statusEffects;
+  if (!list || !list.length) return false;
   const now = performance.now();
-  return target.statusEffects.some((e) => e.type === type && e.expiresAt > now);
+  for (let i = 0; i < list.length; i++) { const e = list[i]; if (e.type === type && e.expiresAt > now) return true; }
+  return false;
 }
 function getStatus(target, id) {
-  if (!target || !target.statusEffects) return null;
+  const list = target && target.statusEffects;
+  if (!list || !list.length) return null;
   const now = performance.now();
-  return target.statusEffects.find((e) => e.id === id && e.expiresAt > now) || null;
+  for (let i = 0; i < list.length; i++) { const e = list[i]; if (e.id === id && e.expiresAt > now) return e; }
+  return null;
 }
 function getSlowPercent(target) {
   if (!target || !target.statusEffects) return 0;

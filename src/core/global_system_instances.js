@@ -604,17 +604,6 @@ if (healDummyBtnEl) {
 
 // 64차 공격 이동(A키): 누르면 다음 좌클릭이 공격 이동 명령이 된다(커서가 조준 십자로 바뀐다). 우클릭·Esc로 취소.
 let attackMoveArmed = false;
-const ATTACK_MOVE_PICK_RADIUS_LOL = 400;
-function findAttackMoveTarget(point) {
-  let best = null, bestD = Infinity;
-  for (const u of getTargetableEnemyUnits()) {
-    if (!u || u.hp <= 0 || u.isWard || u.isUntargetable) continue;
-    if (u.isStructure && typeof isStructureProtected === 'function' && isStructureProtected(u)) continue;
-    const d = getHorizontalDistance(point, getWorldPosition(u)) - getCollisionRadius(u);
-    if (d <= lolRangeToWorld(ATTACK_MOVE_PICK_RADIUS_LOL) && d < bestD) { bestD = d; best = u; }
-  }
-  return best;
-}
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (paused || !controller) return;
   // 조준 중(일반 시전): 좌클릭 = 그 자리로 시전, 우클릭 = 조준 취소(아래 이동 명령은 그대로 처리).

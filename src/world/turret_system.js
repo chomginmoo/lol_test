@@ -210,17 +210,28 @@ function notifyChampionAttackedChampion(attacker, victim) {
 // 넥서스까지 바로 때릴 수 있었다. 억제기가 다시 살아나면 넥서스 포탑도 다시 보호된다.
 function isStructureProtected(s) {
   if (!s || !s.team || s.destroyed) return false;
-  const team = s.team;
-  const alive = (pred) => turrets.some((t) => t.team === team && !t.destroyed && pred(t));
-  const inhibAlive = inhibitorBuildings.some((i) => i.team === team && !i.destroyed);
+  // 153차: 미니언마다 매 프레임 여러 번 불린다 - 콜백을 만들지 않고 반복문으로 센다(규칙 같음).
+  const team = s.team, T = TURRET_TYPE;
+  let outer = false, inhibT = false, nonWell = false;
+  for (let i = 0; i < turrets.length; i++) {
+    const t = turrets[i];
+    if (t.team !== team || t.destroyed) continue;
+    if (t.type === T.OUTER1) outer = true;
+    else if (t.type === T.INHIBITOR) inhibT = true;
+    if (t.type !== T.NEXUS_WELL) nonWell = true;
+  }
   if (s.isTurret) {
-    if (s.type === TURRET_TYPE.OUTER1 || s.type === TURRET_TYPE.NEXUS_WELL) return false;
-    if (s.type === TURRET_TYPE.INHIBITOR) return alive((t) => t.type === TURRET_TYPE.OUTER1);
-    if (s.type === TURRET_TYPE.NEXUS_TWIN) return alive((t) => t.type === TURRET_TYPE.OUTER1 || t.type === TURRET_TYPE.INHIBITOR) || inhibAlive;
+    if (s.type === T.OUTER1 || s.type === T.NEXUS_WELL) return false;
+    if (s.type === T.INHIBITOR) return outer;
+    if (s.type === T.NEXUS_TWIN) {
+      if (outer || inhibT) return true;
+      for (let i = 0; i < inhibitorBuildings.length; i++) { const b = inhibitorBuildings[i]; if (b.team === team && !b.destroyed) return true; }
+      return false;
+    }
     return false;
   }
-  if (s.isInhibitor) return alive((t) => t.type === TURRET_TYPE.OUTER1 || t.type === TURRET_TYPE.INHIBITOR);
-  if (s.isNexus) return alive((t) => t.type !== TURRET_TYPE.NEXUS_WELL); // 넥서스 포탑까지 다 깨지면(그 뒤 억제기가 살아나도) 공격 가능
+  if (s.isInhibitor) return outer || inhibT;
+  if (s.isNexus) return nonWell; // 넥서스 포탑까지 다 깨지면(그 뒤 억제기가 살아나도) 공격 가능
   return false;
 }
 function isValidTurretTarget(turret, target) {

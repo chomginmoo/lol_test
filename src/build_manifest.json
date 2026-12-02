@@ -22,6 +22,7 @@
     "src/world/howling_abyss.js",
     "src/rendering/move_marker.js",
     "src/rendering/vfx_core.js",
+    "src/rendering/flat_decal_single_pass.js",
     "src/vfx/lol_vfx_defaults.js",
     "src/vfx/lol_vfx_bin_text.js",
     "src/vfx/lol_vfx_values.js",

@@ -25,7 +25,15 @@ function withCombatActor(actor, fn) {
 
 const __gcRealNow = (() => { const p = globalThis.performance; const f = p.now; return () => f.call(p); })(); // 실제 시간(덮어쓰기 전 원본)
 let __gcLostMs = 0, __gcPauseStartedAt = null, __gcLastRaw = null;
-function gameClockNow() { return (__gcPauseStartedAt != null ? __gcPauseStartedAt : __gcRealNow()) - __gcLostMs; }
+function __gcUnpinnedNow() { return (__gcPauseStartedAt != null ? __gcPauseStartedAt : __gcRealNow()) - __gcLostMs; }
+// 153차: 시뮬레이션 단계 안에서는 그 단계의 게임 시각을 돌려준다(아래 gameClockStepBegin). 밖에서는 지금 게임 시각.
+let __gcPinned = null, __gcLastHanded = -Infinity;
+function gameClockNow() {
+  if (__gcPinned != null) return __gcPinned;
+  const t = __gcUnpinnedNow();
+  if (t > __gcLastHanded) __gcLastHanded = t;
+  return t;
+}
 function gameClockSetPaused(p) {
   const t = __gcRealNow();
   if (p && __gcPauseStartedAt == null) __gcPauseStartedAt = t;
@@ -37,6 +45,50 @@ function gameClockFrame(maxStepMs = 50) {
   const raw = __gcRealNow();
   if (__gcLastRaw != null && __gcPauseStartedAt == null) { const d = raw - __gcLastRaw; if (d > maxStepMs) __gcLostMs += d - maxStepMs; }
   __gcLastRaw = raw;
+}
+/* 153차: 타이머를 시뮬레이션 단계 안에서 실행한다.
+ * 예전엔 setTimeout으로 예약한 일(스킬 지연 피해·상태 해제 등)이 브라우저 타이머로 프레임 사이 아무 때나 실행됐다. 그래서
+ *  - 한 프레임을 여러 단계(0.05초씩 최대 3번)로 나눠 돌릴 때 모든 단계가 같은 시각을 보고, 그 사이에 끼어야 할 타이머는
+ *    단계 순서와 상관없이 프레임 밖에서 실행됐다(느린 화면일수록 판정 순서가 어긋남).
+ *  - 같은 시각의 이동·충돌·피해 처리와 타이머의 앞뒤가 매번 달랐다.
+ * 이제 simulateStep이 단계마다 gameClockStepBegin(dt)을 불러 그 단계의 게임 시각을 정하고(앞 단계 + dt, 지금 시각을 넘지 않게,
+ * 뒤로 가지 않게), 시각이 된 타이머를 예약 시각·예약 순서대로 그 자리에서 실행한다. 단계 안에서는 performance.now()가 그 단계 시각이다.
+ * 시뮬레이션이 돌지 않을 때(로비·온라인 대전 참가자 화면·단위 테스트)는 예전처럼 브라우저 타이머에서 바로 실행한다. */
+const __gcReady = []; // 시각이 됐고 다음 단계에서 실행할 타이머 {id, due, fn, args, actor}(due·id 순)
+let __gcSimCursor = null, __gcSimLastRealAt = -Infinity, __gcReadyWatch = null;
+const __GC_SIM_ALIVE_MS = 250;
+function __gcSimRunning() { return __gcRealNow() - __gcSimLastRealAt < __GC_SIM_ALIVE_MS; }
+function __gcRunTimer(e) {
+  try { withCombatActor(e.actor, () => e.fn(...e.args)); } catch (err) { console.error('[게임 타이머] 실행 중 오류', err); }
+}
+function __gcEnqueueReady(e) {
+  let i = __gcReady.length;
+  while (i > 0 && (__gcReady[i - 1].due > e.due || (__gcReady[i - 1].due === e.due && __gcReady[i - 1].id > e.id))) i--;
+  __gcReady.splice(i, 0, e);
+  // 시뮬레이션이 멈춘 채(일시정지가 아닌데) 단계가 오지 않으면 여기서 실행한다 - 로비로 나가거나 참가자 화면으로 바뀐 경우.
+  if (!__gcReadyWatch) __gcReadyWatch = __hostSetTimeout(__gcReadyWatchdog, __GC_SIM_ALIVE_MS + 50);
+}
+function __gcReadyWatchdog() {
+  __gcReadyWatch = null;
+  if (!__gcReady.length) return;
+  if (!__gcSimRunning() && !gameClockIsPaused()) { const list = __gcReady.splice(0); for (const e of list) { __gcTimers.delete(e.id); __gcRunTimer(e); } }
+  if (__gcReady.length) __gcReadyWatch = __hostSetTimeout(__gcReadyWatchdog, __GC_SIM_ALIVE_MS + 50);
+}
+function gameClockStepBegin(dtSec) {
+  const raw = __gcUnpinnedNow();
+  let c = __gcSimCursor == null ? raw : __gcSimCursor + Math.max(0, dtSec) * 1000;
+  if (c > raw) c = raw;
+  // 밖(입력 처리 등)에서 이미 본 시각보다 뒤로 가지 않는다. 단 탭을 오래 가렸다 돌아와 게임 시계가 버린 시간만큼 당겨진
+  // 경우(본 시각이 지금보다 한참 뒤)는 지금 시각을 따른다 - 그러지 않으면 가렸던 시간만큼 게임이 멈춘다.
+  if (__gcLastHanded > raw + __GC_SIM_ALIVE_MS) __gcLastHanded = raw;
+  if (c < __gcLastHanded) c = __gcLastHanded;
+  if (raw - c > __GC_SIM_ALIVE_MS) c = raw;    // 오래 멈췄다 다시 돌면 지금 시각부터
+  __gcSimCursor = c; __gcPinned = c; __gcSimLastRealAt = __gcRealNow();
+  while (__gcReady.length && __gcReady[0].due <= c) { const e = __gcReady.shift(); __gcTimers.delete(e.id); __gcRunTimer(e); }
+}
+function gameClockStepEnd() {
+  if (__gcPinned != null && __gcPinned > __gcLastHanded) __gcLastHanded = __gcPinned;
+  __gcPinned = null;
 }
 const performance = { now: gameClockNow };
 try { globalThis.performance.now = gameClockNow; } catch (e) { /* 덮어쓸 수 없으면 번들 안에서만 게임 시계 */ }
@@ -58,8 +110,9 @@ const setTimeout = function setTimeout(fn, ms = 0, ...args) {
   const fire = () => {
     // 일시정지 중이거나(멈춘 시간만큼 뒤로 밀렸다) 아직 게임 시각이 안 됐으면 다시 기다린다.
     if (gameClockIsPaused()) { __gcTimers.set(id, __hostSetTimeout(fire, 50)); return; }
-    const left = due - gameClockNow();
+    const left = due - __gcUnpinnedNow(); // 153차: 내부 확인용 - '이미 본 시각'으로 치지 않는다
     if (left > 1) { __gcTimers.set(id, __hostSetTimeout(fire, left)); return; }
+    if (__gcSimRunning()) { __gcTimers.set(id, null); __gcEnqueueReady({ id, due, fn, args, actor }); return; } // 153차: 다음 시뮬레이션 단계에서 실행
     __gcTimers.delete(id);
     withCombatActor(actor, () => fn(...args));
   };
@@ -74,10 +127,15 @@ const setInterval = function setInterval(fn, ms = 0, ...args) {
 };
 const clearTimeout = function clearTimeout(id) {
   const h = __gcTimers.get(id);
-  if (h !== undefined) { __hostClearTimeout(h); __gcTimers.delete(id); } else if (!(id >= __GC_TIMER_BASE)) __hostClearTimeout(id);
+  if (h !== undefined) {
+    if (h === null) { const i = __gcReady.findIndex((e) => e.id === id); if (i >= 0) __gcReady.splice(i, 1); } // 실행 대기 중이던 타이머
+    else __hostClearTimeout(h);
+    __gcTimers.delete(id);
+  } else if (!(id >= __GC_TIMER_BASE)) __hostClearTimeout(id);
 };
 const clearInterval = function clearInterval(id) {
   const h = __gcTimers.get(id);
+  if (h === null) { clearTimeout(id); return; } // setTimeout 번호를 clearInterval로 지운 경우(브라우저도 허용)
   if (h !== undefined) { __hostClearInterval(h); __gcTimers.delete(id); } else if (!(id >= __GC_TIMER_BASE)) __hostClearInterval(id);
 };
 // 96차: 페이지 전체 타이머도 게임 시계로 - 번들 밖 코드(브라우저 점검 스크립트 등)의 대기도 같은 시계로 잰다.

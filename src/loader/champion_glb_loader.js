@@ -1712,6 +1712,11 @@ let _debugPanelAccumMs = 0;
 const SIM_STEP_SEC = 0.05, SIM_MAX_STEPS = 3;
 // 게임 상태를 dt만큼 진행한다(조각마다 한 번).
 function simulateStep(dt) {
+  // 153차: 이 단계의 게임 시각을 정하고 시각이 된 타이머를 먼저 실행한다(00_game_clock.js). 단계 안 performance.now()는 이 시각.
+  if (typeof gameClockStepBegin === 'function') gameClockStepBegin(dt);
+  try { _simulateStepBody(dt); } finally { if (typeof gameClockStepEnd === 'function') gameClockStepEnd(); }
+}
+function _simulateStepBody(dt) {
   if (typeof gameSession !== 'undefined' && gameSession) gameSession.advance(dt);
   if (typeof advanceTurretGameClock === 'function') advanceTurretGameClock(dt); // 94차: 게임 시계 = 시뮬레이션 시간
   if (controller) controller.update(dt);
@@ -1789,6 +1794,7 @@ function animate() {
     _debugPanelAccumMs += dt * 1000;
     if (_debugPanelAccumMs >= 100) { _debugPanelAccumMs = 0; updateDebugPanel(); }
   }
+  if (typeof markFlatDecalsSinglePass === 'function') markFlatDecalsSinglePass(scene, __gcRealNow()); // 153차: 납작한 반투명 표시는 한 번에 그린다
   renderer.render(scene, camera);
   labelRenderer.render(scene, camera);
 }

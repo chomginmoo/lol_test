@@ -212,7 +212,7 @@ CharacterController.prototype.updateMovement = function(dt) {
     // 83차: 이동 중에 기절·속박 등이 걸리면 그 자리에서 멈춘다(예전엔 moveTo에서만 막아 걷던 걸음은 계속됐다).
     if ((typeof isCrowdControlled === 'function' && isCrowdControlled(this)) || (typeof isRooted === 'function' && isRooted(this))) return;
     const pos = this.root.position;
-    const toTarget = new THREE.Vector3().subVectors(this.targetPos, pos);
+    const toTarget = (this._moveScratch || (this._moveScratch = new THREE.Vector3())).subVectors(this.targetPos, pos); // 153차: 매 프레임 새 벡터를 만들지 않는다
     toTarget.y = 0;
     const dist = toTarget.length();
     // 152차: 가는 길을 막는 구조물·챔피언을 접선 방향으로 돌아간다(목적지 옆 유닛에 막혔으면 그 자리에서 도착).
@@ -321,9 +321,12 @@ CharacterController.prototype.updateTargetChase = function() {
 const LOCOMOTION_TURN_RATE = Math.PI / 0.1;
 CharacterController.prototype.faceDirection = function(dir, dt) {
     if (dir.lengthSq() < 1e-6) return;
-    const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1), dir.clone().normalize());
-    this.root.quaternion.rotateTowards(targetQuat, LOCOMOTION_TURN_RATE * dt);
+    // 153차: 매 프레임 쓰는 계산용 객체는 미리 만들어 둔 것을 다시 쓴다.
+    const S = _faceScratch || (_faceScratch = { q: new THREE.Quaternion(), fwd: new THREE.Vector3(0, 0, 1), d: new THREE.Vector3() });
+    S.q.setFromUnitVectors(S.fwd, S.d.copy(dir).normalize());
+    this.root.quaternion.rotateTowards(S.q, LOCOMOTION_TURN_RATE * dt);
 };
+let _faceScratch = null;
 // 이동 애니메이션 재생 속도를 실제 이동 속도에 맞춘다(발 미끄러짐 방지). 기준은 버프·둔화 없는 기본 이동 속도
 // (= 1.0배). 이동 속도가 충분히 빨라지면 GLB에 들어 있는 원작 빠른 달리기 클립(Run_Haste 등)으로 바꾼다.
 // 원작의 전환 기준·재생 배율은 공개 자료에 없어 근사값이다: 기본의 1.3배 이상에서 빠른 달리기(1.2배 미만이면 복귀),
@@ -418,11 +421,8 @@ CharacterController.prototype._dariusWRangeBonusWorld = function() {
 // 세트 왼손·다리우스 W 사거리 보너스까지 넣은 평타 사거리 판정. 44차: 쫓아가다 멈추는 판정(updateTargetChase)과
 // 휘두르기 판정(_tryEngageTarget)이 같은 값을 쓰게 한다 - 예전엔 쫓아갈 때 보너스를 빼고 봐서 기본 사거리까지 걸어 들어갔다.
 CharacterController.prototype._isInAttackRangeWithBonus = function(target) {
-    const rangeBonus = this._settLeftHandRangeBonusWorld() + this._dariusWRangeBonusWorld();
-    if (rangeBonus > 0) this.stats.attackRange += rangeBonus;
-    const inRange = isInAttackRange(this, target);
-    if (rangeBonus > 0) this.stats.attackRange -= rangeBonus; // 판정 직후 즉시 원상복구 - 사거리 표시 링 등 다른 시스템에 영향 주지 않음
-    return inRange;
+    // 153차: 스탯을 잠깐 바꿨다 되돌리지 않고 보너스를 판정에만 더한다(판정 도중 예외가 나면 사거리가 영영 늘어난 채 남을 수 있었다).
+    return isInAttackRange(this, target, this._settLeftHandRangeBonusWorld() + this._dariusWRangeBonusWorld());
 };
 CharacterController.prototype._tryEngageTarget = function() {
     if (!this.currentTarget || this.currentTarget.hp <= 0 || this.currentTarget.isUntargetable || (typeof canRealmInteract === 'function' && !canRealmInteract(this, this.currentTarget))) { this.currentTarget = null; this.isChasing = false; return; } // 94차: 비대상도 놓는다

@@ -28,12 +28,15 @@ function _isDisplaced(u) {
 }
 
 // 몸으로 길을 막는 유닛: 챔피언(플레이어·적/아군 봇)과 허수아비(가운데·설치한 적 허수아비, 아군 허수아비).
+// 153차: 매 프레임 유닛마다 불린다 - 돌려받은 배열은 다음 호출에서 다시 쓰므로 바로 훑고 버린다(붙잡아 두지 말 것).
+const _bodyBlockersBuf = [];
 function listBodyBlockers() {
-  const out = [];
-  if (typeof listChampionUnits === 'function') for (const c of listChampionUnits()) if (c) out.push(c);
+  const out = _bodyBlockersBuf; out.length = 0;
+  if (typeof controller !== 'undefined' && controller) out.push(controller);
+  if (typeof enemyBots !== 'undefined' && enemyBots) for (let i = 0; i < enemyBots.length; i++) if (enemyBots[i]) out.push(enemyBots[i]);
   if (typeof dummy !== 'undefined' && dummy) out.push(dummy);
-  if (typeof placedDummies !== 'undefined' && placedDummies) for (const d of placedDummies) if (d) out.push(d);
-  if (typeof placedAllies !== 'undefined' && placedAllies) for (const a of placedAllies) if (a) out.push(a);
+  if (typeof placedDummies !== 'undefined' && placedDummies) for (let i = 0; i < placedDummies.length; i++) if (placedDummies[i]) out.push(placedDummies[i]);
+  if (typeof placedAllies !== 'undefined' && placedAllies) for (let i = 0; i < placedAllies.length; i++) if (placedAllies[i]) out.push(placedAllies[i]);
   return out;
 }
 function _blocksBody(self, u) {
@@ -54,7 +57,9 @@ function _bodyCollisionOff(ctrl) {
 function resolveChampionBodyCollisions(ctrl) {
   if (_bodyCollisionOff(ctrl)) return;
   const pos = ctrl.root.position, r = _moveBodyRadius(ctrl), walking = _isWalking(ctrl);
-  for (const u of listBodyBlockers()) {
+  const blockers = listBodyBlockers();
+  for (let bi = 0; bi < blockers.length; bi++) {
+    const u = blockers[bi];
     if (!_blocksBody(ctrl, u)) continue;
     let share;
     if (walking) share = 1;
@@ -75,23 +80,34 @@ function resolveChampionBodyCollisions(ctrl) {
 }
 
 // 이동 장애물 목록: 구조물(파괴된 잔해 포함 - 기존 충돌과 같다) + 몸으로 막는 유닛.
+// 153차: 장애물 칸 객체는 모아 두고 다시 쓴다(매 프레임 새로 만들지 않음). 돌려받은 목록은 다음 호출 전까지만 유효.
+const _obsPool = [], _obsList = [];
+function _pushObstacle(unit, x, z, r, body) {
+  let o = _obsPool[_obsList.length];
+  if (!o) { o = { unit: null, x: 0, z: 0, r: 0, body: false }; _obsPool.push(o); }
+  o.unit = unit; o.x = x; o.z = z; o.r = r; o.body = body;
+  _obsList.push(o);
+}
 function _moveObstacles(ctrl) {
-  const out = [];
+  _obsList.length = 0;
   const self = _moveBodyRadius(ctrl), margin = lolRangeToWorld(AVOID_MARGIN_LOL);
   if (typeof minionStructureList === 'function') {
-    for (const s of minionStructureList()) {
-      const p = getWorldPosition(s);
-      if (p) out.push({ unit: s, x: p.x, z: p.z, r: (s.collisionRadius || s.radius || 0) + self + margin, body: false });
+    const structs = minionStructureList();
+    for (let i = 0; i < structs.length; i++) {
+      const s = structs[i], p = getWorldPosition(s);
+      if (p) _pushObstacle(s, p.x, p.z, (s.collisionRadius || s.radius || 0) + self + margin, false);
     }
   }
   if (!_bodyCollisionOff(ctrl)) {
-    for (const u of listBodyBlockers()) {
+    const blockers = listBodyBlockers();
+    for (let i = 0; i < blockers.length; i++) {
+      const u = blockers[i];
       if (u === ctrl.currentTarget || !_blocksBody(ctrl, u)) continue;
       const p = getWorldPosition(u);
-      out.push({ unit: u, x: p.x, z: p.z, r: _moveBodyRadius(u) + self + margin, body: true });
+      _pushObstacle(u, p.x, p.z, _moveBodyRadius(u) + self + margin, true);
     }
   }
-  return out;
+  return _obsList;
 }
 function _insideOtherObstacle(obs, skip, x, z) {
   for (const o of obs) if (o !== skip && Math.hypot(x - o.x, z - o.z) < o.r) return true;
