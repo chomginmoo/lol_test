@@ -3492,3 +3492,10 @@ PC 위키 Minion 기준이다(검색 요약 대조).
     - 오른 `ornn_check`: Q 기둥, E 기둥 충돌, W, 평타 불안정, R 1·2단계가 모두 판정되고 오류가 없다.
     - 요네 `yone_motion_check`: 문제 0건, 오류 0건.
     - 요네 `yone_vfx_capture` E·R: 정신체 붉은 외곽선과 R 경고 띠가 그려진다.
+
+## 148차: 인수인계 매뉴얼을 147차 상태로 갱신
+
+- `docs/HANDOVER_MANUAL_ko.docx`: 새 담당자용 인수인계 매뉴얼(Word). 2026년 12월 2일·147차 기준으로 고쳤다.
+  - 챔피언 23명 목록과 GLB 용량(약 181MB), 차수 번호가 바뀐 경위(147차 합치기)
+  - CI 자동 검사, 다른 저장소(chomginmoo/lol_test) 변경 합치는 절차
+  - 테스트 기준선(59개 파일·3,520개 검사), 맵 텍스처 외부 의존, 저장소 안 옛 설명(README 앞부분, RUNNING_ON_CHROMEBOOK.md)
