@@ -57,11 +57,36 @@ const HUD_STAT_PAGES = [
     ['mp5', '마나 재생(5초당)', (c) => (c.mpRegen || 0).toFixed(1)],
   ],
 ];
-const hudStatsState = { page: 0, lastAt: 0, cells: null, builtPage: -1, runeSig: '' };
+const hudStatsState = { page: 0, lastAt: 0, cells: null, builtPage: -1, runeSig: '', open: true };
+// 156차(원작 Clarity HUD): 초상화 왼쪽 아래 쐐기 탭 3개 - 초록 투구 = 능력치, 파랑 문양 = 룬, 빨강 불꽃 = 추가 능력치.
+// 누르면 그 창이 초상화 왼쪽에 열리고, 열린 탭을 다시 누르면 접힌다(원작). 그림은 원작 statspanel_atlas.png에서 잘라 낸 것.
+const HUD_TABS = [{ key: 'stats', page: 0, title: '능력치' }, { key: 'runes', page: 2, title: '룬' }, { key: 'extra', page: 1, title: '추가 능력치' }];
+function hudSelectTab(key) {
+  const t = HUD_TABS.find((x) => x.key === key); if (!t) return;
+  if (hudStatsState.open && hudStatsState.page === t.page) hudStatsState.open = false; else { hudStatsState.open = true; hudStatsState.page = t.page; }
+  _hudSyncTabs();
+  if (typeof controller !== 'undefined' && controller) updateHudStats(controller, true);
+}
+function _hudSyncTabs() {
+  const box = document.getElementById('hudStats'), tabs = document.getElementById('hudTabs');
+  const cur = HUD_TABS.find((x) => x.page === hudStatsState.page) || HUD_TABS[0];
+  if (box) { box.dataset.tab = cur.key; box.classList.toggle('collapsed', !hudStatsState.open); }
+  if (tabs) for (const b of tabs.querySelectorAll('.hud-tab')) b.classList.toggle('on', hudStatsState.open && b.dataset.tab === cur.key);
+}
+function _hudEnsureTabs() {
+  if (typeof document === 'undefined') return;
+  const hud = document.getElementById('hud'); if (!hud || document.getElementById('hudTabs')) return;
+  const w = document.createElement('div'); w.id = 'hudTabs';
+  w.innerHTML = HUD_TABS.map((t) => `<button class="hud-tab tab-${t.key}" data-tab="${t.key}" title="${t.title}"></button>`).join('');
+  hud.appendChild(w);
+  w.addEventListener('click', (e) => { const b = e.target.closest('.hud-tab'); if (b) { e.stopPropagation(); hudSelectTab(b.dataset.tab); } });
+  _hudSyncTabs();
+}
 // 52차: 쪽 = 능력치 1·2 + 룬(원작 왼쪽 아래 창처럼 룬 페이지를 볼 수 있다). 칸을 누르면 다음 쪽.
 const HUD_PAGE_COUNT = HUD_STAT_PAGES.length + 1;
 const HUD_RUNE_PAGE = HUD_STAT_PAGES.length;
 function _hudPager(box) {
+  if (document.getElementById('hudTabs')) return; // 156차: 쐐기 탭이 쪽을 고른다(원작에는 쪽 번호가 없다)
   const pager = document.createElement('div');
   pager.className = 'hs-page';
   pager.textContent = hudStatsState.page === HUD_RUNE_PAGE ? `룬 ${hudStatsState.page + 1}/${HUD_PAGE_COUNT}` : `${hudStatsState.page + 1}/${HUD_PAGE_COUNT}`;
@@ -163,7 +188,8 @@ function setHudChampionIcons(championId) {
 
 if (typeof document !== 'undefined') {
   const hs = document.getElementById('hudStats');
-  if (hs) hs.addEventListener('click', toggleHudStatsPage);
+  if (hs) hs.addEventListener('click', () => { if (!document.getElementById('hudTabs')) toggleHudStatsPage(); });
+  _hudEnsureTabs();
 }
 
 /* ---------------- 51차: 스킬 칸 재사용 대기시간 원작 표시 + 재시전 ---------------- */

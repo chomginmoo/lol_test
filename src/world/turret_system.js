@@ -818,7 +818,8 @@ function updateTurretCombat(turret, dt) {
   const target = (typeof gameEnded !== 'undefined' && gameEnded) ? null : getTurretAttackTarget(turret);
   turret.attackTarget = target;
   updateTurretAggroBeam(turret, target);
-  updateTurretRangeRing(turret, target); // 117차: 원작 포탑 사거리 원
+  // 152차: 요청으로 포탑 사거리 원을 표시하지 않는다(이미 만든 원이 있으면 숨김)
+  if (turret._rangeRing) turret._rangeRing.visible = false;
   updateTurretTraitBadges(turret, dt);
   if (!target || turret.attackCooldown > 0) return;
   turret.attackCooldown = 1 / data.attackSpeed; // 요청 7: 포탑 자신의 Attack Speed 사용 - Phase 2에서도 절대 변경하지 않음

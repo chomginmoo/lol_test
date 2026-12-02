@@ -32,6 +32,7 @@
     "src/vfx/lol_vfx_attached.js",
     "src/vfx/tex_fx.js",
     "src/vfx/unit_projectile_looks.js",
+    "src/vfx/summoner_vfx.js",
     "src/champions/nilah_vfx_assets_and_runtime.js",
     "src/champions/nilah_vfx_v2.js",
     "src/core/projectile_system.js",
