@@ -1,6 +1,11 @@
+// 154차: 원작 이펙트(CommunityDragon 정의 - src/champions/vex_lol_vfx.js). 데이터가 없으면 false - 예전 단순 도형을 쓴다.
+function _vexLolPlay(c, name, at, opts) { return typeof vexLolPlay === 'function' ? vexLolPlay(c, name, at, opts) : false; }
+function _vexLolStop(c, key, hard) { if (typeof vexLolStop === 'function') vexLolStop(c, key, hard); }
+
 // Extracted from CharacterController: _vexClearRRecast
 CharacterController.prototype._vexClearRRecast = function() { 
     if (!this._vex) return;
+    if (this._vex.recastTarget) _vexLolStop(this, 'rTarget');
     this._vex.recastTarget = null;
     this._vex.recastReadyUntil = 0;
     this._vex.dashActive = false;
@@ -47,6 +52,7 @@ CharacterController.prototype._vexCastR = function(mouseWorldPoint, free = false
       this.currentPhase = 'ACTIVE';
       this.setState(STATE.R_CAST);
       this.playFirstAvailable(['Spell4_Dash', 'Spell4_Attack', 'Spell4'], { loop: THREE.LoopOnce, fade: 0.08 });
+      _vexLolPlay(this, 'Vex_Base_R_Travel_mis', 'unit', { key: 'rDash', stopAfter: this._vex.dashDuration * 2 + 0.5 }); // 154차: 그림자가 되어 날아가는 돌진
       // 94차(원작): 재시전 돌진은 표식이 붙은 대상을 따라간다(대상이 움직여도 그 대상에게 도착해서 피해). 예전엔 시전 순간 위치로
       // 곧장 가서, 정해진 시간이 되면 대상이 어디 있든 피해를 줬다. 도착은 _vexUpdateR가 판정하고 이 함수(onArrive)를 부른다.
       // 아래 타이머는 도착하지 못하는 경우(대상이 계속 멀어짐)를 위한 안전장치(예상 시간의 2배 + 0.5초).
@@ -55,13 +61,15 @@ CharacterController.prototype._vexCastR = function(mouseWorldPoint, free = false
         if (this.currentActionKey !== 'vexRRecast') return;
         this._vex.dashArrive = null; this._vex.dashFollow = null;
         this._vex.dashActive = false;
+        _vexLolStop(this, 'rDash');
         if (this._vex.dashEnd) this.root.position.copy(this._vex.dashEnd);
         const t = this._vex.recastTarget;
         if (t && t.hp > 0 && !t.isDead && !t.destroyed) {
           const raw = skillVal(rd.recastDamageByLevel, lvl) + (rd.recastApRatio || 0) * (this.stats.abilityPower || 0);
           applyDamage(t, { isUltimate: true, rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical:false, critMultiplier:1, source: this });
           this._vexWatchRReset(t);
-          vfx.spawn('r', this.root.position.clone());
+          _vexLolStop(this, 'rTarget');
+          if (!_vexLolPlay(this, 'Vex_Base_R_R2_tar', 'unit', { unit: t })) vfx.spawn('r', this.root.position.clone());
           debugSkillHit('Vex R Recast', t);
           if (t.hp <= 0) {
             this.cooldowns.R = 0;
@@ -95,19 +103,24 @@ CharacterController.prototype._vexCastR = function(mouseWorldPoint, free = false
     if (this.currentActionKey !== 'vexRCast') return;
     const from = this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.65, 0));
     // 45차: 피할 수 있는 직선 스킬샷(처음 닿는 적 챔피언) - 예전엔 발사 순간 대상을 정해 끝까지 따라갔다.
-    projectiles.spawn({
+    const lolFx = _vexLolPlay(this, 'Vex_Base_R_cas', 'follow', { dir });
+    if (lolFx) _vexLolPlay(this, 'Vex_Base_R_cas_Trails', 'follow', { dir });
+    const proj = projectiles.spawn({
       from,
+      hidden: lolFx, // 154차: 원작 이펙트가 있으면 화살 대신 그림자 탄(Vex_Base_R_mis_max)이 날아간다
       line: { dir, maxDist: lolRangeToWorld(range), halfWidth: lolRangeToWorld(rd.width || 260) * 0.5, filter: (u) => !!u.isChampion,
-        onMiss: () => debugSkillMiss('Vex R', 'no champion in line') },
+        onMiss: () => { _vexLolStop(this, 'rMis'); debugSkillMiss('Vex R', 'no champion in line'); } },
       speed: lolRangeToWorld(rd.missileSpeed || 1600),
       damage: 0,
       color: 0x8b5cf6,
       realmId: this.realmId,
       onHit: (hitTarget) => {
+        _vexLolStop(this, 'rMis');
         if (!hitTarget || hitTarget.hp <= 0) return;
         applyDamage(hitTarget, { isUltimate: true, rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical:false, critMultiplier:1, source: this });
         this._vexWatchRReset(hitTarget);
-        vfx.spawn('r', getWorldPosition(hitTarget) || hitTarget.mesh.position.clone());
+        if (!_vexLolPlay(this, 'Vex_Base_R_R1_tar', 'unit', { unit: hitTarget })) vfx.spawn('r', getWorldPosition(hitTarget) || hitTarget.mesh.position.clone());
+        if (hitTarget.hp > 0) _vexLolPlay(this, 'Vex_Base_R_Target', 'unit', { unit: hitTarget, key: 'rTarget', stopAfter: 4 }); // 재시전 가능 표식(4초)
         debugSkillHit('Vex R', hitTarget);
         if (hitTarget.hp > 0) {
           this._vex.recastTarget = hitTarget;
@@ -118,6 +131,7 @@ CharacterController.prototype._vexCastR = function(mouseWorldPoint, free = false
         }
       }
     });
+    if (lolFx && proj && proj.mesh) _vexLolPlay(this, 'Vex_Base_R_mis_max', 'unit', { unit: proj, key: 'rMis', stopAfter: proj.life });
     }, (rd.castTimeSec || 0.25) * 1000);
     this._actionTimers.push(fireTimer);
     // 버그 수정: GLB에 'Spell4' 클립이 없어 R 모션이 재생되지 않았다(실제 클립은 Spell4_Cast/Spell4_Dash/Spell4_Attack).
@@ -149,7 +163,7 @@ CharacterController.prototype._vexTickRResetWatch = function() {
   }
 };
 CharacterController.prototype._vexUpdateR = function(dt) { 
-    if (this.championId === 'vex') { this._vexTickQ(dt); this._vexTickE(dt); this._vexTickWShield(); this._vexTickRResetWatch(); }
+    if (this.championId === 'vex') { this._vexTickQ(dt); this._vexTickE(dt); this._vexTickWShield(); this._vexTickRResetWatch(); this._vexTickDoomFx(); }
     if (!this._vex || !this._vex.dashActive) {
       if (this._vex && this._vex.recastReadyUntil && performance.now() >= this._vex.recastReadyUntil) this._vexClearRRecast();
       return;
@@ -204,6 +218,13 @@ CharacterController.prototype._vexCastQ = function(mouseWorldPoint, free = false
   const fire = this._champTimeout(() => { __aim.apply(dir);
     if (this.currentActionKey !== 'vexQ') return;
     this._vex.qTravel = { origin: this.root.position.clone(), dir: dir.clone(), traveled: 0, hitSet: new Set(), lvl, doom };
+    // 154차: 원작 Q - 넓은 파동(Q_Mis_Extend_v2 / 파멸: Q_Mis_Wide_Fear)과 그림자 머리(Q_Spawn / Q_Mis_Fear)가 판정과 같은
+    // 속도(600으로 500 → 3200)로 날아간다. 머리가 가속 구간에 들어서면 _vexTickQ가 빠른 탄(Q_Mis_v2 / Q_Mis_Pt2_Fear)을 붙인다.
+    const qd = this._champData().Q, path = { position: this.root.position.clone(), dir, speed: lolRangeToWorld(qd.speed1 || 600),
+      switchDist: lolRangeToWorld(qd.accelerationDistance || 500), speed2: lolRangeToWorld(qd.speed2 || 3200), length: lolRangeToWorld(qd.range || 1200) };
+    if (doom) _vexLolPlay(this, 'Vex_Base_Q_Transform_Fear', 'unit');
+    this._vex.qTravel.lol = _vexLolPlay(this, doom ? 'Vex_Base_Q_Mis_Fear' : 'Vex_Base_Q_Spawn', 'path', { ...path, key: 'qHead' });
+    if (this._vex.qTravel.lol) _vexLolPlay(this, doom ? 'Vex_Base_Q_Mis_Wide_Fear' : 'Vex_Base_Q_Mis_Extend_v2', 'path', { ...path, key: 'qWave' });
     this.currentActionKey = null; this.currentPhase = null;
     this._resumeAfterAction();
   }, castMs);
@@ -223,7 +244,14 @@ CharacterController.prototype._vexTickQ = function(dt) {
   const half = lolRangeToWorld(width) * 0.5;
   // 28차: 파동이 실제로 있는 자리(사거리·속도·폭이 판정과 같은 값)를 보여 준다. 예전엔 범용 'q' 이펙트가
   // 판정과 다른 거리·속도로 그려져 사거리가 이상해 보였다. 파동 두께(진행 방향)는 연출값.
-  this._vexUpdateQWave(t, half);
+  if (t.lol) {
+    // 가속 구간에 들어서면 넓은 파동은 사라지고 빠른 탄이 이어서 날아간다.
+    if (prev < accelAt && t.traveled >= accelAt) {
+      _vexLolStop(this, 'qWave');
+      const at = t.origin.clone().addScaledVector(t.dir, accelAt);
+      _vexLolPlay(this, t.doom ? 'Vex_Base_Q_Mis_Pt2_Fear' : 'Vex_Base_Q_Mis_v2', 'path', { position: at, dir: t.dir, speed: lolRangeToWorld(q.speed2 || 3200), length: maxDist - accelAt, key: 'qFast' });
+    }
+  } else this._vexUpdateQWave(t, half);
   for (const u of getAllEnemyUnits()) {
     if (!u || u.hp <= 0 || t.hitSet.has(u)) continue;
     const p = getWorldPosition(u); if (!p) continue;
@@ -237,10 +265,16 @@ CharacterController.prototype._vexTickQ = function(dt) {
     const raw = skillVal(q.damageByLevel, t.lvl) + (q.apRatio || 0) * (this.stats.abilityPower || 0);
     applyDamage(u, { rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
     this._vexOnAbilityHit(u, t.doom);
-    vfx.spawn('hit', p.clone(), undefined, { color: 0x8b5cf6 });
+    if (!(t.lol && _vexLolPlay(this, 'Vex_Base_Q_New_tar', 'unit', { unit: u }))) vfx.spawn('hit', p.clone(), undefined, { color: 0x8b5cf6 });
     debugSkillHit('Vex Q', u);
   }
-  if (t.traveled >= maxDist - 1e-6) { this._vexUpdateQWave(null); this._vex.qTravel = null; }
+  if (t.traveled >= maxDist - 1e-6) {
+    if (t.lol) {
+      _vexLolStop(this, 'qHead'); _vexLolStop(this, 'qWave'); _vexLolStop(this, 'qFast');
+      _vexLolPlay(this, t.doom ? 'Vex_Base_Q_Mis_Death_Fear' : 'Vex_Base_Q_Mis_death', 'fixed', { position: t.origin.clone().addScaledVector(t.dir, maxDist), dir: t.dir });
+    }
+    this._vexUpdateQWave(null); this._vex.qTravel = null;
+  }
 };
 
 // 28차: Q 파동 표시(지면 위 반투명 띠). t=null이면 지운다.
@@ -280,7 +314,11 @@ CharacterController.prototype._vexCastW = function(mouseWorldPoint, free = false
     const shield = (skillVal(w.shieldByLevel, lvl) + (w.shieldApRatio || 0) * (this.stats.abilityPower || 0)) * getShieldReceivedMultiplier(this);
     addShield(this, 'vexW', shield, w.shieldDuration || 2.5); // 보호막 인스턴스(만료 자동)
     this._vex.wShield = { amount: shield, expiresAt: performance.now() + (w.shieldDuration || 2.5) * 1000 };
-    vfx.spawn('w', this.root.position.clone());
+    // 154차: 원작 W - 바닥 충격파(파멸: W_Ground_Fear) + 몸을 감싸는 보호막(보호막 시간 동안, 깨지면 W_Shield_Death).
+    if (_vexLolPlay(this, doom ? 'Vex_Base_W_Ground_Fear' : 'Vex_Base_W_ground', 'unit')) {
+      _vexLolPlay(this, 'Vex_Base_W_shield', 'unit', { key: 'wShield' });
+      this._vex.wShield.lol = true;
+    } else vfx.spawn('w', this.root.position.clone());
     const raw = skillVal(w.damageByLevel, lvl) + (w.apRatio || 0) * (this.stats.abilityPower || 0);
     // 81차: PC 위키 - 반경 475, 돌진 중인 적에게는 550.
     const dashR = w.dashingRange || w.range || 475, nowW = performance.now();
@@ -290,6 +328,7 @@ CharacterController.prototype._vexCastW = function(mouseWorldPoint, free = false
     for (const h of wHits) {
       applyDamage(h.unit, { rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
       this._vexOnAbilityHit(h.unit, doom);
+      if (this._vex.wShield && this._vex.wShield.lol) _vexLolPlay(this, 'Vex_Base_W_tar', 'unit', { unit: h.unit });
       debugSkillHit('Vex W', h.unit);
     }
     updateBars(this);
@@ -299,7 +338,11 @@ CharacterController.prototype._vexCastW = function(mouseWorldPoint, free = false
 
 CharacterController.prototype._vexTickWShield = function() {
   const s = this._vex && this._vex.wShield;
-  if (!s || performance.now() < s.expiresAt) return;
+  if (!s) return;
+  // 154차: 보호막이 먼저 깨졌으면(피해로 소진) 그때 이펙트를 끝낸다.
+  const broken = !!s.lol && typeof getShieldById === 'function' && getShieldById(this, 'vexW') <= 0;
+  if (!broken && performance.now() < s.expiresAt) return;
+  if (s.lol) { _vexLolStop(this, 'wShield'); _vexLolPlay(this, 'Vex_Base_W_Shield_Death', 'unit'); }
   removeShield(this, 'vexW'); // 만료 시점에 남은 W 몫만 제거
   this._vex.wShield = null;
   updateBars(this);
@@ -329,7 +372,12 @@ CharacterController.prototype._vexCastE = function(mouseWorldPoint, free = false
     const frac = maxWorld > 0 ? dist / maxWorld : 1;
     const radius = (e.radiusMin || 200) + ((e.radiusMax || 300) - (e.radiusMin || 200)) * frac;
     this._vex.eTravel = { from, to, total: dist, traveled: 0, radius, lvl, doom };
-    vfx.spawn('e', from.clone(), dir);
+    // 154차: 원작 E - 시전 섬광, 탄이 판정과 같은 속도(1300)로 날아가고, 떨어질 자리에 표식(파멸이면 E_Tell_Fear)이 깔린다.
+    this._vex.eTravel.lol = _vexLolPlay(this, 'Vex_Base_E_mis', 'path', { position: from.clone(), dir, speed: lolRangeToWorld(e.missileSpeed || 1300), length: dist, key: 'eMis' });
+    if (this._vex.eTravel.lol) {
+      _vexLolPlay(this, 'Vex_Base_E_cas', 'follow', { dir });
+      _vexLolPlay(this, doom ? 'Vex_Base_E_Tell_Fear' : 'Vex_Base_E_Tell', 'fixed', { position: to.clone(), dir, key: 'eTell', scale: radius / (e.radiusMax || 300) }); // 반경은 LoL 단위
+    } else vfx.spawn('e', from.clone(), dir);
     this.currentActionKey = null; this.currentPhase = null;
     this._resumeAfterAction();
   }, (e.castTimeSec != null ? e.castTimeSec : 0.25) * 1000);
@@ -345,7 +393,10 @@ CharacterController.prototype._vexTickE = function(dt) {
   this._vex.eTravel = null;
   const raw = skillVal(e.damageByLevel, t.lvl) + (e.apRatioByLevel ? skillVal(e.apRatioByLevel, t.lvl) : (e.apRatio || 0)) * (this.stats.abilityPower || 0);
   const slow = skillVal(e.slowPercentByLevel, t.lvl) / 100;
-  vfx.spawn('hit', t.to.clone(), undefined, { color: 0x8b5cf6 });
+  if (t.lol) {
+    _vexLolStop(this, 'eMis'); _vexLolStop(this, 'eTell');
+    _vexLolPlay(this, 'Vex_Base_E_explosion', 'fixed', { position: t.to.clone(), scale: t.radius / (e.radiusMax || 300) });
+  } else vfx.spawn('hit', t.to.clone(), undefined, { color: 0x8b5cf6 });
   for (const h of findEnemiesInRadius(t.to, t.radius)) {
     applyDamage(h.unit, { rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
     applyStatus(h.unit, { id: 'vexE_slow', type: 'SLOW', duration: e.slowDuration || 2, value: slow, source: this });
@@ -372,6 +423,7 @@ CharacterController.prototype._vexConsumeDoom = function() {
   const cdMs = valueByBreakpoints(this._vexPassive().doomCooldownByLevel, this.champLevel || 1) * 1000; // 정적: 스킬 가속 무관
   this._vex.doomReadyAt = performance.now() + cdMs;
   this._vex.doomTotalMs = cdMs;
+  if (this._vex.doomFx) { this._vex.doomFx = false; _vexLolStop(this, 'doom'); _vexLolStop(this, 'doomEars'); _vexLolPlay(this, 'Vex_Base_P_Doom_ActiveProc', 'unit'); }
   return true;
 };
 
@@ -385,7 +437,9 @@ CharacterController.prototype._vexRefundDoom = function(pct) {
 
 CharacterController.prototype._vexMarkGloom = function(unit) {
   if (!unit || unit.hp <= 0) return;
-  this._vex.gloom.set(unit, performance.now() + this._vexPassive().gloomDuration * 1000);
+  const dur = this._vexPassive().gloomDuration;
+  this._vex.gloom.set(unit, performance.now() + dur * 1000);
+  _vexLolPlay(this, unit.isChampion ? 'Vex_Base_P_Gloom_Debuff' : 'Vex_Base_P_Gloom_Minions_Debuff', 'unit', { unit, key: 'gloom' + _vexFxId(unit), stopAfter: dur }); // 154차
 };
 
 // 우울 표식이 있으면 소모: 추가 마법 피해 + 파멸 대기시간 환급(챔피언 25%, 그 외 10%·피해 감소).
@@ -393,7 +447,9 @@ CharacterController.prototype._vexConsumeGloom = function(unit) {
   const until = this._vex && this._vex.gloom.get(unit);
   if (!until) return false;
   this._vex.gloom.delete(unit);
+  _vexLolStop(this, 'gloom' + _vexFxId(unit));
   if (until <= performance.now() || !unit || unit.hp <= 0) return false;
+  _vexLolPlay(this, 'Vex_Base_P_Gloom_Consume', 'unit', { unit }); // 154차
   const p = this._vexPassive();
   const lvT = Math.min(1, Math.max(0, ((this.champLevel || 1) - 1) / 17)); // 112차: 위키 공식대로 1→18 선형 40~150
   let raw = p.gloomDamageAtLevel1 + (p.gloomDamageAtLevel18 - p.gloomDamageAtLevel1) * lvT + p.gloomApRatio * (this.stats.abilityPower || 0);
@@ -423,7 +479,28 @@ CharacterController.prototype._vexOnAbilityHit = function(unit, doom) {
   if (doom) this._vexApplyFear(unit);
 };
 
-CharacterController.prototype._vexOnBasicAttackHit = function(target) { this._vexConsumeGloom(target); };
+CharacterController.prototype._vexOnBasicAttackHit = function(target) {
+  _vexLolPlay(this, 'Vex_Base_BA_tar', 'unit', { unit: target }); // 154차
+  this._vexConsumeGloom(target);
+};
+// 154차: 평타 - 손끝 섬광 + 화살 대신 원작 그림자 탄(Vex_Base_BA_mis)이 투사체를 따라간다. controller_combat이 부른다.
+CharacterController.prototype._vexBasicAttackFx = function(proj) {
+  if (!proj || !proj.mesh || !_vexLolPlay(this, 'Vex_Base_BA_cas', 'unit')) return;
+  if (proj.mesh.parent) proj.mesh.parent.remove(proj.mesh);
+  _vexLolPlay(this, 'Vex_Base_BA_mis', 'unit', { unit: proj, stopAfter: proj.life });
+};
+// 154차: 파멸이 준비돼 있는 동안 벡스 몸에 그림자 기운(P_Doom·귀 불꽃).
+CharacterController.prototype._vexTickDoomFx = function() {
+  if (!this._vex) return;
+  if (this._vex.doomFx && (this.hp <= 0 || !this._vexDoomReady())) { this._vex.doomFx = false; _vexLolStop(this, 'doom'); _vexLolStop(this, 'doomEars'); return; } // 죽거나 준비가 풀리면 끈다
+  if (this._vex.doomFx || this.hp <= 0 || !this._vexDoomReady()) return;
+  if (typeof vexLolVfxActive === 'function' && !vexLolVfxActive()) { if (typeof vexLolVfxLoad === 'function') vexLolVfxLoad(); return; }
+  this._vex.doomFx = true;
+  _vexLolPlay(this, 'Vex_Base_P_Doom', 'unit', { key: 'doom' });
+  _vexLolPlay(this, 'Vex_Base_P_Doom_Ears', 'model', { key: 'doomEars' });
+};
+let _vexFxSeq = 0;
+function _vexFxId(u) { return u ? (u._vexFxId || (u._vexFxId = ++_vexFxSeq)) : 0; }
 
 // 적이 돌진·점멸했을 때 호출하는 훅(반경 1600 안의 적 챔피언·몬스터에 우울 표식).
 // 현재 데모의 적(허수아비·미니언)은 돌진하지 않아 호출부가 없다 - 적 돌진이 생기면 여기로 알린다.
@@ -434,7 +511,11 @@ function vexNotifyEnemyDash(unit) {
   if (!(unit.isChampion || unit.isMonster)) return;
   const p = getWorldPosition(unit); if (!p) return;
   const d = Math.hypot(p.x - c.root.position.x, p.z - c.root.position.z);
-  if (d <= lolRangeToWorld(c._vexPassive().gloomRadius)) c._vexMarkGloom(unit);
+  if (d <= lolRangeToWorld(c._vexPassive().gloomRadius)) {
+    c._vexMarkGloom(unit);
+    _vexLolPlay(c, 'Vex_Base_P_DashProc', 'unit'); // 154차: 벡스에게서 대상으로 그림자 빛줄기
+    _vexLolPlay(c, 'Vex_Base_P_DashProc_Beam', 'unit', { target: unit });
+  }
 }
 
 // 28차: 벡스 R 직선 판정 - 경로상 처음 닿는(가장 가까운) 적 챔피언(미니언·몬스터는 통과).

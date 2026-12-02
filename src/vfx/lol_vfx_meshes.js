@@ -295,6 +295,91 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   yone_base_r_dash: () => _lolMeshGrid(1, 1, (a, b) => ({ p: [-132 + 264 * a, 2, -770 + 770 * b], uv: [a, b] })),
   yone_base_r_plane: () => _lolMeshGrid(1, 1, (a, b) => ({ p: [-10 + 20 * a, 20 - 20 * b, 0], uv: [a, b] })), // 세로 판(바닥에서 위로)
 });
+// 154차: 벡스 - 원작 .scb는 공개되지 않아 이름·원작 배율·텍스처 모양·공식 영상(ability_0711_*)으로 모양을 짐작한 근사다.
+// 크기는 "메시 좌표 × 원작 에미터 배율"이 영상의 크기와 맞게 잡았다([추정]). +Z = 앞(날아가는 방향), Y = 위.
+// 휘어진 띠: pts(가운데 선, 끝으로 갈수록 가늘어짐) - u = 폭, v = 앞(0) → 뒤(1)
+function _vexRibbon(pts, w0, w1, lift = 0) {
+  return _lolMeshGrid(1, pts.length - 1, (a, b) => {
+    const t = a * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(t)), f = t - i, p0 = pts[i], p1 = pts[i + 1];
+    const x = p0[0] + (p1[0] - p0[0]) * f, y = p0[1] + (p1[1] - p0[1]) * f, z = p0[2] + (p1[2] - p0[2]) * f;
+    let tx = p1[0] - p0[0], tz = p1[2] - p0[2]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    const w = (w0 + (w1 - w0) * a) * (b - 0.5);
+    return { p: [x + tz * w, y + lift * (b - 0.5), z - tx * w], uv: [b, a], a: Math.sin(Math.max(0.05, a) * Math.PI) ** 0.5 };
+  });
+}
+// 타원체(가로 rx, 높이 ry, 앞뒤 rz) - u = 둘레, v = 앞 0 → 뒤 1
+const _vexEllipsoid = (rx, ry, rz, y0 = 0) => _lolMeshGrid(10, 20, (a, b) => {
+  const th = a * Math.PI * 2, ph = b * Math.PI;
+  return { p: [Math.sin(th) * Math.sin(ph) * rx, y0 + Math.cos(th) * Math.sin(ph) * ry, Math.cos(ph) * rz], uv: [a, b] };
+});
+// 세로 판(카메라 쪽 -Z를 향함, 바닥에서 h0 → h1), 위에서 내려다보는 카메라라 조금 뒤로 눕힌다(tilt 도)
+const _vexStandPlane = (hx, h0, h1, tilt = 50) => _lolMeshGrid(1, 1, (a, b) => {
+  const h = h1 + (h0 - h1) * b, t = tilt * _lolDeg;
+  return { p: [-hx + 2 * hx * a, h0 + (h - h0) * Math.cos(t), (h - h0) * Math.sin(t)], uv: [a, b] };
+});
+// 원작 에미터의 birthRotation0(도, Z→X→Y)을 미리 되돌린 모양: 아래 모양은 "회전이 끝난 뒤의 모습"(+Z 앞, Y 위)으로 그리고,
+// 원작 정의가 메시를 돌리는 각도(ang)의 역회전을 꼭짓점에 먼저 걸어 둔다. 원작 메시는 대개 Z가 위인 좌표로 만들어져 -90°X로 세운다.
+function _vexPre(shape, ang) {
+  if (!shape || typeof lolVfxEulerZXY !== 'function') return shape;
+  const m = lolVfxEulerZXY(ang), inv = (v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
+  const one = (g) => Object.assign({}, g, { pos: g.pos.map(inv) });
+  return shape.parts ? Object.assign({}, shape, { parts: shape.parts.map(one) }) : one(shape);
+}
+Object.assign(LOL_VFX_MESH_SHAPES, {
+  // Q 넓은 파동(×4·7·4): 벡스 앞 초승달 띠(폭 약 ±180·영상), 안쪽이 낮고 바깥이 조금 올라간다
+  vex_base_q_wave_noisemesh: () => _vexPre(_lolMeshGrid(3, 24, (a, b) => {
+    const ang = (-62 + 124 * a) * _lolDeg, r = 30 + 18 * (1 - b);
+    return { p: [Math.sin(ang) * r * 1.5, 4 * (1 - b), Math.cos(ang) * r - 30], uv: [a, b], a: Math.sin(a * Math.PI) ** 0.7 * Math.sin(b * Math.PI) };
+  }), [-90, 0, 0]),
+  vex_base_q_casmesh: () => _vexPre(lolMeshBand(4, 30, -60, 60, 16), [-90, 180, 0]), // 시전 순간 손끝 부채꼴(×4)
+  // Q 시작 꼬리 3가닥(×0.6·0.6·1.15): 벡스에서 앞으로 휘어 나가는 그림자 줄기(영상 Q1 4번째 칸의 파란 갈고리)
+  vex_base_q_trail1: () => _vexPre(_vexRibbon([[0, 30, 0], [-60, 50, 60], [-90, 45, 150], [-60, 30, 230]], 50, 8), [90, 0, 0]),
+  vex_base_q_trail2: () => _vexPre(_vexRibbon([[0, 30, 0], [60, 50, 60], [90, 45, 150], [60, 30, 230]], 50, 8), [90, 0, 0]),
+  vex_base_q_trail3: () => _vexPre(_vexRibbon([[0, 40, -20], [0, 70, 80], [10, 60, 180], [0, 40, 260]], 40, 6), [90, 0, 0]),
+  // Q 그림자 머리(×6.5): 둥근 머리 + 귀(바깥 잡음 ×6.6·6.6·10은 뒤로 길게), 눈 판, 귀 테두리
+  vex_base_q_coreshadow_v2: () => _vexPre(_vexEllipsoid(9, 8, 10, 10), [-90, 0, -180]),
+  vex_base_q_coreshadow_v2_outernoise: () => _vexPre(_vexEllipsoid(10, 9, 9, 10), [-90, 0, -180]),
+  vex_base_q_coreshadow_eyemesh: () => _vexPre(_lolMeshGrid(1, 1, (a, b) => ({ p: [-8 + 16 * a, 19, 6 - 10 * b], uv: [a, b] })), [-90, 0, -180]),
+  vex_base_q_coreshadow_v2_earfresnel: () => _vexPre(({ parts: [-1, 1].map((sd) => _vexRibbon([[sd * 5, 15, 4], [sd * 8, 24, 0], [sd * 10, 30, -6]], 7, 1)) }), [-90, 0, -180]),
+  vex_base_mis_eye: () => _vexPre(_vexEllipsoid(10, 10, 10, 12), [180, 270, -90]),
+  vex_base_q_coreshadow_lead: () => _vexPre(_vexEllipsoid(9, 7, 16, 10), [-90, 0, -180]), // 가속한 빠른 탄(×5·5·6)
+  rammus_skin17_particles_2_75: () => lolMeshShell(60, 16), // 반구 덮개(×1.3)
+  vex_base_q_tar_swirlmesh: () => lolMeshFrustum(50, 60, 25), // 맞은 자리 소용돌이(×0.7·0.7·4)
+  // W: 충격파(×1·3·1 - 원 둘레 벽), 회오리(×32·3·32), 고리 무늬(×4·1.5·1.3 - 넓적한 고리)
+  vex_base_w_shockwave_sm: () => lolMeshFrustum(290, 320, 25), // 공식 W1 영상: 바깥 고리가 보호막의 약 4.5배 [추정]
+  vex_base_w_tar_tornado_swirls_v02: () => lolMeshFrustum(13, 15, 8),
+  vex_base_w_praxis: () => lolMeshRing(90, 112, 48),
+  vex_base_swirlies_v3: () => lolMeshTorus(22, 4, 24, 6),
+  common_sru_dustring_geo: () => lolMeshRing(70, 110, 40),
+  // W 보호막(×6~9.5): 벡스를 감싸는 공, 그림자(×10·9·8)는 카메라 쪽을 향한 판
+  vex_base_w_shield: () => lolMeshSphere(11, 24, 12, 9),
+  vex_base_w_shield_outside: () => lolMeshSphere(15, 24, 12, 13),
+  vex_base_w_shadowmesh: () => _vexStandPlane(9, 0, 20),
+  vex_base_w_shadowmesh_eyes: () => _vexStandPlane(9, 6, 16),
+  // E 표식: 원작 크기 곡선이 탄이 날아가는 동안 커져서(0.075초 ×0.2 → 1초 ×1.1 등) 최대 사거리(0.6초)에 떨어질 때 반지름 약 300이 되게 잡았다.
+  //   테두리 벽(×2.9·2.5·2.5), 연기 테두리(×2.6·1·2.6), 안을 채우는 원판(×3·1.425·1.425), 팀 고리(×32)
+  viego_base_r_edge: () => lolMeshFrustum(52, 56, 4),
+  vex_base_e_tell_smokeedge: () => lolMeshFrustum(30, 33, 5),
+  hecarim_base_w_fill_circle: () => lolMeshDisc(38, 32, 6, 'planar'),
+  lux_base_e_indicator: () => lolMeshRing(14.4, 15.4, 64),
+  vex_base_e_tell_facemesh: () => _lolMeshGrid(1, 1, (a, b) => ({ p: [-60 + 120 * a, 2, 60 - 120 * b], uv: [a, b] })),
+  vex_base_e_casmesh: () => _vexPre(lolMeshBand(5, 45, -50, 50, 12), [0, 180, 0]),
+  teemo_skin08_r_praxis: () => lolMeshRing(120, 160, 48),
+  vex_base_spell3_missile: () => lolMeshFromData('vex_base_spell3_missile'),
+  // R 탄(영상 R1: 귀 달린 보라 창 - 폭 약 100·길이 약 350): 바닥과 나란한 판, 텍스처 위(귀)가 앞
+  vex_base_r1_missile_plane_v2: () => _vexPre(_lolMeshGrid(1, 1, (a, b) => ({ p: [-11 + 22 * a, 12, 14 - 46 * b], uv: [a, b] })), [-90, 0, 180]),
+  vex_base_r_missile_plane_v2_eyes: () => _vexPre(_lolMeshGrid(1, 1, (a, b) => ({ p: [-12 + 24 * a, 16, 14 - 24 * b], uv: [a, b] })), [-90, 0, 180]),
+  vex_r_r1_mis_top: () => _vexPre(_lolMeshGrid(1, 1, (a, b) => ({ p: [-14 + 28 * a, 10, 16 - 28 * b], uv: [a, b] })), [-90, 0, 180]),
+  vex_base_r_missilecapsule: () => _vexPre(_vexEllipsoid(20, 10, 24, 10), [90, 0, 0]),
+  vex_base_r_target_shadowmesh: () => _vexStandPlane(40, 0, 80),
+  vex_base_r_target_shadowmesh_eyes: () => _vexStandPlane(25, 40, 65),
+  // R 시전 꼬리(영상 R1 4번째 칸: 벡스를 반 바퀴 감는 보라 호)
+  vex_base_r_cas_trail1: () => _vexPre(_vexRibbon(Array.from({ length: 9 }, (_, i) => { const t = (-150 + 200 * i / 8) * _lolDeg; return [Math.sin(t) * 110, 40, Math.cos(t) * 110]; }), 30, 6), [180, 0, 180]),
+  vex_base_r_cas_trail2: () => _vexPre(_vexRibbon(Array.from({ length: 9 }, (_, i) => { const t = (150 - 200 * i / 8) * _lolDeg; return [Math.sin(t) * 90, 60, Math.cos(t) * 90]; }), 26, 5), [180, 0, 180]),
+  urgot_base_ba_airhelix: () => _yoneCyl(6, -6, 6, 'z'),
+  jhin_skin14_saucer5: () => _vexPre(lolMeshDisc(60, 32, 4, 'polar'), [90, 90, 90]),
+  vex_base_p_icon: () => _vexStandPlane(12, 0, 24, 40),
+});
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
   if (!path) return null;

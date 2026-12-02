@@ -459,7 +459,11 @@ function canMinionAcquire(minion, target) {
 }
 function getMinionEnemyChampions(minion) {
   // 95차: 상대 팀 챔피언 모두(적 챔피언 봇 포함). 생존·대상 지정 가능 여부는 쓰는 쪽(canMinionAcquire 등)이 본다.
-  return (typeof listChampionUnits === 'function' ? listChampionUnits() : []).filter((c) => c && c.team && c.team !== minion.team);
+  const out = typeof listChampionUnits === 'function' ? listChampionUnits() : []; // 153차: 새 배열이므로 제자리에서 거른다(filter 배열·콜백을 만들지 않음)
+  let n = 0;
+  for (let i = 0; i < out.length; i++) { const c = out[i]; if (c && c.team && c.team !== minion.team) out[n++] = c; }
+  out.length = n;
+  return out;
 }
 function closestAcquirable(minion, candidates) {
   let best = null, bestDist = Infinity;
@@ -497,6 +501,13 @@ function minionTargetRank(minion, u, now) {
   if (isChampionLike(u)) return 7;
   return 9;
 }
+let _mtBest = null, _mtRank = 99, _mtDist = Infinity;
+function _minionIgnores(minion, u, now) { return !!u && u === minion._ignoreTarget && now < (minion._ignoreTargetUntil || 0); }
+function _mtConsider(minion, u, now, pos) {
+  const r = minionTargetRank(minion, u, now);
+  const up = getWorldPosition(u), dx = pos.x - up.x, dz = pos.z - up.z, d = Math.sqrt(dx * dx + dz * dz);
+  if (r < _mtRank || (r === _mtRank && d < _mtDist)) { _mtBest = u; _mtRank = r; _mtDist = d; }
+}
 function getMinionAttackTarget(minion) {
   if (minion.isDead) return null;
   // 83차: 도발되면 시전자만 공격한다(원작).
@@ -517,22 +528,18 @@ function getMinionAttackTarget(minion) {
       minion.attackTarget = null; minion._engageTarget = null;
     }
   } else minion._engageTarget = null;
-  const ignoredNow = (u) => u && u === minion._ignoreTarget && now < (minion._ignoreTargetUntil || 0);
   const ignoreChamps = false;
   // 후보: 인식 범위 안 적 미니언·챔피언 + 공격 사거리 안 적 포탑(4순위용)
-  let best = null, bestRank = 99, bestDist = Infinity;
-  const consider = (u) => {
-    const r = minionTargetRank(minion, u, now);
-    const d = getHorizontalDistance(pos, getWorldPosition(u));
-    if (r < bestRank || (r === bestRank && d < bestDist)) { best = u; bestRank = r; bestDist = d; }
-  };
-  for (const m of minionsNear(pos, _minionGridCellSize())) if (m !== minion && m.team !== minion.team && !m.isDead && !ignoredNow(m) && canMinionAcquire(minion, m)) consider(m); // 95차: 격자 후보
-  for (const c of getMinionEnemyChampions(minion)) if (!ignoredNow(c) && (canMinionAcquire(minion, c) || (minion._callForHelp && minion._callForHelp.target === c && now < minion._callForHelp.until))) consider(c);
+  // 153차: 미니언마다 매 프레임 불린다 - 후보 비교용 클로저를 만들지 않고 모듈 변수(_mtBest 등)에 모은다(규칙 같음).
+  _mtBest = null; _mtRank = 99; _mtDist = Infinity;
+  for (const m of minionsNear(pos, _minionGridCellSize())) if (m !== minion && m.team !== minion.team && !m.isDead && !_minionIgnores(minion, m, now) && canMinionAcquire(minion, m)) _mtConsider(minion, m, now, pos); // 95차: 격자 후보
+  for (const c of getMinionEnemyChampions(minion)) if (!_minionIgnores(minion, c, now) && (canMinionAcquire(minion, c) || (minion._callForHelp && minion._callForHelp.target === c && now < minion._callForHelp.until))) _mtConsider(minion, c, now, pos);
   const engagedTurret = findTurretAttackingAllyMinion(minion);
-  if (engagedTurret) consider(engagedTurret);
+  if (engagedTurret) _mtConsider(minion, engagedTurret, now, pos);
   // 지금 대상 유지(같거나 더 높은 순위면)
   const cur = minion.attackTarget;
-  if (cur && !ignoredNow(cur)) {
+  const best = _mtBest, bestRank = _mtRank; _mtBest = null;
+  if (cur && !_minionIgnores(minion, cur, now)) {
     // 86차: 이미 잡은 대상은 인식 범위를 벗어나도 살아 있는 동안 계속 쫓는다(4초 동안 못 때리면 위에서 포기).
     const curOk = cur.isStructure ? isValidMinionTarget(minion, cur) : isAliveEnemyForMinion(minion, cur);
     // 86차(PC 위키 Minion): 대상을 정하면 "더 높은 우선순위"가 나타날 때만 바꾼다(같은 순위끼리는 바꾸지 않음).
@@ -612,7 +619,7 @@ function resolvePlayerMinionCollisions(ctrl) {
     const mp = m.mesh.position;
     let dx = pos.x - mp.x, dz = pos.z - mp.z;
     const minDist = pr + lolRangeToWorld(MINION_PATHING_RADIUS_LOL[m.type] || 35.7);
-    let d = Math.hypot(dx, dz);
+    let d = _hyp2(dx, dz);
     if (d >= minDist) continue;
     if (d < 1e-4) { dx = 1; dz = 0; d = 1; }
     const overlap = minDist - d;
@@ -679,7 +686,7 @@ function computeFriendlySeparation(minion) {
 // 59차: 모델이 (dx, dz) 방향을 보게 한다. lookAt은 월드 좌표를 받으므로 바깥 group의 월드 위치 기준으로 계산한다(예전엔
 // 로컬 위치(0,0,0) + 방향을 넘겨 엉뚱한 곳을 봤다). 사용자 제공 GLB는 두 팀 모두 +Z가 정면이라 팀별 보정이 필요 없다.
 function faceMinionToward(minion, dx, dz) {
-  if (!minion.body || Math.hypot(dx, dz) < 1e-6) return;
+  if (!minion.body || _hyp2(dx, dz) < 1e-6) return;
   const p = minion.mesh.position;
   if (minion.body === minion.mesh) return;
   // 151차(최적화): 예전엔 매 프레임 미니언 모델 전체(뼈 포함) 행렬 갱신 + lookAt을 했다(프로파일: 미니언 이동의 대부분).
@@ -700,7 +707,7 @@ function computeStructureAvoidance(minion, dirX, dirZ) {
   for (const s of minionStructureList()) {
     if (minion.attackTarget === s) continue; // 때리러 가는 구조물은 피하지 않는다
     const sp = getWorldPosition(s);
-    const vx = sp.x - p.x, vz = sp.z - p.z, d = Math.hypot(vx, vz);
+    const vx = sp.x - p.x, vz = sp.z - p.z, d = _hyp2(vx, vz);
     const R = (s.collisionRadius || s.radius || 0) + minion.collisionRadius;
     const margin = 1.6;
     if (d < 1e-4 || d > R + margin) continue;
@@ -713,8 +720,11 @@ function computeStructureAvoidance(minion, dirX, dirZ) {
     const w = along * (1 - Math.max(0, d - R) / margin) * 2.2;
     ax += tx * w; az += tz * w;
   }
-  return { x: ax, z: az };
+  const out = _structAvoidOut; out.x = ax; out.z = az; return out; // 153차: 부르는 쪽이 바로 쓰고 버린다 - 같은 객체를 다시 쓴다
 }
+const _structAvoidOut = { x: 0, z: 0 };
+// 153차: 미니언 이동처럼 매 프레임 수백 번 도는 곳의 2차원 길이(Math.hypot보다 가볍다).
+function _hyp2(x, z) { return Math.sqrt(x * x + z * z); }
 function minionSkipPassedWaypoints(minion, waypoints) {
   const p = minion.mesh.position;
   for (let guard = 0; guard < 8 && minion.waypointIndex < waypoints.length; guard++) {
@@ -723,7 +733,7 @@ function minionSkipPassedWaypoints(minion, waypoints) {
     // 진행 방향: 이전 → 지금 웨이포인트(처음이면 지금 → 다음)
     let dx, dz;
     if (prev) { dx = cur.x - prev.x; dz = cur.z - prev.z; } else if (next) { dx = next.x - cur.x; dz = next.z - cur.z; } else return;
-    const l = Math.hypot(dx, dz); if (l < 1e-4) { minion.waypointIndex++; continue; }
+    const l = _hyp2(dx, dz); if (l < 1e-4) { minion.waypointIndex++; continue; }
     const ahead = ((p.x - cur.x) * dx + (p.z - cur.z) * dz) / l; // + 이면 이 웨이포인트보다 앞(지나감)
     if (ahead > -0.6) minion.waypointIndex++; else return;
   }
@@ -733,7 +743,7 @@ function updateMinionMovement(minion, dt) {
   resolveMinionStructureCollisions(minion); // 이동 여부와 상관없이 매 프레임 겹침을 즉시 풀어준다
   const target = minion.attackTarget;
   const sep = computeFriendlySeparation(minion);
-  const sepLen = Math.hypot(sep.x, sep.z);
+  const sepLen = _hyp2(sep.x, sep.z);
   // 요청("우선순위 Death>Attack>Hit>Move>Idle") - 피격 직후 짧은 창
   // 동안은 여기서 Idle/Move 클립을 다시 요청하지 않는다(그래야 Hit
   // 애니메이션이 화면에 실제로 보인다). 공격 중이면 updateMinionAttack이
@@ -747,10 +757,10 @@ function updateMinionMovement(minion, dt) {
     // 들어오기를 반복해 사거리 경계에서 떨었다.
     if (sepLen > 0.01) {
       const tp0 = getWorldPosition(target);
-      let tx = tp0.x - minion.mesh.position.x, tz = tp0.z - minion.mesh.position.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+      let tx = tp0.x - minion.mesh.position.x, tz = tp0.z - minion.mesh.position.z; const tl = _hyp2(tx, tz) || 1; tx /= tl; tz /= tl;
       let sx = sep.x / sepLen, sz = sep.z / sepLen;
       const along = sx * tx + sz * tz; sx -= along * tx; sz -= along * tz; // 대상 방향 성분 제거(옆으로만)
-      const sl = Math.hypot(sx, sz);
+      const sl = _hyp2(sx, sz);
       if (sl > 1e-3) {
         minion.mesh.position.x += (sx / sl) * MINION_SEPARATION_WEIGHT * 0.6 * dt;
         minion.mesh.position.z += (sz / sl) * MINION_SEPARATION_WEIGHT * 0.6 * dt;
@@ -776,20 +786,20 @@ function updateMinionMovement(minion, dt) {
     const wp = wpBase ? new THREE.Vector3(wpBase.x + (minion.laneOffset || 0), 0, wpBase.z) : null;
     if (!wp) { if (!inHitFlash && minion.usingRealModel) playAssetClip(minion, `${minion.team} ${minion.type} minion`, MINION_IDLE_CLIP); return; } // 라인 끝(상대 진영 끝까지 전부 통과함)
     dirX = wp.x - minion.mesh.position.x; dirZ = wp.z - minion.mesh.position.z;
-    if (Math.hypot(dirX, dirZ) < 0.6) atWaypoint = true;
+    if (_hyp2(dirX, dirZ) < 0.6) atWaypoint = true;
   }
   if (atWaypoint) { minion.waypointIndex++; return; }
-  const dist = Math.hypot(dirX, dirZ);
+  const dist = _hyp2(dirX, dirZ);
   if (dist > 0.0001) { dirX /= dist; dirZ /= dist; }
   // 요청 문서 6/23절 "최종 이동 = 목표 방향 + 아군 Separation" - 목표
   // 방향에 분리력을 섞고 다시 정규화한다.
   let mx = dirX, mz = dirZ;
   const avoid = computeStructureAvoidance(minion, dirX, dirZ);
-  if (avoid.x || avoid.z) { mx += avoid.x; mz += avoid.z; const l = Math.hypot(mx, mz); if (l > 1e-4) { mx /= l; mz /= l; } }
+  if (avoid.x || avoid.z) { mx += avoid.x; mz += avoid.z; const l = _hyp2(mx, mz); if (l > 1e-4) { mx /= l; mz /= l; } }
   if (sepLen > 0.01) {
     mx += (sep.x / sepLen) * MINION_SEPARATION_WEIGHT;
     mz += (sep.z / sepLen) * MINION_SEPARATION_WEIGHT;
-    const len = Math.hypot(mx, mz);
+    const len = _hyp2(mx, mz);
     if (len > 0.0001) { mx /= len; mz /= len; }
   }
   // 83차: 둔화·이속 증가가 실제로 적용된다(예전엔 고정 속도라 미니언 둔화가 표시만 됐다).

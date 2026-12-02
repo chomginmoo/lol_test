@@ -473,14 +473,15 @@ function getDirection(source, target) {
 // 요청 5/13: 사거리 판정 시 공격자 크기도 함께 뺀다(기존엔 target.radius만
 // 뺐고 attacker 쪽은 항상 0 취급이었다). attacker.collisionRadius가 아직
 // 없는 호출부(월드 오브젝트 등)는 기존과 동일하게 0으로 안전하게 폴백한다.
-function isInAttackRange(attacker, target) {
+// 153차: bonusWorld - 이번 판정에만 더하는 사거리(세트 왼손·다리우스 W). 예전엔 호출하는 쪽이 stats.attackRange를 잠깐 늘렸다 되돌렸다.
+function isInAttackRange(attacker, target, bonusWorld = 0) {
   if (!attacker || !target) return false;
   // stats.attackRange는 computeChampionStats()에서 이미 LoL→World로 한 번
   // 변환된 값이므로(생성자 기본값 ATTACK_RANGE도 원래부터 world-scale),
   // 여기서는 isInRange()의 LoL 변환을 거치지 않고 Effective Distance와
   // 직접 비교한다 - 이중 변환을 방지한다.
   // 44차: 레넥톤 R 사거리 +25는 recomputeStats()가 이미 stats.attackRange에 넣는다 - 여기서 또 더해 +50이 되던 것을 뺐다.
-  return getEffectiveDistance(attacker, target) <= attacker.stats.attackRange;
+  return getEffectiveDistance(attacker, target) <= attacker.stats.attackRange + (bonusWorld > 0 ? bonusWorld : 0);
 }
 
 // 44차: 원거리 평타 여부 - 원작 기준 기본 사거리 300 초과. 예전엔 world 단위 stats.attackRange(최대 약 5)를 LoL 단위

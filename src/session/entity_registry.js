@@ -57,8 +57,24 @@ function listEntities() {
   if (typeof wardSystem !== 'undefined' && wardSystem && wardSystem.wards) wardSystem.wards.forEach((w) => { if (!w.destroyed) add(w); });
   return out;
 }
+// 153차: 목록 배열·Set을 만들지 않고 listEntities와 같은 순서로 바로 찾는다(온라인 대전·명령 처리에서 자주 불린다).
+function _findIn(arr, id) {
+  if (!arr) return null;
+  for (let i = 0; i < arr.length; i++) { const u = arr[i]; if (u && entityId(u) === id) return u; }
+  return null;
+}
 function findEntityById(id) {
   if (id == null) return null;
-  for (const u of listEntities()) if (entityId(u) === id) return u;
+  let u;
+  if (typeof controller !== 'undefined' && controller && entityId(controller) === id) return controller;
+  if (typeof enemyBots !== 'undefined' && (u = _findIn(enemyBots, id))) return u;
+  if (typeof dummy !== 'undefined' && dummy && entityId(dummy) === id) return dummy;
+  if (typeof placedDummies !== 'undefined' && (u = _findIn(placedDummies, id))) return u;
+  if (typeof placedAllies !== 'undefined' && (u = _findIn(placedAllies, id))) return u;
+  if (typeof minions !== 'undefined' && (u = _findIn(minions, id))) return u;
+  if (typeof turrets !== 'undefined' && (u = _findIn(turrets, id))) return u;
+  if (typeof inhibitorBuildings !== 'undefined' && (u = _findIn(inhibitorBuildings, id))) return u;
+  if (typeof nexusBuildings !== 'undefined' && (u = _findIn(nexusBuildings, id))) return u;
+  if (typeof wardSystem !== 'undefined' && wardSystem && wardSystem.wards) for (const w of wardSystem.wards) if (!w.destroyed && entityId(w) === id) return w;
   return null;
 }

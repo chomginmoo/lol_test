@@ -34,6 +34,11 @@ CharacterController.prototype.moveTo = function(point) {
       // if/else로 분리해서 처리 - 새 이동 시스템을 따로 만들지 않는다).
       point = howlingAbyssMap.clampPosition(point.clone());
     }
+    // 152차: 구조물 안을 찍으면 구조물 가장자리 밖을 목적지로(예전엔 가장자리에 막힌 채 도착하지 못하고 계속 달렸다).
+    if ((!this.realmId || this.realmId === 'main') && typeof this._pushDestinationOutOfStructures === 'function') {
+      point = this._pushDestinationOutOfStructures(point.clone());
+      if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap) point = howlingAbyssMap.clampPosition(point);
+    }
     // 요청(가렌 E 문서 5/12절 "E 중에도 실제로 이동 가능해야 한다"): 예전에는
     // 이동 클릭이 방향 재계산에만 쓰이고 실제 좌표는 전혀 움직이지 않았다.
     // 이제 방향 갱신(_updateEChannelDirection - 스핀 클립 선택)과 실제 이동
@@ -200,17 +205,21 @@ CharacterController.prototype.updateMovement = function(dt) {
     // 들어가는 경우도 막기 위함) - MOVE 상태 조기 return보다 먼저 실행.
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this);
     if (typeof resolvePlayerMinionCollisions === 'function') resolvePlayerMinionCollisions(this); // 61차: 미니언과 몸 충돌
+    if (typeof resolveChampionBodyCollisions === 'function') resolveChampionBodyCollisions(this); // 152차: 챔피언·허수아비와 몸 충돌
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this); // 미니언에 밀려 구조물 안으로 들어가지 않게 한 번 더
     if (!this._dashState) this._clampToWalkableArea(this.root.position); // 149차: 미니언에 밀려 벽 밖으로 나가지 않게(돌진은 자기 경로를 따로 관리)
     if (this.state !== STATE.MOVE || !this.targetPos) return;
     // 83차: 이동 중에 기절·속박 등이 걸리면 그 자리에서 멈춘다(예전엔 moveTo에서만 막아 걷던 걸음은 계속됐다).
     if ((typeof isCrowdControlled === 'function' && isCrowdControlled(this)) || (typeof isRooted === 'function' && isRooted(this))) return;
     const pos = this.root.position;
-    const toTarget = new THREE.Vector3().subVectors(this.targetPos, pos);
+    const toTarget = (this._moveScratch || (this._moveScratch = new THREE.Vector3())).subVectors(this.targetPos, pos); // 153차: 매 프레임 새 벡터를 만들지 않는다
     toTarget.y = 0;
     const dist = toTarget.length();
-    if (dist < 0.08) {
-      pos.copy(this.targetPos);
+    // 152차: 가는 길을 막는 구조물·챔피언을 접선 방향으로 돌아간다(목적지 옆 유닛에 막혔으면 그 자리에서 도착).
+    const steer = (dist >= 0.08 && !this._dashState && typeof this._steerAroundObstacles === 'function') ? this._steerAroundObstacles(pos, this.targetPos) : null;
+    const blockedArrive = !!(steer && steer.arrive);
+    if (dist < 0.08 || blockedArrive) {
+      if (!blockedArrive) pos.copy(this.targetPos);
       this.targetPos = null;
       this.isChasing = false;
       // 요청(다리우스 Q castChain 중 이동 - 목적지 도착 시): qChain(강제
@@ -239,7 +248,7 @@ CharacterController.prototype.updateMovement = function(dt) {
       this.playFirstAvailable(this.championId === 'yasuo' ? ['Idle1_Raw'] : this._idleClips(), { loop: THREE.LoopRepeat, fade: 0.12 });
       return;
     }
-    toTarget.normalize();
+    if (steer) toTarget.set(steer.x, 0, steer.z); else toTarget.normalize();
     this.moveDir.copy(toTarget);
     // 요청 5/21: 프레임과 무관하게 항상 dt 기반, 최종 이동속도는 스탯에서 유도.
     const finalSpeed = getFinalMoveSpeed(this.stats);
@@ -312,9 +321,12 @@ CharacterController.prototype.updateTargetChase = function() {
 const LOCOMOTION_TURN_RATE = Math.PI / 0.1;
 CharacterController.prototype.faceDirection = function(dir, dt) {
     if (dir.lengthSq() < 1e-6) return;
-    const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1), dir.clone().normalize());
-    this.root.quaternion.rotateTowards(targetQuat, LOCOMOTION_TURN_RATE * dt);
+    // 153차: 매 프레임 쓰는 계산용 객체는 미리 만들어 둔 것을 다시 쓴다.
+    const S = _faceScratch || (_faceScratch = { q: new THREE.Quaternion(), fwd: new THREE.Vector3(0, 0, 1), d: new THREE.Vector3() });
+    S.q.setFromUnitVectors(S.fwd, S.d.copy(dir).normalize());
+    this.root.quaternion.rotateTowards(S.q, LOCOMOTION_TURN_RATE * dt);
 };
+let _faceScratch = null;
 // 이동 애니메이션 재생 속도를 실제 이동 속도에 맞춘다(발 미끄러짐 방지). 기준은 버프·둔화 없는 기본 이동 속도
 // (= 1.0배). 이동 속도가 충분히 빨라지면 GLB에 들어 있는 원작 빠른 달리기 클립(Run_Haste 등)으로 바꾼다.
 // 원작의 전환 기준·재생 배율은 공개 자료에 없어 근사값이다: 기본의 1.3배 이상에서 빠른 달리기(1.2배 미만이면 복귀),
@@ -409,11 +421,8 @@ CharacterController.prototype._dariusWRangeBonusWorld = function() {
 // 세트 왼손·다리우스 W 사거리 보너스까지 넣은 평타 사거리 판정. 44차: 쫓아가다 멈추는 판정(updateTargetChase)과
 // 휘두르기 판정(_tryEngageTarget)이 같은 값을 쓰게 한다 - 예전엔 쫓아갈 때 보너스를 빼고 봐서 기본 사거리까지 걸어 들어갔다.
 CharacterController.prototype._isInAttackRangeWithBonus = function(target) {
-    const rangeBonus = this._settLeftHandRangeBonusWorld() + this._dariusWRangeBonusWorld();
-    if (rangeBonus > 0) this.stats.attackRange += rangeBonus;
-    const inRange = isInAttackRange(this, target);
-    if (rangeBonus > 0) this.stats.attackRange -= rangeBonus; // 판정 직후 즉시 원상복구 - 사거리 표시 링 등 다른 시스템에 영향 주지 않음
-    return inRange;
+    // 153차: 스탯을 잠깐 바꿨다 되돌리지 않고 보너스를 판정에만 더한다(판정 도중 예외가 나면 사거리가 영영 늘어난 채 남을 수 있었다).
+    return isInAttackRange(this, target, this._settLeftHandRangeBonusWorld() + this._dariusWRangeBonusWorld());
 };
 CharacterController.prototype._tryEngageTarget = function() {
     if (!this.currentTarget || this.currentTarget.hp <= 0 || this.currentTarget.isUntargetable || (typeof canRealmInteract === 'function' && !canRealmInteract(this, this.currentTarget))) { this.currentTarget = null; this.isChasing = false; return; } // 94차: 비대상도 놓는다

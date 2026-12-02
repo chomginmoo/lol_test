@@ -70,9 +70,21 @@ function runeSetPage(ctrl, page) {
 }
 function runeHas(ctrl, key) {
   const p = ctrl && ctrl.runePage; if (!p) return false;
-  const ids = [p.keystone, ...(p.rows || []), ...(p.secondaryRunes || [])];
-  return ids.some((id) => { const f = runeFind(id); return f && f.rune.key === key; });
+  // 153차: 매 프레임 불린다 - 배열·객체를 새로 만들지 않고 룬 번호 → 키 표(처음 한 번 만듦)로 차례로 본다.
+  if (_runeKeyOf(p.keystone) === key) return true;
+  const rows = p.rows || _RUNE_EMPTY, sec = p.secondaryRunes || _RUNE_EMPTY;
+  for (let i = 0; i < rows.length; i++) if (_runeKeyOf(rows[i]) === key) return true;
+  for (let i = 0; i < sec.length; i++) if (_runeKeyOf(sec[i]) === key) return true;
+  return false;
 }
+let _runeKeyMap = null;
+function _runeKeyOf(id) {
+  if (id == null || typeof RUNE_TREES === 'undefined') return null;
+  if (!_runeKeyMap) { _runeKeyMap = new Map(); for (const t of RUNE_TREES) for (const row of t.slots) for (const r of row) if (!_runeKeyMap.has(r.id)) _runeKeyMap.set(r.id, r.key); }
+  const k = _runeKeyMap.get(id);
+  return k === undefined ? null : k;
+}
+const _RUNE_EMPTY = [];
 function runeResetState(ctrl) {
   ctrl._rune = {
     hits: new Map(), cds: {}, conquerorStacks: 0, conquerorUntil: 0, tempoStacks: 0, tempoUntil: 0, hailLeft: 0, hailUntil: 0,
