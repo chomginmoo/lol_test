@@ -4,7 +4,20 @@
 const container = document.getElementById('canvas-container');
 
 const renderer = new THREE.WebGLRenderer({ antialias:true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// 151차(최적화): 고해상도 화면(배율 2)에서 픽셀 수가 4배가 되어 가장 큰 GPU 부담이었다 - 기본 상한을 1.5로(옵션 '해상도 배율'로 더 낮출 수 있다)
+const RENDER_PIXEL_RATIO_CAP = 1.5;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER_PIXEL_RATIO_CAP));
+// 151차(최적화): 스킨 메시(챔피언·미니언·E 남은 몸 복제)의 경계 구를 처음 화면에 들 때 three가 정점 전체를 뼈 변형까지 계산해 만든다
+// (프로파일: computeBoundingSphere·applyBoneTransform이 새 모델이 생길 때마다 수십 ms). 형상 경계 구를 2배로 넉넉히 키워 쓴다
+// (화면 밖 판정·클릭 1차 판정용이라 넉넉해도 결과는 같다 - 클릭은 그 뒤 삼각형으로 정확히 고른다).
+if (THREE.SkinnedMesh && THREE.Sphere) {
+  THREE.SkinnedMesh.prototype.computeBoundingSphere = function() {
+    const g = this.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+    if (!this.boundingSphere) this.boundingSphere = new THREE.Sphere();
+    this.boundingSphere.copy(g.boundingSphere); this.boundingSphere.radius *= 2;
+    return this;
+  };
+}
 renderer.setSize(window.innerWidth, window.innerHeight);
 // 최적화(문서 4-7절 "그림자는 거의 버려도 된다"): PCFSoftShadowMap +
 // 2048 해상도 실시간 그림자맵은 저사양 GPU에서 가장 비싼 항목 중 하나다.

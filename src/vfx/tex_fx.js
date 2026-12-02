@@ -14,7 +14,7 @@ function texFxTexture(path) {
   if (t) return t;
   // 116차: 그림이 오기 전엔 재질을 숨긴다(처음 쓰는 이펙트가 한두 프레임 흰 네모로 보이던 문제 - 시연 녹화에서 발견).
   const waiting = [];
-  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path, () => { t.userData.loaded = true; for (const m of waiting) m.visible = true; waiting.length = 0; },
+  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path, () => { t.userData.loaded = true; for (const m of waiting) m.visible = true; waiting.length = 0; try { if (typeof renderer !== 'undefined' && renderer && renderer.initTexture) renderer.initTexture(t); } catch (e) {} }, // 151차: 받자마자 GPU에 올려 둔다(처음 쓰는 순간 업로드로 끊기지 않게)
     undefined, () => { t.userData.failed = true; waiting.length = 0; });
   t.userData.waiting = waiting;
   if ('colorSpace' in t && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;

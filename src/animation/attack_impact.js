@@ -122,7 +122,10 @@ function attackFollowThroughClip(ctrl, clip) {
   const norm = (n) => n.toLowerCase().replace(/\.anm$/, '').replace(/\.asu_[a-z]+$/, '');
   const base = norm(clip.name).replace(/_hit$/, '');
   const want = new Set(['_toidle', '_to_idle', '_into_idle'].map((suf) => base + suf));
-  const found = (ctrl.clips || []).find((c) => want.has(norm(c.name))) || null;
+  let found = (ctrl.clips || []).find((c) => want.has(norm(c.name))) || null;
+  // 128차: 'Attack3' → 'Yone_Attack03_toIdle01.anm'처럼 번호를 0을 붙여 쓰고 챔피언 이름이 앞에 붙은 마무리 클립도 찾는다
+  const num = base.match(/(?:^|_)attack0?(\d+)$/);
+  if (!found && num) { const re = new RegExp('(?:^|_)attack0?' + num[1] + '_?to_?idle\\d*$'); found = (ctrl.clips || []).find((c) => re.test(norm(c.name))) || null; }
   clip.userData.followThrough = found ? found.name : null;
   return found;
 }

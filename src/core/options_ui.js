@@ -45,7 +45,7 @@ function applyOptions() {
   b.classList.toggle('hide-reward-text', !o.showRewardText);
   b.classList.toggle('show-turret-traits', !!o.showTurretTraits);
   if (typeof renderer !== 'undefined' && renderer && typeof renderer.setPixelRatio === 'function') {
-    const pr = Math.min(window.devicePixelRatio || 1, 2) * o.renderScale;
+    const pr = Math.min(window.devicePixelRatio || 1, typeof RENDER_PIXEL_RATIO_CAP !== 'undefined' ? RENDER_PIXEL_RATIO_CAP : 2) * o.renderScale;
     if (Math.abs(renderer.getPixelRatio() - pr) > 1e-3) { renderer.setPixelRatio(pr); renderer.setSize(window.innerWidth, window.innerHeight); }
   }
 }

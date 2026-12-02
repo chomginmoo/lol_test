@@ -8388,7 +8388,20 @@ function buildActionData(resolver, abilityResolver) {
 const container = document.getElementById('canvas-container');
 
 const renderer = new THREE.WebGLRenderer({ antialias:true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// 151차(최적화): 고해상도 화면(배율 2)에서 픽셀 수가 4배가 되어 가장 큰 GPU 부담이었다 - 기본 상한을 1.5로(옵션 '해상도 배율'로 더 낮출 수 있다)
+const RENDER_PIXEL_RATIO_CAP = 1.5;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER_PIXEL_RATIO_CAP));
+// 151차(최적화): 스킨 메시(챔피언·미니언·E 남은 몸 복제)의 경계 구를 처음 화면에 들 때 three가 정점 전체를 뼈 변형까지 계산해 만든다
+// (프로파일: computeBoundingSphere·applyBoneTransform이 새 모델이 생길 때마다 수십 ms). 형상 경계 구를 2배로 넉넉히 키워 쓴다
+// (화면 밖 판정·클릭 1차 판정용이라 넉넉해도 결과는 같다 - 클릭은 그 뒤 삼각형으로 정확히 고른다).
+if (THREE.SkinnedMesh && THREE.Sphere) {
+  THREE.SkinnedMesh.prototype.computeBoundingSphere = function() {
+    const g = this.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+    if (!this.boundingSphere) this.boundingSphere = new THREE.Sphere();
+    this.boundingSphere.copy(g.boundingSphere); this.boundingSphere.radius *= 2;
+    return this;
+  };
+}
 renderer.setSize(window.innerWidth, window.innerHeight);
 // 최적화(문서 4-7절 "그림자는 거의 버려도 된다"): PCFSoftShadowMap +
 // 2048 해상도 실시간 그림자맵은 저사양 GPU에서 가장 비싼 항목 중 하나다.
@@ -10931,7 +10944,7 @@ function texFxTexture(path) {
   if (t) return t;
   // 116차: 그림이 오기 전엔 재질을 숨긴다(처음 쓰는 이펙트가 한두 프레임 흰 네모로 보이던 문제 - 시연 녹화에서 발견).
   const waiting = [];
-  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path, () => { t.userData.loaded = true; for (const m of waiting) m.visible = true; waiting.length = 0; },
+  t = new THREE.TextureLoader().load(TEX_FX_ROOT + path, () => { t.userData.loaded = true; for (const m of waiting) m.visible = true; waiting.length = 0; try { if (typeof renderer !== 'undefined' && renderer && renderer.initTexture) renderer.initTexture(t); } catch (e) {} }, // 151차: 받자마자 GPU에 올려 둔다(처음 쓰는 순간 업로드로 끊기지 않게)
     undefined, () => { t.userData.failed = true; waiting.length = 0; });
   t.userData.waiting = waiting;
   if ('colorSpace' in t && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
@@ -13167,6 +13180,8 @@ class VisionSystem {
   }
 
   _renderFogTexture(sources) {
+    // 151차(최적화): 안개 그림(256×256 캔버스 그리기 + GPU 업로드)을 매 프레임 하던 것을 초당 10번으로(시야는 0.1초 단위로 충분히 부드럽다)
+    const nowT = performance.now(); if (this._fogLastT && nowT - this._fogLastT < 100) return; this._fogLastT = nowT;
     const ctx = this._fogCtx;
     const size = this._fogCanvas.width;
     const cfg = VISION_CONFIG.fogOverlay;
@@ -15088,7 +15103,10 @@ function attackFollowThroughClip(ctrl, clip) {
   const norm = (n) => n.toLowerCase().replace(/\.anm$/, '').replace(/\.asu_[a-z]+$/, '');
   const base = norm(clip.name).replace(/_hit$/, '');
   const want = new Set(['_toidle', '_to_idle', '_into_idle'].map((suf) => base + suf));
-  const found = (ctrl.clips || []).find((c) => want.has(norm(c.name))) || null;
+  let found = (ctrl.clips || []).find((c) => want.has(norm(c.name))) || null;
+  // 128차: 'Attack3' → 'Yone_Attack03_toIdle01.anm'처럼 번호를 0을 붙여 쓰고 챔피언 이름이 앞에 붙은 마무리 클립도 찾는다
+  const num = base.match(/(?:^|_)attack0?(\d+)$/);
+  if (!found && num) { const re = new RegExp('(?:^|_)attack0?' + num[1] + '_?to_?idle\\d*$'); found = (ctrl.clips || []).find((c) => re.test(norm(c.name))) || null; }
   clip.userData.followThrough = found ? found.name : null;
   return found;
 }
@@ -16943,7 +16961,7 @@ CharacterController.prototype.moveTo = function(point) {
       // if/else로 분리해서 처리 - 새 이동 시스템을 따로 만들지 않는다).
       point = howlingAbyssMap.clampPosition(point.clone());
     }
-    // 150차: 구조물 안을 찍으면 구조물 가장자리 밖을 목적지로(예전엔 가장자리에 막힌 채 도착하지 못하고 계속 달렸다).
+    // 152차: 구조물 안을 찍으면 구조물 가장자리 밖을 목적지로(예전엔 가장자리에 막힌 채 도착하지 못하고 계속 달렸다).
     if ((!this.realmId || this.realmId === 'main') && typeof this._pushDestinationOutOfStructures === 'function') {
       point = this._pushDestinationOutOfStructures(point.clone());
       if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap) point = howlingAbyssMap.clampPosition(point);
@@ -17114,7 +17132,7 @@ CharacterController.prototype.updateMovement = function(dt) {
     // 들어가는 경우도 막기 위함) - MOVE 상태 조기 return보다 먼저 실행.
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this);
     if (typeof resolvePlayerMinionCollisions === 'function') resolvePlayerMinionCollisions(this); // 61차: 미니언과 몸 충돌
-    if (typeof resolveChampionBodyCollisions === 'function') resolveChampionBodyCollisions(this); // 150차: 챔피언·허수아비와 몸 충돌
+    if (typeof resolveChampionBodyCollisions === 'function') resolveChampionBodyCollisions(this); // 152차: 챔피언·허수아비와 몸 충돌
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this); // 미니언에 밀려 구조물 안으로 들어가지 않게 한 번 더
     if (!this._dashState) this._clampToWalkableArea(this.root.position); // 149차: 미니언에 밀려 벽 밖으로 나가지 않게(돌진은 자기 경로를 따로 관리)
     if (this.state !== STATE.MOVE || !this.targetPos) return;
@@ -17124,7 +17142,7 @@ CharacterController.prototype.updateMovement = function(dt) {
     const toTarget = new THREE.Vector3().subVectors(this.targetPos, pos);
     toTarget.y = 0;
     const dist = toTarget.length();
-    // 150차: 가는 길을 막는 구조물·챔피언을 접선 방향으로 돌아간다(목적지 옆 유닛에 막혔으면 그 자리에서 도착).
+    // 152차: 가는 길을 막는 구조물·챔피언을 접선 방향으로 돌아간다(목적지 옆 유닛에 막혔으면 그 자리에서 도착).
     const steer = (dist >= 0.08 && !this._dashState && typeof this._steerAroundObstacles === 'function') ? this._steerAroundObstacles(pos, this.targetPos) : null;
     const blockedArrive = !!(steer && steer.arrive);
     if (dist < 0.08 || blockedArrive) {
@@ -17483,7 +17501,7 @@ CharacterController.prototype._updateAttackTimerWait = function() {
 
 /* ===== src/core/movement_avoidance.js ===== */
 /* ============================================================
-   150차: 이동 장애물 - 구조물 돌아가기 + 챔피언끼리 몸 충돌
+   152차: 이동 장애물 - 구조물 돌아가기 + 챔피언끼리 몸 충돌
    ------------------------------------------------------------
    원작은 길찾기로 장애물을 돌아가고, 챔피언끼리는 서로 길을 막는다. 예전엔 목적지로 직선으로 걷다가 겹치면 밀어내기만 해서
    포탑 뒤를 클릭하면 포탑 앞에서 멈췄고(옆에서 다가가면 6초 넘게 그대로), 챔피언·허수아비는 서로 통과했다.
@@ -24314,7 +24332,7 @@ CharacterController.prototype._yoneOnFlash = function(from, to) {
 // 46차: lockSec(초)를 주면 정지 상태 전환 클립을 재생하더라도 행동 잠금은 그 시간 뒤에 풀린다(강화 Q: 돌진이 끝나는 순간).
 // 예전엔 전환 클립(Spell1C_ToIdle 2.57초)이 끝날 때까지 'yoneQ'로 잠겨 다른 행동을 못 했다. 잠금이 풀린 뒤에도 할 일이
 // 없으면 전환 클립은 연출로 계속 재생되고(onDone(true) - 조용히 해제), 끝나면 대기 모션으로 돌아간다.
-CharacterController.prototype._yonePlayExitTransition = function(idleClipNames, moveClipNames, onDone, lockSec = null) {
+CharacterController.prototype._yonePlayExitTransition = function(idleClipNames, moveClipNames, onDone, lockSec = null, fade = 0.08) {
   const moving = !!(this.targetPos || this.pendingMove);
   const candidates = (moving ? moveClipNames : idleClipNames) || [];
   const clip = this.resolveClip(candidates);
@@ -24322,7 +24340,7 @@ CharacterController.prototype._yonePlayExitTransition = function(idleClipNames, 
     // 이동 중이면 전환 클립(…toWalk/…toRun)을 재생하면서 "곧바로" 이동을 잇는다. 버그 수정: 예전엔 이 클립
     // (최대 약 1.3초)이 끝날 때까지 제자리에 서 있다가 움직였다(측정: Q 후 1.7초 뒤 이동). 클립은 이동 중 전환
     // 클립으로 등록해 이동 루프가 덮어쓰지 않게 하고, 끝나면 일반 이동 루프로 넘어간다.
-    this.playFirstAvailable(candidates, { loop: THREE.LoopOnce, fade: 0.08, clampWhenFinished: true });
+    this.playFirstAvailable(candidates, { loop: THREE.LoopOnce, fade, clampWhenFinished: true });
     this._beginTransientMoveClip(clip.name);
     // 46차: 전환 클립(최대 2.57초)을 끝까지 보여 주면 달리는 동안 걷기 전환 자세가 길게 남는다 - 0.45초만 보여 주고
     // 이동 루프로 넘긴다(이동 루프가 페이드로 자연스럽게 이어 받는다).
@@ -24335,7 +24353,7 @@ CharacterController.prototype._yonePlayExitTransition = function(idleClipNames, 
   }
   if (clip) {
     if (this.sequencePlayer && this.sequencePlayer.isPlaying) this.sequencePlayer.stop(); // 강화 Q 3연쇄의 마지막 클립이 전환 클립을 덮지 않게
-    this.playFirstAvailable(candidates, { loop: THREE.LoopOnce, fade: 0.08, clampWhenFinished: true });
+    this.playFirstAvailable(candidates, { loop: THREE.LoopOnce, fade, clampWhenFinished: true });
     const lockMs = Math.max(0, lockSec != null ? Math.min(lockSec, clip.duration - 0.03) : clip.duration - 0.03) * 1000;
     const t = this._champTimeout(() => {
       const busy = !!(this.pendingMove || this.pendingCast || this.targetPos || (this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)); // 126차: 공격 명령이 있을 때만(대상이 남아 있다는 것만으로 회수 동작을 끊지 않는다)
@@ -24378,7 +24396,7 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
     // 이미 서 있는 전환 자세로 미끄러졌다. 이제 In은 시전 시간에, Dash는 실제 돌진 시간에 맞추고, 착지 순간 Out → 전환으로 잇는다.
     const inClip = this.findAnimation('Spell1C_In'), dashClip = this.findAnimation('Spell1C_Dash'), outClip = this.findAnimation('Spell1C_Out');
     if (this.sequencePlayer && this.sequencePlayer.isPlaying) this.sequencePlayer.stop();
-    if (inClip) this.playFirstAvailable(['Spell1C_In'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(inClip.duration / Math.max(0.05, castTime), 0.3, 4.0) });
+    if (inClip) this.playFirstAvailable(['Spell1C_In'], { loop: THREE.LoopOnce, fade: 0.1, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(inClip.duration / Math.max(0.05, castTime), 0.3, 4.0) });
     else this.playFirstAvailable(['Spell1_Dash', 'Yone_Spell1_A_01.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true });
     const timer = this._champTimeout(() => {
       if (this.currentActionKey !== key) return;
@@ -24395,7 +24413,7 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
         if (this.currentActionKey !== key) return;
         this.currentPhase = 'RECOVERY';
         const outSec = outClip ? outClip.duration : 0;
-        if (outClip) this.playFirstAvailable(['Spell1C_Out'], { loop: THREE.LoopOnce, fade: 0.04, clampWhenFinished: true });
+        if (outClip) this.playFirstAvailable(['Spell1C_Out'], { loop: THREE.LoopOnce, fade: 0.1, clampWhenFinished: true }); // 128차: 돌진 자세 → 착지 자세 차이가 커 0.1초 섞는다
         const t2 = this._champTimeout(() => {
           if (this.currentActionKey !== key) return;
           // 강화 필멸의 검 종료 전환: 이동 중이면 Spell1C_ToWalk_0, 정지 중이면 Spell1C_ToIdle(착지 자세와 이어짐 - Out 끝 → ToIdle 시작 거리 0.13)
@@ -24421,7 +24439,7 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
   const qMainClip = this.findAnimation(animName);
   const qMainTimeScale = (qMainClip && qMainClip.duration > 0 && castTime > 0) ? THREE.MathUtils.clamp(qMainClip.duration / castTime, 0.3, 4.0) : 1.0;
   if (this.sequencePlayer && this.sequencePlayer.isPlaying) this.sequencePlayer.stop();
-  this.playFirstAvailable([animName, 'Yone_Spell1_A_02.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: qMainTimeScale });
+  this.playFirstAvailable([animName, 'Yone_Spell1_A_02.anm'], { loop: THREE.LoopOnce, fade: 0.1, clampWhenFinished: true, timeScale: qMainTimeScale }); // 128차: 시작 페이드 0.05→0.1(대기·회수 동작에서 준비 자세로 튀던 것)
   const castFrom = this.root.position.clone();
   // 121차: 원작 Yone_Base_Q1_Slash는 시전 시작에 생겨 0.2초 뒤(timeBeforeFirstEmission) 칼날 빛이 나온다 - 판정 때 만들면 늦었다.
   if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qStab', this.root.position.clone(), dir.clone());
@@ -24454,7 +24472,7 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
     // 없어서 정지 상태는 기존처럼 즉시 크로스페이드).
     const doneNormalQ = (quiet) => { if (this.currentActionKey === key) { this.currentActionKey = null; this.currentPhase = null; if (quiet) { if (this.state === STATE.Q_CAST) this.setState(STATE.IDLE); } else this._resumeAfterAction(); } }; // 126차: 할 일이 없으면(quiet) 회수 동작을 끊지 않는다
     // 서 있으면 찌르기 회수 동작(A_02)을 끝까지 보여 주고 대기로, 이동 중이면 걷기 전환으로(잠금은 판정 순간 바로 풀린다)
-    this._yonePlayExitTransition(['Yone_Spell1_A_02.anm'], ['Yone_Spell1A_toWalk01.anm'], doneNormalQ, 0);
+    this._yonePlayExitTransition(['Yone_Spell1_A_02.anm'], ['Yone_Spell1A_toWalk01.anm'], doneNormalQ, 0, (this.targetPos || this.pendingMove) ? 0.2 : 0.06); // 128차: 이동 중 걷기 전환은 준비 자세와 차이가 커 0.2초 섞는다
   }, Math.max(0, castTime) * 1000);
   this._actionTimers.push(timer);
   if (!free) this.cooldowns.Q = abilityHasteCooldown(this, this._yoneQCooldown());
@@ -24902,7 +24920,7 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
   // 127차: Spell4의 동작(칼 뼈 측정)은 앞 1.08초에 끝나고 나머지는 멈춘 자세 - 그 동작이 블링크 순간(시전 끝)에 끝나게 재생하고,
   // 블링크 순간 Spell4_Out(정지) / Spell4_Out_Moving(이동)으로 바로 잇는다(예전엔 잠금이 끝난 0.45초 뒤에야 마무리 자세가 나왔다).
   void rLockTotal;
-  if (spell4) this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(Math.min(1.08, spell4.duration) / Math.max(0.1, r.castTime || 0.75), 1, 3) });
+  if (spell4) this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.1, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(Math.min(1.08, spell4.duration) / Math.max(0.1, r.castTime || 0.75), 1, 3) });
   const origin = this.root.position.clone();
   const castTime = r.castTime || 0.75;
   if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rWindup', origin.clone(), dir.clone()); // 121차: 시전 중 분홍 띠·자홍 가장자리(공식 영상)
@@ -24941,7 +24959,7 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
     const map = (typeof window !== 'undefined' && window.HOWLING_ABYSS_MAP) || null;
     if (map && typeof map.clampPosition === 'function') map.clampPosition(blinkPos);
     this.root.position.copy(blinkPos);
-    { const mvB = !!(this.targetPos || this.pendingMove); const oc = mvB && this.findAnimation('Spell4_Out_Moving') ? 'Spell4_Out_Moving' : 'Spell4_Out'; if (this.findAnimation(oc)) this.playFirstAvailable([oc], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true }); } // 127차: 블링크 순간 마무리 자세
+    { const mvB = !!(this.targetPos || this.pendingMove); const oc = mvB && this.findAnimation('Spell4_Out_Moving') ? 'Spell4_Out_Moving' : 'Spell4_Out'; if (this.findAnimation(oc)) this.playFirstAvailable([oc], { loop: THREE.LoopOnce, fade: 0.12, clampWhenFinished: true }); } // 127차: 블링크 순간 마무리 자세
     if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rSlash', origin.clone(), blinkPos.clone()); else vfx.spawn('r', blinkPos.clone());
     // 3단계(120차 - 위키 Fate Sealed 다시 대조): 시전이 끝나고 0.3초 뒤 같은 범위로 돌풍이 지나가며 표식된 적에게 피해(물리·마법 반반)를 주고
     // 블링크 지점 쪽으로 끌어온 뒤 0.75초 띄운다. 기절은 끌려가는 순간 끝난다. (예전엔 피해를 베는 순간 줬다 - 위키와 달랐다.)
@@ -25088,6 +25106,26 @@ function yfxConeTexture(kind) {
  * assets/lolvfx/data/yone_skin0.vfx.json에 그대로 두고, 89차 원작 파티클 엔진(src/vfx/lol_vfx_engine.js, 전역 lolVfx)으로 재생한다.
  * 엔진이 아직 못 그리는 것: 메시 입자(.scb - CommunityDragon에 파일이 없어 받지 못함). 그 부분만 아래 tex_fx 근사로 채운다. */
 let _yoneVfxState = 0; // 0 아직, 1 불러오는 중, 2 준비됨, -1 실패
+// 151차(최적화): 요네 원작 이펙트에 쓰이는 텍스처를 미리 받아 GPU에 올려 둔다 - 예전엔 각 이펙트를 처음 쓰는 순간
+// 그림을 받고(네트워크) 올리느라(texSubImage2D) 한두 프레임 끊겼다.
+function yoneVfxWarmTextures() {
+  if (typeof lolVfx === 'undefined' || !lolVfx.textures) return;
+  const paths = new Set(), add = (p) => { if (p && typeof p === 'string') paths.add(p); };
+  for (const [k, def] of Object.entries(lolVfx.registry)) {
+    if (!/yone/i.test(k) || !def) continue;
+    for (const e of [...(def.complexEmitterDefinitionData || []), ...(def.simpleEmitterDefinitionData || [])]) {
+      if (!e) continue; add(e.texture); add(e.particleColorTexture); add(e.textureMult && e.textureMult.textureMult);
+      add(e.paletteDefinition && e.paletteDefinition.paletteTexture); add(e.alphaErosionDefinition && e.alphaErosionDefinition.erosionMapName);
+    }
+  }
+  const texs = [...paths].map((p) => lolVfx.textures.get(p)).filter(Boolean);
+  let tries = 0;
+  const iv = setInterval(() => {
+    tries++;
+    for (let i = texs.length - 1; i >= 0; i--) { const t = texs[i]; if (t.image && (t.image.complete !== false) && t.image.width) { try { if (typeof renderer !== 'undefined' && renderer.initTexture) renderer.initTexture(t); } catch (e) {} texs.splice(i, 1); } }
+    if (!texs.length || tries > 60) clearInterval(iv);
+  }, 250);
+}
 function yoneVfxEnsureLoaded() {
   if (_yoneVfxState !== 0 || typeof lolVfx === 'undefined' || typeof fetch !== 'function') return;
   _yoneVfxState = 1;
@@ -25096,7 +25134,8 @@ function yoneVfxEnsureLoaded() {
     lolVfx.register(j);
     // 122차: 원작 ResourceResolver(effectKey → 시스템) - 자식 이펙트가 'Yone_E_Timer' 같은 키로 부른다(E_Demon_Avatar → 정신체 발밑 먹 고리)
     for (const [k, path] of Object.entries(rmap)) if (lolVfx.registry[path] && !lolVfx.registry[k]) lolVfx.registry[k] = lolVfx.registry[path];
-    _yoneVfxState = 2; })
+    _yoneVfxState = 2;
+    yoneVfxWarmTextures(); })
     .catch((e) => { console.warn('[YONE VFX] 원작 정의를 불러오지 못함', e); _yoneVfxState = -1; });
 }
 function yoneVfxReady() { return _yoneVfxState === 2 && typeof lolVfx !== 'undefined' && !!lolVfx.find('Yone_Base_Q1_Slash'); }
@@ -36131,6 +36170,9 @@ function createTurret(type, position, team = 'RED') {
 // 이제 포탑 GLB를 쓰므로(위 createTurret 주석 참고) 동일하게 적용된다.
 function updateTurretShieldStageVisual(turret) {
   if (!turret || !turret.usingRealModel || !turret.mesh || turret.destroyed) return;
+  // 151차(최적화): 아래 설정은 한 번이면 된다 - 예전엔 포탑마다 매 프레임 모델 전체 행렬 갱신·훑기를 했다(프로파일 상위)
+  if (turret._shieldVisualDone && turret.mesh.visible) return;
+  turret._shieldVisualDone = true;
   // 생존 중에는 어떤 GLB 애니메이션도 재생하지 않는다.
   turret.mesh.visible = true;
   turret.mesh.scale.copy(turret._turretBaseScale || new THREE.Vector3(1,1,1));
@@ -37964,9 +38006,15 @@ function faceMinionToward(minion, dx, dz) {
   if (!minion.body || Math.hypot(dx, dz) < 1e-6) return;
   const p = minion.mesh.position;
   if (minion.body === minion.mesh) return;
-  minion.mesh.updateMatrixWorld(true);
-  minion.body.lookAt(p.x + dx, minion.body.getWorldPosition(new THREE.Vector3()).y, p.z + dz);
+  // 151차(최적화): 예전엔 매 프레임 미니언 모델 전체(뼈 포함) 행렬 갱신 + lookAt을 했다(프로파일: 미니언 이동의 대부분).
+  // 같은 높이를 보는 lookAt은 수평 방향(yaw)만 바꾸므로 각도로 직접 돌린다(부모가 돌아 있으면 그만큼 되돌린다 - lookAt과 같은 결과).
+  const q = _faceMinionQ || (_faceMinionQ = new THREE.Quaternion()), up = _faceMinionUp || (_faceMinionUp = new THREE.Vector3(0, 1, 0));
+  q.setFromAxisAngle(up, Math.atan2(dx, dz));
+  const pq = minion.body.parent && minion.body.parent.quaternion;
+  if (pq && (pq.x || pq.y || pq.z || pq.w !== 1)) { const inv = _faceMinionQ2 || (_faceMinionQ2 = new THREE.Quaternion()); inv.copy(pq).invert(); minion.body.quaternion.copy(inv).multiply(q); }
+  else minion.body.quaternion.copy(q);
 }
+let _faceMinionQ = null, _faceMinionQ2 = null, _faceMinionUp = null;
 // 60차: 구조물 돌아가기. 칼바람 포탑은 라인 한가운데 서 있어 웨이포인트로 곧장 걸으면 경로가 포탑 중심을 지난다. 예전엔
 // "앞으로 당기는 힘"과 "충돌로 밀어내는 힘"이 맞서 포탑 바로 앞(뒤)에서 멈춰 섰다(장시간 점검에서 레드 원거리 미니언이 억제기
 // 포탑 뒤에 계속 서 있었다). 앞쪽 가까이에 구조물이 있으면 그 둘레를 따라 옆으로 비켜 가는 힘을 더한다.
@@ -38242,10 +38290,24 @@ function killMinion(minion) {
   }
   setTimeout(() => { disposeMinionHealthBar(minion); scene.remove(minion.mesh); dyingMinions = dyingMinions.filter((m) => m !== minion); }, removeDelayMs);
 }
+// 151차: 카메라 시야(여유 포함) 안에 있는지 - 프레임마다 한 번 시야를 만든다
+let _minionFrustum = null, _minionFrustumFrame = -1, _minionFrustumMat = null, _minionSphere = null;
+function minionOnScreen(minion) {
+  if (typeof camera === 'undefined' || !camera || !THREE.Frustum || !minion.mesh) return true;
+  const f = (typeof renderer !== 'undefined' && renderer && renderer.info && renderer.info.render) ? renderer.info.render.frame : 0;
+  if (!_minionFrustum) { _minionFrustum = new THREE.Frustum(); _minionFrustumMat = new THREE.Matrix4(); _minionSphere = new THREE.Sphere(new THREE.Vector3(), 3); }
+  if (f !== _minionFrustumFrame) { _minionFrustumFrame = f; _minionFrustumMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _minionFrustum.setFromProjectionMatrix(_minionFrustumMat); }
+  _minionSphere.center.copy(minion.mesh.position); return _minionFrustum.intersectsSphere(_minionSphere);
+}
 function updateDyingMinions(dt) { for (const m of dyingMinions) safeMixerUpdate(m.mixer, dt, `dyingMinion:${m.team}:${m.type}`); }
 function updateMinionCombat(minion, dt) {
   if (minion.mesh) minion.mesh.visible = true;
-  if (minion.mixer) safeMixerUpdate(minion.mixer, dt, `minion:${minion.team}:${minion.type}`);
+  if (minion.mixer) {
+    // 151차(최적화): 화면 밖 미니언은 애니메이션을 4프레임에 한 번(지난 시간을 모아서) 갱신한다 - 31마리 믹서 갱신이 미니언 시간의 절반이었다
+    minion._animAcc = (minion._animAcc || 0) + dt;
+    const onScreen = minionOnScreen(minion);
+    if (onScreen || minion._animAcc >= 0.066 * 2 || !(minion._animSkip = ((minion._animSkip || 0) + 1) % 4)) { safeMixerUpdate(minion.mixer, minion._animAcc, `minion:${minion.team}:${minion.type}`); minion._animAcc = 0; }
+  }
   updateMinionHealthBarVisibility(minion); // 요청 21-F/21-G: 거리/사망에 따라 표시 여부·투명도 갱신
   // 버그 수정(운명의 재 발화를 추가하며 발견): tickStatusEffects()(DOT 틱 +
   // CC 만료 처리)가 지금까지 플레이어/더미에만 호출되고 미니언에는 한
@@ -52626,7 +52688,7 @@ function applyOptions() {
   b.classList.toggle('hide-reward-text', !o.showRewardText);
   b.classList.toggle('show-turret-traits', !!o.showTurretTraits);
   if (typeof renderer !== 'undefined' && renderer && typeof renderer.setPixelRatio === 'function') {
-    const pr = Math.min(window.devicePixelRatio || 1, 2) * o.renderScale;
+    const pr = Math.min(window.devicePixelRatio || 1, typeof RENDER_PIXEL_RATIO_CAP !== 'undefined' ? RENDER_PIXEL_RATIO_CAP : 2) * o.renderScale;
     if (Math.abs(renderer.getPixelRatio() - pr) > 1e-3) { renderer.setPixelRatio(pr); renderer.setSize(window.innerWidth, window.innerHeight); }
   }
 }

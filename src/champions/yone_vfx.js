@@ -84,6 +84,26 @@ function yfxConeTexture(kind) {
  * assets/lolvfx/data/yone_skin0.vfx.json에 그대로 두고, 89차 원작 파티클 엔진(src/vfx/lol_vfx_engine.js, 전역 lolVfx)으로 재생한다.
  * 엔진이 아직 못 그리는 것: 메시 입자(.scb - CommunityDragon에 파일이 없어 받지 못함). 그 부분만 아래 tex_fx 근사로 채운다. */
 let _yoneVfxState = 0; // 0 아직, 1 불러오는 중, 2 준비됨, -1 실패
+// 151차(최적화): 요네 원작 이펙트에 쓰이는 텍스처를 미리 받아 GPU에 올려 둔다 - 예전엔 각 이펙트를 처음 쓰는 순간
+// 그림을 받고(네트워크) 올리느라(texSubImage2D) 한두 프레임 끊겼다.
+function yoneVfxWarmTextures() {
+  if (typeof lolVfx === 'undefined' || !lolVfx.textures) return;
+  const paths = new Set(), add = (p) => { if (p && typeof p === 'string') paths.add(p); };
+  for (const [k, def] of Object.entries(lolVfx.registry)) {
+    if (!/yone/i.test(k) || !def) continue;
+    for (const e of [...(def.complexEmitterDefinitionData || []), ...(def.simpleEmitterDefinitionData || [])]) {
+      if (!e) continue; add(e.texture); add(e.particleColorTexture); add(e.textureMult && e.textureMult.textureMult);
+      add(e.paletteDefinition && e.paletteDefinition.paletteTexture); add(e.alphaErosionDefinition && e.alphaErosionDefinition.erosionMapName);
+    }
+  }
+  const texs = [...paths].map((p) => lolVfx.textures.get(p)).filter(Boolean);
+  let tries = 0;
+  const iv = setInterval(() => {
+    tries++;
+    for (let i = texs.length - 1; i >= 0; i--) { const t = texs[i]; if (t.image && (t.image.complete !== false) && t.image.width) { try { if (typeof renderer !== 'undefined' && renderer.initTexture) renderer.initTexture(t); } catch (e) {} texs.splice(i, 1); } }
+    if (!texs.length || tries > 60) clearInterval(iv);
+  }, 250);
+}
 function yoneVfxEnsureLoaded() {
   if (_yoneVfxState !== 0 || typeof lolVfx === 'undefined' || typeof fetch !== 'function') return;
   _yoneVfxState = 1;
@@ -92,7 +112,8 @@ function yoneVfxEnsureLoaded() {
     lolVfx.register(j);
     // 122차: 원작 ResourceResolver(effectKey → 시스템) - 자식 이펙트가 'Yone_E_Timer' 같은 키로 부른다(E_Demon_Avatar → 정신체 발밑 먹 고리)
     for (const [k, path] of Object.entries(rmap)) if (lolVfx.registry[path] && !lolVfx.registry[k]) lolVfx.registry[k] = lolVfx.registry[path];
-    _yoneVfxState = 2; })
+    _yoneVfxState = 2;
+    yoneVfxWarmTextures(); })
     .catch((e) => { console.warn('[YONE VFX] 원작 정의를 불러오지 못함', e); _yoneVfxState = -1; });
 }
 function yoneVfxReady() { return _yoneVfxState === 2 && typeof lolVfx !== 'undefined' && !!lolVfx.find('Yone_Base_Q1_Slash'); }

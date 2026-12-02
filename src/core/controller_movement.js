@@ -34,7 +34,7 @@ CharacterController.prototype.moveTo = function(point) {
       // if/else로 분리해서 처리 - 새 이동 시스템을 따로 만들지 않는다).
       point = howlingAbyssMap.clampPosition(point.clone());
     }
-    // 150차: 구조물 안을 찍으면 구조물 가장자리 밖을 목적지로(예전엔 가장자리에 막힌 채 도착하지 못하고 계속 달렸다).
+    // 152차: 구조물 안을 찍으면 구조물 가장자리 밖을 목적지로(예전엔 가장자리에 막힌 채 도착하지 못하고 계속 달렸다).
     if ((!this.realmId || this.realmId === 'main') && typeof this._pushDestinationOutOfStructures === 'function') {
       point = this._pushDestinationOutOfStructures(point.clone());
       if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap) point = howlingAbyssMap.clampPosition(point);
@@ -205,7 +205,7 @@ CharacterController.prototype.updateMovement = function(dt) {
     // 들어가는 경우도 막기 위함) - MOVE 상태 조기 return보다 먼저 실행.
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this);
     if (typeof resolvePlayerMinionCollisions === 'function') resolvePlayerMinionCollisions(this); // 61차: 미니언과 몸 충돌
-    if (typeof resolveChampionBodyCollisions === 'function') resolveChampionBodyCollisions(this); // 150차: 챔피언·허수아비와 몸 충돌
+    if (typeof resolveChampionBodyCollisions === 'function') resolveChampionBodyCollisions(this); // 152차: 챔피언·허수아비와 몸 충돌
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this); // 미니언에 밀려 구조물 안으로 들어가지 않게 한 번 더
     if (!this._dashState) this._clampToWalkableArea(this.root.position); // 149차: 미니언에 밀려 벽 밖으로 나가지 않게(돌진은 자기 경로를 따로 관리)
     if (this.state !== STATE.MOVE || !this.targetPos) return;
@@ -215,7 +215,7 @@ CharacterController.prototype.updateMovement = function(dt) {
     const toTarget = new THREE.Vector3().subVectors(this.targetPos, pos);
     toTarget.y = 0;
     const dist = toTarget.length();
-    // 150차: 가는 길을 막는 구조물·챔피언을 접선 방향으로 돌아간다(목적지 옆 유닛에 막혔으면 그 자리에서 도착).
+    // 152차: 가는 길을 막는 구조물·챔피언을 접선 방향으로 돌아간다(목적지 옆 유닛에 막혔으면 그 자리에서 도착).
     const steer = (dist >= 0.08 && !this._dashState && typeof this._steerAroundObstacles === 'function') ? this._steerAroundObstacles(pos, this.targetPos) : null;
     const blockedArrive = !!(steer && steer.arrive);
     if (dist < 0.08 || blockedArrive) {
