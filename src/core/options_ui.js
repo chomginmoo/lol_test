@@ -29,6 +29,14 @@ function _optLoad() {
 }
 function _optSave() { try { localStorage.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(optionsState)); } catch (e) { /* 무시 */ } }
 // 설정 값을 실제 게임에 적용한다(바꿀 때마다, 그리고 처음 불러올 때).
+// 159차: 원작 HUD는 1600×1200 기준으로 만들어 화면 높이에 맞춰 줄인다(1080p = 0.9배 → 스킬 아이콘 64px이 58px).
+// 'HUD 크기' 옵션은 그 위에 곱한다. 예전엔 창 크기와 상관없이 1배로 그려 원작보다 컸다.
+function _optApplyHudAuto() {
+  if (typeof window === 'undefined' || !document.body) return;
+  const h = window.innerHeight || 1080;
+  document.body.style.setProperty('--hud-auto', String(Math.max(0.5, Math.min(1.5, h / 1200)).toFixed(4)));
+}
+if (typeof window !== 'undefined') window.addEventListener('resize', () => { try { _optApplyHudAuto(); } catch (e) {} });
 function applyOptions() {
   const o = optionsState, b = document.body;
   if (typeof skillAim !== 'undefined' && skillAim && skillAim.mode !== o.castMode && typeof skillAim.setMode === 'function') skillAim.setMode(o.castMode);
@@ -37,6 +45,7 @@ function applyOptions() {
   if (typeof rangeIndicators !== 'undefined' && rangeIndicators && rangeIndicators.visible !== o.rangeIndicator) rangeIndicators.setVisible(o.rangeIndicator);
   const rcb = document.getElementById('rangeIndicatorCheckbox'); if (rcb) rcb.checked = o.rangeIndicator;
   b.style.setProperty('--hud-scale', String(o.hudScale));
+  _optApplyHudAuto();
   b.style.setProperty('--minimap-scale', String(o.minimapScale));
   b.classList.toggle('hide-champ-bars', !o.showChampBars);
   b.classList.toggle('hide-minion-bars', !o.showMinionBars);

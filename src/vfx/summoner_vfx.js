@@ -15,6 +15,7 @@
 const SSFX_T = (n) => 'assets/summoner/' + n + '.png';
 TEX_FX_PRELOAD.__units = (TEX_FX_PRELOAD.__units || []).concat(["ball32_02", "base_dash_burst", "base_haste_proc_shockwave", "base_snowsparkle_2x2", "flash_halo", "flash_star", "global_ss_barrier_sheen", "global_ss_barrier_sheildflat", "global_ss_clarity_cloudpuff", "global_ss_clarity_manastreak", "global_ss_clarity_softrays_4x1", "global_ss_clarity_sparkle_2x2", "global_ss_clarity_swoosh_2x2", "global_ss_cleanse_bigglow", "global_ss_cleanse_flakes", "global_ss_cleanse_flash_core_2x2", "global_ss_cleanse_ring_3x3", "global_ss_cleanse_shield", "global_ss_cleanse_star_1", "global_ss_flash_cloudpuff", "global_ss_flash_flare_core_2x5", "global_ss_flash_godray", "global_ss_flash_sparkle_2x2", "global_ss_ghost_linger", "global_ss_ghost_swirl", "global_ss_heal_beam", "global_ss_heal_flash_core_2x2", "global_ss_heal_glow-soft", "global_ss_heal_sparkle_2x2", "global_ss_heal_vortex", "global_ss_heal_wisps_2x2", "global_ss_ignite_ashes", "global_ss_ignite_burst", "global_ss_ignite_fire", "global_ss_ignite_glow", "global_ss_ignite_smoke", "global_ss_ignite_sparks", "snow_chunks", "snowball_sparkle", "snowdust", "snowflakes03"].map(SSFX_T)); // 소환사 주문은 어느 챔피언이든 쓴다
 const _ssfxV = new THREE.Vector3();
+if (typeof window !== 'undefined') setTimeout(() => { try { ssfxLolLoad(); } catch (e) {} }, 3000); // 게임 시작 뒤 미리 읽어 둔다(첫 사용 때 늦지 않게)
 function _ssfxPos(u) { if (!u) return null; if (u.isVector3) return u; try { return getWorldPosition(u); } catch (e) { return u.root ? u.root.position : u.mesh ? u.mesh.position : null; } }
 function _ssfxGone(u) { return !u || (!u.isVector3 && (u._removed || u.isDead || u.destroyed || !(u.hp > 0))); }
 const _ssfxH = () => BASE_UNIT * 0.95; // 몸 가운데 높이(챔피언 키의 절반쯤)
@@ -159,21 +160,31 @@ function _ssfxBarrier(u) {
 
 /* ---------- 탈진 ---------- */
 function _ssfxExhaust(src, u, durSec) {
-  const g = _ssfxGroup(), ps = [];
-  const sw = [0, 1].map((i) => _ssfxPart(g, ps, SSFX_T('global_ss_ghost_swirl'), new THREE.Vector3(), { size0: 1.5, size1: 1.9, life: durSec, rot: i * 3, spin: i ? -3.5 : 4, color: 0xff6a3a, op: 0.95, rise: 0.06, fall: 0.85 }));
-  const cast = _ssfxPos(src); if (cast) _ssfxPart(g, ps, SSFX_T('global_ss_ignite_glow'), cast.clone().setY(cast.y + _ssfxH()), { size0: 0.6, size1: 1.4, life: 0.35, color: 0xb04020, op: 0.8 });
-  let t = 0;
+  // 159차: 최신 원작 탈진 텍스처(global_ss_exhaust_rings 2×1·_bars) - 붉은 고리가 머리 위에서 몸을 조이며 내려오고, 붉은 줄기가 아래로 끌려 내려간다.
+  const g = _ssfxGroup(), ps = [], rings = [];
+  const cast = _ssfxPos(src); if (cast) _ssfxPart(g, ps, SSFX_T('global_ss_ignite_glow'), cast.clone().setY(cast.y + _ssfxH()), { size0: 0.6, size1: 1.4, life: 0.35, color: 0xff4a5a, op: 0.8 });
+  const p0 = _ssfxPos(u); if (p0) _ssfxPart(g, ps, SSFX_T('global_ss_ignite_glow'), p0.clone().setY(p0.y + _ssfxH()), { size0: 1.2, size1: 2.4, life: 0.35, color: 0xff3050, op: 0.8, overlay: true });
+  let tr = 0, tb = 0;
   getTexFx().add({ obj: g, life: durSec + 0.6, update(fx, dt) {
     const p = _ssfxPos(u), live = fx.t < durSec && !_ssfxGone(u);
-    if (p) for (let i = 0; i < sw.length; i++) sw[i].s.position.set(p.x, p.y + _ssfxH() * (1.55 + i * 0.25), p.z);
-    t = Math.max(-0.25, t - dt);
-    while (live && p && t <= 0) {
-      t += 0.04;
-      const a = Math.random() * Math.PI * 2, r = BASE_UNIT * _ssfxRand(0.1, 0.4);
-      _ssfxPart(g, ps, SSFX_T('global_ss_ignite_smoke'), new THREE.Vector3(p.x + Math.cos(a) * r, p.y + _ssfxH() * _ssfxRand(1.2, 1.8), p.z + Math.sin(a) * r), { size0: _ssfxRand(0.6, 0.9), size1: 1.6, life: _ssfxRand(0.6, 0.9), additive: false, color: 0x4a1a10, op: 0.7, rot: Math.random() * 6, spin: _ssfxRand(-1.5, 1.5), vel: new THREE.Vector3(0, 0.45, 0), rise: 0.15, fall: 0.4 });
-      if (Math.random() < 0.4) _ssfxPart(g, ps, SSFX_T('global_ss_ignite_ashes'), new THREE.Vector3(p.x + Math.cos(a) * r, p.y + _ssfxH() * 1.3, p.z + Math.sin(a) * r), { size0: 0.22, size1: 0.08, life: 0.7, frames: [2, 2, (Math.random() * 4) | 0], color: 0xc0502a, op: 0.8, vel: new THREE.Vector3(0, -0.6, 0) });
+    tr = Math.max(-0.3, tr - dt); tb = Math.max(-0.3, tb - dt);
+    while (live && p && tr <= 0) {
+      tr += 0.32;
+      const q = texFxGroundQuad(SSFX_T('global_ss_exhaust_rings'), 1, { additive: true, color: 0xff5068, opacity: 0, frame: [2, 1, rings.length % 2] });
+      q.renderOrder = 9; g.add(q); rings.push({ q, age: 0, life: 0.7 });
     }
-    if (!live) for (const s of sw) if (s.age < s.life - 0.4) s.age = s.life - 0.4; // 끝나면 소용돌이도 빨리 사라진다
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i]; r.age += dt; const k = r.age / r.life;
+      if (k >= 1) { g.remove(r.q); r.q.geometry.dispose(); r.q.material.dispose(); rings.splice(i, 1); continue; }
+      if (p) r.q.position.set(p.x, p.y + _ssfxH() * (2.0 - 1.7 * k), p.z);
+      const sz = BASE_UNIT * (1.9 - 0.8 * k); r.q.scale.set(sz, sz, 1); r.q.rotation.z += dt * 2;
+      r.q.material.opacity = 0.95 * texFxEnvelope(k, 0.15, 0.6);
+    }
+    while (live && p && tb <= 0) {
+      tb += 0.05;
+      const a = Math.random() * Math.PI * 2, rr = BASE_UNIT * _ssfxRand(0.15, 0.45);
+      _ssfxPart(g, ps, SSFX_T('global_ss_exhaust_bars'), new THREE.Vector3(p.x + Math.cos(a) * rr, p.y + _ssfxH() * _ssfxRand(1.2, 2.0), p.z + Math.sin(a) * rr), { size0: _ssfxRand(0.22, 0.32), size1: 0.18, sx: 2.6, life: _ssfxRand(0.35, 0.5), rot: Math.PI / 2, color: 0xff6070, op: 0.85, vel: new THREE.Vector3(0, -_ssfxRand(2.2, 3.2), 0), rise: 0.15, fall: 0.5 });
+    }
     _ssfxParticles(g, ps, dt);
   } });
 }
@@ -295,6 +306,31 @@ function _ssfxSnowDash(u, durSec) {
   } });
 }
 
+/* ---------- 159차: 원작 정의 재생(공개된 것만) ----------
+ * assets/lolvfx/data/summoner_global.json(tools/extract_summoner_vfx.py):
+ *   회복 = 아레나 Cherry_GoH_Darius_Heal(원작 Global_SS_Heal을 그대로 복사한 시스템), 표식 적중 = 칼바람 기본 Summoner_Snowball_Explosion.
+ * 못 읽으면(파일로 열기·네트워크 오류) 위의 텍스처 근사 이펙트로 낸다. */
+const SSFX_LOL_URL = 'assets/lolvfx/data/summoner_global.json';
+const SSFX_LOL = { heal: 'Maps/Shipping/Map30/Particles/Cherry_GoH_Darius_Heal', snowHit: 'Shared/Particles/Summoner_Snowball_Explosion' };
+const _ssfxLol = { state: 'idle' };
+function ssfxLolLoad() {
+  if (_ssfxLol.state !== 'idle' || typeof fetch !== 'function' || typeof lolVfx === 'undefined' || !lolVfx) return;
+  _ssfxLol.state = 'loading';
+  fetch(SSFX_LOL_URL).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((d) => {
+    lolVfx.register(JSON.stringify(d.vfx)); lolVfx.preloadTextures(Object.values(SSFX_LOL)); _ssfxLol.state = 'ready';
+  }).catch((e) => { _ssfxLol.state = 'failed'; console.warn('[SSFX] 원작 정의를 못 읽어 근사 이펙트를 쓴다:', e && e.message); });
+}
+function _ssfxLolReady() { if (_ssfxLol.state === 'idle') ssfxLolLoad(); return _ssfxLol.state === 'ready' && typeof lolVfx !== 'undefined' && !!lolVfx && !!lolVfx.find(SSFX_LOL.heal); }
+function _ssfxLolSpawn(name, u) {
+  try {
+    if (u && u.isVector3) return lolVfx.spawn(name, { position: u.clone(), quaternion: new THREE.Quaternion(), groundY: u.y });
+    const ref = u.root || u.mesh;
+    const attach = () => ({ position: _ssfxPos(u) || ref.position, quaternion: ref ? ref.quaternion : new THREE.Quaternion() });
+    return lolVfx.spawn(name, { attach, visible: () => !(ref && ref.visible === false), groundY: (_ssfxPos(u) || { y: 0 }).y });
+  } catch (e) { console.warn('[SSFX] 원작 정의 재생 오류:', name, e); return null; }
+}
+if (typeof window !== 'undefined') window.ssfxLolReady = _ssfxLolReady; // 점검 도구용
+
 // 이펙트 하나 = play(종류, 주인, 대상/지점, 값). 온라인 복제는 이 함수 하나만 기록한다(net_session.js NET_FX_METHODS).
 const summonerFxNet = {
   play(kind, a, b, v) {
@@ -303,7 +339,10 @@ const summonerFxNet = {
       switch (kind) {
         case 'flashFrom': if (a) _ssfxFlashBurst(a.isVector3 ? a : _ssfxPos(a).clone(), true); break;
         case 'flashTo': if (a) _ssfxFlashBurst(a.isVector3 ? a : _ssfxPos(a).clone(), false); break;
-        case 'heal': if (a) _ssfxHealColumn(a, 1); if (b) { _ssfxHealBeam(a, b); _ssfxHealColumn(b, 0.85); } break;
+        case 'heal':
+          if (_ssfxLolReady()) { if (a) _ssfxLolSpawn(SSFX_LOL.heal, a); if (b) _ssfxLolSpawn(SSFX_LOL.heal, b); } // 원작: 자신과 아군에게 같은 회복 이펙트
+          else { if (a) _ssfxHealColumn(a, 1); if (b) { _ssfxHealBeam(a, b); _ssfxHealColumn(b, 0.85); } }
+          break;
         case 'ghost': if (a) _ssfxGhost(a, v || 10); break;
         case 'barrier': if (a) _ssfxBarrier(a); break;
         case 'exhaust': if (b) _ssfxExhaust(a, b, v || 3); break;
@@ -311,7 +350,7 @@ const summonerFxNet = {
         case 'cleanse': if (a) _ssfxCleanse(a); break;
         case 'clarity': if (a) _ssfxClarity(a, 1); if (Array.isArray(b)) for (const x of b) _ssfxClarity(x, 0.7); break;
         case 'snowball': if (a) _ssfxSnowball(a, v); break;
-        case 'snowHit': if (a) _ssfxSnowExplosion(a.isVector3 ? a : _ssfxPos(a).clone(), 1); break;
+        case 'snowHit': if (a) { const at = a.isVector3 ? a : _ssfxPos(a).clone(); if (_ssfxLolReady()) _ssfxLolSpawn(SSFX_LOL.snowHit, at.clone().setY(at.y + _ssfxH() * 0.9)); else _ssfxSnowExplosion(at, 1); } break;
         case 'snowTag': if (b) _ssfxSnowTag(a, b, v || 3); break;
         case 'snowDash': if (a) _ssfxSnowDash(a, v || 4); break;
       }

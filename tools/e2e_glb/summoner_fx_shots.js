@@ -14,7 +14,7 @@ const startServer = require('./server.js');
   await page.evaluate(() => { const s = document.getElementById('libraryChampSelect'); s.value = 'garen'; s.dispatchEvent(new Event('change')); });
   await page.waitForFunction(() => window.controller && window.controller.championId === 'garen', null, { timeout: 120000 });
   await page.waitForTimeout(2500);
-  const SP = { flash: [60, 250, 450], heal: [150, 400, 750], ghost: [150, 1200, 2500], barrier: [100, 700, 2000], exhaust: [150, 800, 2000], ignite: [100, 1000, 3000], cleanse: [80, 300, 600], clarity: [100, 350, 650], mark: [250, 700, 1200, 1700] };
+  const SP = { flash: [60, 250, 450], heal: [100, 300, 600], ghost: [150, 1200, 2500], barrier: [100, 700, 2000], exhaust: [150, 600, 1500], ignite: [100, 1000, 3000], cleanse: [80, 300, 600], clarity: [100, 350, 650], mark: [250, 700, 1200, 1700] };
   for (const [id, times] of Object.entries(SP)) {
     if (only.length && !only.includes(id)) continue;
     await page.evaluate((id) => {

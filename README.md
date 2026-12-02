@@ -3700,3 +3700,22 @@ PC 위키 Minion 기준이다(검색 요약 대조).
   - 유체화가 유닛과 충돌하지 않게 했다(GHOST 상태). 설명에는 있었는데 실제로는 빠져 있었다.
   - 회복: 최근 35초 안에 소환사 회복을 받은 대상은 절반만 회복된다.
 - 도구: `tools/e2e_glb/summoner_fx_shots.js`는 주문마다 시전하고 화면을 찍는다.
+
+## 159차: 소환사 주문 이펙트 원작 정의 재생 + 스킬 아이콘 크기 원작 배치값
+
+- 원작 정의 재생(`assets/lolvfx/data/summoner_global.json`, `tools/extract_summoner_vfx.py`): 원작 주문 bin은 CommunityDragon에 없다.
+  대신 원작 정의가 공개된 것을 찾아 lolVfx 엔진으로 그대로 재생한다.
+  - 회복: 아레나(map30)의 `Cherry_GoH_Darius_Heal`을 쓴다. 원작 회복 시스템을 그대로 복사한 것이다(이미터 Swirls·LockFlash·SparkleBurst·Sparkles·healwave·BeamofLIFE·fill·FunnelTop).
+  - 표식 적중: 칼바람 기본 맵 스킨이 쓰는 `Shared/Particles/Summoner_Snowball_Explosion`(원래 Poro_Throw_Explosion 자원)을 쓴다.
+  - 메시(.scb)는 공개되지 않아 근사 모양을 쓴다(`lol_vfx_meshes.js`): 회복 소용돌이 깔때기, 눈덩이 폭발 반구.
+  - 정의를 못 읽으면 158차의 텍스처 이펙트로 낸다.
+- 탈진: 최신 원작 텍스처(`global_ss_exhaust_rings` 2×1, `_bars`)로 다시 만들었다. 붉은 고리가 머리 위에서 몸을 조이며 내려오고, 붉은 줄기가 아래로 끌려 내려간다.
+  예전 검붉은 연기는 옛 모습이었다.
+- 정의가 공개되지 않은 점멸·유체화·방어막·점화·정화·총명은 158차대로 원작 텍스처 근사다.
+- 스킬 아이콘 크기·자리: 원작 HUD 배치 데이터(`clientstates/gameplay/ux/lol/playerframe/uibase`, 1600×1200 기준)의 값을 그대로 썼다.
+  - 스킬 칸: 테두리 66×66(아이콘 64), x 129+74n, y 31.
+  - 패시브·D·F 칸: 50×50(아이콘 48).
+  - 체력·자원 바: 461×18, y 122·144.
+  - 가운데 틀: 580×186. 틀 그림도 아틀라스 칸 그대로 다시 잘랐다(예전 그림은 왼쪽 3px·아래 9px가 잘려 있었다).
+- HUD 배율: 원작처럼 화면 높이/1200배(1080p = 0.9배 → 스킬 칸 59.4px)에 'HUD 크기' 옵션을 곱한다(`--hud-auto`, options_ui.js).
+  예전엔 창 크기와 상관없이 1배라 원작보다 컸다.

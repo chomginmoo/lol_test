@@ -379,6 +379,10 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   urgot_base_ba_airhelix: () => _yoneCyl(6, -6, 6, 'z'),
   jhin_skin14_saucer5: () => _vexPre(lolMeshDisc(60, 32, 4, 'polar'), [90, 90, 90]),
   vex_base_p_icon: () => _vexStandPlane(12, 0, 24, 40),
+  // 159차: 소환사 주문(원작 정의 - tools/extract_summoner_vfx.py). .scb는 공개되지 않아 근사 모양.
+  darius_skin65_global_ss_heal_swirl: () => lolMeshFrustum(85, 140, 130, 32), // 회복 소용돌이 깔때기(×0.25~0.75 → 반지름 20~105)
+  shyvana_skin08_r_dash_half_sphere: () => _ornnMeshDome(100, 1), // 눈덩이 폭발 반구
+  shyvana_skin08_dash_half_sphere: () => _ornnMeshDome(100, 1),
 });
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
