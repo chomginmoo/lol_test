@@ -139,7 +139,9 @@ CharacterController.prototype._yorig_q3 = function(fx, origin, dir) {
   const sys = [this._yoneOrig('Yone_Base_Q3_Dash_Tell', o, d), this._yoneOrig('Yone_Base_Q3_Dash_Mis_Child', mover)];
   const g = yoneOrigGroup(fx, sys, total / speed + 0.8);
   // 121차: 원작 Q3의 흰 바람 줄기(Air/Temp_Mesh 메시 입자) - 돌진하는 요네를 감싸 뒤로 길게 흘러가는 흰 바람 띠
-  const U = BASE_UNIT, streaks = new THREE.Group(); mover.add(streaks);
+  // (줄기는 멀리 날아가는 바람 미사일이 아니라 돌진하는 요네 몸을 감싼다)
+  const U = BASE_UNIT, streaks = new THREE.Group(); streaks.quaternion.copy(_yoneQuatFromDir(d)); scene.add(streaks); const self = this;
+  const dashSec = (this._yone && this._yone.qDashTravel && this._yone.qDashTravel.bodyDuration) || 0.3;
   const tex = ['yone_base_air_trail.png', 'yone_base_air_streaks.png', 'yone_base_air_trail_center.png'];
   for (let k = 0; k < 5; k++) {
     const len = U * (3.2 + 0.6 * (k % 3)), wid = U * (0.55 + 0.12 * (k % 2));
@@ -148,10 +150,11 @@ CharacterController.prototype._yorig_q3 = function(fx, origin, dir) {
     m.position.set((k - 2) * U * 0.28, U * (0.35 + 0.22 * (k % 3)), -len * 0.42); m.renderOrder = 6; m.userData.k = k; streaks.add(m);
   }
   const t0 = performance.now();
-  fx.add({ obj: new THREE.Group(), life: total / speed + 0.8, onEnd: () => { if (mover.parent) mover.parent.remove(mover); }, update: () => {
+  fx.add({ obj: new THREE.Group(), life: total / speed + 0.8, onEnd: () => { if (mover.parent) mover.parent.remove(mover); if (streaks.parent) streaks.parent.remove(streaks); }, update: () => {
     const el = (performance.now() - t0) / 1000, dist = Math.min(total, el * speed); mover.position.set(o.x + d.x * dist, o.y, o.z + d.z * dist);
     if (dist >= total) for (const s of sys) if (s) s.stop(false);
-    const tEnd = total / speed, fade = el < 0.06 ? el / 0.06 : el > tEnd ? Math.max(0, 1 - (el - tEnd) / 0.25) : 1;
+    if (self.root) streaks.position.set(self.root.position.x, 0, self.root.position.z);
+    const tEnd = dashSec, fade = el < 0.06 ? el / 0.06 : el > tEnd ? Math.max(0, 1 - (el - tEnd) / 0.2) : 1;
     for (const m of streaks.children) { m.material.opacity = 0.85 * fade * (0.8 + 0.2 * Math.sin(el * 30 + m.userData.k * 1.7)); m.scale.y = 0.6 + 0.4 * Math.min(1, el / 0.12); }
   } });
   return g;
