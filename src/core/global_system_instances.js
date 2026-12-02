@@ -359,7 +359,7 @@ function updateItemUI(ctrl) {
     const slot = items[i];
     const data = slot ? ITEM_DATA[slot.id] : null;
     const badge = data ? (typeof slot.charges === 'number' ? `${slot.charges}/${data.maxCharges}` : (slot.count > 1 ? slot.count : '')) : '';
-    grid += slotHtml(ITEM_SLOT_KEYS[i], data, badge, data && _itemIsUsable(data) ? ' usable' : '');
+    grid += slotHtml(ITEM_SLOT_KEYS[i], data, badge, (data && _itemIsUsable(data) ? ' usable' : '') + (slot && slot.ornnMasterwork ? ' masterwork' : '')); // 130차: 오른 걸작
   }
   const trinket = ctrl && ctrl.trinket;
   const tData = trinket ? ITEM_DATA[trinket.id] : null;
@@ -373,6 +373,10 @@ function updateItemUI(ctrl) {
     if (!data) return;
     const usable = _itemIsUsable(data);
     el.title = usable ? `${data.nameKo} (${ITEM_SLOT_KEYS[i]}키 또는 클릭: 사용)` : `${data.nameKo} (클릭: 상점에서 보기·판매)`;
+    if (slot.ornnMasterwork && typeof ornnMasterworkStats === 'function') { // 130차: 오른 걸작 - 더해진 능력치
+      const NM = { attackDamage: '공격력', abilityPower: '주문력', maxHp: '체력', armor: '방어력', magicResist: '마법 저항력', abilityHaste: '스킬 가속', attackSpeedPercent: '공격 속도' }, add = ornnMasterworkStats(data);
+      el.title = `[걸작] ${el.title}\n` + Object.keys(add).map((k) => `+${k === 'attackSpeedPercent' ? Math.round(add[k] * 100) + '%' : Math.round(add[k])} ${NM[k]}`).join(', ');
+    }
     el.addEventListener('click', () => {
       if (usable) { useItemFromInput(i, { placeAhead: true }); return; }
       if (typeof setShopOpen === 'function') { setShopOpen(true); _shopSelectedSlot = i; _shopSelectedItemId = slot.id; renderShopPanel(true); }
@@ -639,8 +643,9 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     attackMoveArmed = false;
     const enemyUnderCursor = getEnemyHit(e.clientX, e.clientY, { includeWards: true });
     // 83차: "챔피언만 공격"(` 누르고 있기) 중에는 챔피언이 아닌 대상을 우클릭해도 그 자리로 이동만 한다.
-    if (enemyUnderCursor && (!window.__championsOnlyHeld || enemyUnderCursor.isChampion)) { submitPlayerCommand({ type: 'attack', targetId: entityId(enemyUnderCursor) }); return; }
+    if (enemyUnderCursor && (!window.__championsOnlyHeld || enemyUnderCursor.isChampion)) { submitPlayerCommand({ type: 'attack', targetId: entityId(enemyUnderCursor) }); startHeldRightMove(null, entityId(enemyUnderCursor)); return; }
     spawnMoveMarker(groundPoint); submitPlayerCommand({ type: 'move', point: toCommandPoint(groundPoint) });
+    startHeldRightMove(groundPoint, null); // 149차: 누르고 있으면 계속 커서 쪽으로
   } else if (e.button === 0) {
     // 64차 공격 이동(원작 A + 좌클릭): 커서 아래 적, 없으면 클릭 지점에서 가장 가까운 적(400 안)을 공격하고, 없으면 그 자리로 이동.
     if (attackMoveArmed) {
@@ -739,6 +744,7 @@ window.addEventListener('keydown', (e) => {
   // 있으면 계속 재시전되는 같은 문제가 있었다 - e.repeat 하나로 전부
   // 막는다(각 스킬 로직은 전혀 건드리지 않음).
   if (e.repeat) return;
+  refreshCursorGroundPoint(); // 149차
   const mousePoint = lastGroundPoint || controller.root.position.clone();
   // 34차: Ctrl+Q/W/E/R = 스킬 레벨 업(원작 기본 키). 스킬을 쓰지 않는다.
   // (Ctrl+W는 브라우저가 탭 닫기로 먼저 가져갈 수 있다 - 그때는 스킬 칸 위 레벨 업 버튼을 누르면 된다.)
@@ -787,6 +793,44 @@ window.addEventListener('keydown', (e) => {
 let lastGroundPoint = null;
 let lastPointerClient = null; // 조준 중 커서 아래 대상(getEnemyHit)을 고르는 데 쓴다
 window.addEventListener('pointermove', (e) => { lastPointerClient = { x: e.clientX, y: e.clientY }; const p = getGroundPoint(e.clientX, e.clientY); if (p) lastGroundPoint = p; });
+// 149차: 커서 아래 땅 지점을 지금 카메라로 다시 계산한다. 예전엔 마우스를 움직일 때만 계산해, 카메라가 챔피언을 따라 움직인 뒤
+// (마우스는 그대로) 스킬을 쓰면 옛 지점으로 조준됐다(이즈리얼 3초 걷고 Q - 커서 방향과 61° 어긋남). 매 프레임(카메라 이동 직후)과
+// 스킬·아이템 키를 누르고 뗄 때 부른다.
+function refreshCursorGroundPoint() {
+  if (!lastPointerClient) return;
+  const p = getGroundPoint(lastPointerClient.x, lastPointerClient.y);
+  if (p) lastGroundPoint = p;
+}
+// 149차: 오른쪽 버튼을 누르고 있는 동안 커서 아래로 이동(원작). 누른 순간은 pointerdown이 처리하고(이동 표시 포함), 그 뒤로는 매 프레임
+// 커서 아래 지점이 바뀌었으면(마우스를 끌거나 카메라가 움직임) 이동 명령을 다시 보낸다. 커서 아래 적이 있으면 공격 명령(같은 대상이면
+// 다시 보내지 않는다). 명령은 0.1초에 한 번까지만 보낸다(온라인 대전 명령 수).
+const HELD_MOVE_INTERVAL_MS = 100, HELD_MOVE_MIN_SHIFT_LOL = 15;
+const heldRightMove = { held: false, lastAt: 0, lastPoint: null, lastTargetId: null };
+function tickHeldRightMove() {
+  if (!heldRightMove.held || paused || !controller || !lastPointerClient) return;
+  if (skillAim.aiming || attackMoveArmed) return;
+  const now = (typeof __gcRealNow === 'function') ? __gcRealNow() : Date.now();
+  if (now - heldRightMove.lastAt < HELD_MOVE_INTERVAL_MS) return;
+  const { x, y } = lastPointerClient;
+  const enemy = getEnemyHit(x, y, { includeWards: true });
+  if (enemy && (!window.__championsOnlyHeld || enemy.isChampion)) {
+    const id = entityId(enemy);
+    if (id === heldRightMove.lastTargetId) return;
+    heldRightMove.lastAt = now; heldRightMove.lastTargetId = id; heldRightMove.lastPoint = null;
+    submitPlayerCommand({ type: 'attack', targetId: id });
+    return;
+  }
+  const g = getGroundPoint(x, y);
+  if (!g) return;
+  const lp = heldRightMove.lastPoint;
+  if (lp && Math.hypot(g.x - lp.x, g.z - lp.z) < lolRangeToWorld(HELD_MOVE_MIN_SHIFT_LOL)) return;
+  heldRightMove.lastAt = now; heldRightMove.lastPoint = g.clone(); heldRightMove.lastTargetId = null;
+  submitPlayerCommand({ type: 'move', point: toCommandPoint(g) });
+}
+function startHeldRightMove(point, targetId) { heldRightMove.held = true; heldRightMove.lastAt = (typeof __gcRealNow === 'function') ? __gcRealNow() : Date.now(); heldRightMove.lastPoint = point ? point.clone() : null; heldRightMove.lastTargetId = targetId || null; }
+function stopHeldRightMove() { heldRightMove.held = false; heldRightMove.lastPoint = null; heldRightMove.lastTargetId = null; }
+window.addEventListener('pointerup', (e) => { if (e.button === 2) stopHeldRightMove(); });
+window.addEventListener('pointermove', (e) => { if (heldRightMove.held && !(e.buttons & 2)) stopHeldRightMove(); }); // 창 밖에서 뗀 경우
 
 // 스킬 키 입력(skill_aim_system.js 머리말의 세 가지 시전 방식).
 // - 조준이 필요 없는 스킬(자기 강화 등)과 빠른 시전은 키를 누르는 즉시 시전한다.
@@ -819,6 +863,7 @@ function onSkillKeyUp(code) {
   if (!controller || !skillAim.aiming || skillAim.heldKey !== code) return;
   const slot = skillAim.slot;
   const spec = skillAimSpec(controller.championId, slot);
+  refreshCursorGroundPoint(); // 149차
   const p = lastGroundPoint || controller.root.position.clone();
   if (spec && spec.type === 'charge') {
     skillAim.cancel();
@@ -845,6 +890,7 @@ window.addEventListener('blur', () => {
   if (controller && controller._varus && controller._varus.qCharge && !paused) submitPlayerCommand({ type: 'cast', slot: 'Q', point: toCommandPoint(lastGroundPoint || controller.root.position) }); // 표시기 모드 충전
   if (attackMoveArmed) { attackMoveArmed = false; renderer.domElement.style.cursor = ''; }
   cameraRig.centerHeld = false;
+  stopHeldRightMove(); // 149차
 });
 
 function togglePause(force) {

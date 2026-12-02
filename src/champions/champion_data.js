@@ -983,6 +983,66 @@ const CHAMPION_DATA = {
       bonusAdPercentByLevel: [20, 30, 40], healAmpPercentByLevel: [50, 75, 100], sizeBonus: 0.05, takedownExtendSec: 5,
     },
   },
+  ornn: {
+    displayName: '오른',
+    // 126차. 수치 출처: CommunityDragon 게임 데이터(latest, characters/ornn/ornn.bin - 기본 능력치·스킬 DataValues·재사용 대기시간·
+    // 사거리·투사체 속도·폭)와 Data Dragon ko_KR(마나·설명). 위키는 이 작업 환경에서 열리지 않아 대조하지 못했다.
+    // 게임 데이터 배열은 0번이 0랭크라 1~5번(궁극기 1~3번)을 옮겼다. "mLineWidth"는 반폭이라 폭은 두 배로 적었다.
+    // 게임 데이터·설명에 없는 값만 "[추정]"으로 표시했다.
+    stats: {
+      hp: 660, hpGrowth: 109, hpRegen: 9, hpRegenGrowth: 0.9,
+      ad: 69, adGrowth: 3.5, attackSpeed: 0.625, attackSpeedRatio: 0.625, attackSpeedGrowthPercent: 2,
+      armor: 33, armorGrowth: 5.2, mr: 32, mrGrowth: 2.05,
+      range: 175, moveSpeed: 335, mana: 341, manaGrowth: 65, manaRegen: 8, manaRegenGrowth: 0.6,
+      windupPercent: 0.21875, // 평타 시전 0.35초 / 전체 1.6초(게임 데이터 mAttackCastTime·mAttackTotalTime)
+    },
+    passive: {
+      name: '간이 대장간',
+      desc: '추가 방어력·추가 마법 저항력 10% 증가. 전투 중이 아니면 기지 밖에서도 소모품이 아닌 아이템을 살 수 있다. 13레벨부터 자기 전설급 아이템 2개를 걸작으로 강화한다(강화마다 패시브 증가량 +4%).',
+      bonusResistAmp: 0.10, // 게임 데이터 OrnnP BaseStatAmp 0.1
+      // 130차: 걸작 강화 - 게임 데이터 OrnnP: MasterworkLevel 13, AdditionalMythicStatAmp 0.04(강화 하나당), UpgradeTotalGoldValue 1000(강화 하나가 주는
+      //   능력치의 골드 가치), Upgrade*Eff(능력치 1당 골드: 공격력 35·주문력 20·체력 2.66·방어력 20·마저 18·스킬 가속 31.25·공격 속도 1%당 30).
+      //   [추정] 자기 강화 개수 2개(커뮤니티 자료 - 위키는 이 환경에서 열리지 않음), 아이템이 원래 가진 능력치 비율대로 1000골드어치를 나눠 더함.
+      masterworkLevel: 13, masterworkSelfMax: 2, masterworkStatAmpPer: 0.04, masterworkGoldValue: 1000,
+      masterworkGoldPerStat: { attackDamage: 35, abilityPower: 20, maxHp: 2.66, armor: 20, magicResist: 18, abilityHaste: 31.25, attackSpeedPercent: 3000 },
+      forgeOutOfCombatSec: 5, // [추정] "전투 중이 아님"의 기준 시간 - 게임 데이터에 없다(챔피언에게 피해를 주거나 받은 뒤 5초)
+    },
+    Q: {
+      name: '용암 균열', cooldown: [9, 8.5, 8, 7.5, 7], mana: 45,
+      range: 750, missileSpeed: 1800, width: 130, castTimeSec: 0.3, // 항상 끝까지 간다(게임 데이터 mProjectTargetToCastRange)
+      damageByLevel: [20, 45, 70, 95, 120], adRatio: 1.1, slowPercent: 40, slowDurationSec: 2,
+      pillarDurationSec: 4, pillarRadius: 100, // [추정] 기둥 반경은 게임 데이터에서 찾지 못했다
+      pillarDelaySec: 1.25, // 127차: 균열이 끝에 닿고 기둥이 솟기까지(그동안 용암 표식) - 공식 스킬 영상(ability_0516_Q1)에서 잰 값
+      damageType: 'PHYSICAL',
+    },
+    W: {
+      name: '불꽃 풀무질', cooldown: [12, 11.5, 11, 10.5, 10], mana: [45, 50, 55, 60, 65],
+      durationSec: 0.75, ticks: 5, length: 500, finalLength: 560, width: 175,
+      maxHpPercentPerTickByLevel: [2.4, 2.6, 2.8, 3.0, 3.2], minDamagePerTickByLevel: [16, 26, 36, 46, 56], // 합계 12~16%, 최소 80~280
+      selfSlowPercent: 35, // 게임 데이터 MovementSpeedReduction 0.35 - 불꽃을 뿜으며 이동 속도 35% 줄어든 채 앞으로 걷는 것으로 해석했다
+      brittleDurationSec: 3, damageType: 'MAGICAL',
+    },
+    brittle: { // W·R이 거는 "불안정"
+      durationExtendPercent: 30, maxHpPercentAt1: 9, maxHpPercentAt18: 17, // 이동 불가 효과 지속 +30%, 최대 체력 9~17%(오른 레벨) 마법 피해
+      knockbackDistance: 175, knockbackSec: 0.25, // [추정] 오른 평타의 밀어내기 거리·시간은 게임 데이터에 없다
+    },
+    E: {
+      name: '화염 돌진', cooldown: [14, 13.5, 13, 12.5, 12], mana: [35, 40, 45, 50, 55],
+      range: 650, dashSpeed: 1600, dashWidth: 350, castTimeSec: 0.35, wallLeniency: 150, // 끝에서 150 안에 지형이 있어도 부딪힌 것으로 본다
+      damageByLevel: [80, 125, 170, 215, 260], bonusArmorRatio: 0.4, bonusMrRatio: 0.4,
+      shockwaveRadius: 360, knockupSec: 1.25, damageType: 'PHYSICAL',
+    },
+    R: {
+      name: '대장장이 신의 부름', cooldown: [140, 120, 100], mana: 100, castTimeSec: 0.5,
+      range: 2500, travelByLevel: [3500, 4250, 5000], // 정령이 가는 거리(게임 데이터 OrnnRWave 사거리)
+      speedStart: 450, speedMax: 1200, accel: 500, width: 500, // [추정] 가속도 - 게임 데이터 RMissileAccelerationBase 100의 단위를 몰라 0.2초당 100으로 해석
+      damageByLevel: [125, 175, 225], apRatio: 0.2,
+      slowPercentByLevel: [40, 50, 60], slowDurationSec: 2, brittleDurationSec: 3,
+      recastDashRange: 450, recastDashSpeed: 1500, // [추정] 박치기 돌진 속도는 게임 데이터에 없다(거리 450은 OrnnRCharge 표시 사거리)
+      wave2Speed: 1650, wave2Width: 400, wave2Travel: 3500, // [추정] 방향이 바뀐 정령이 가는 거리(OrnnRWave2 사거리 1랭크 값)
+      stunFirstSec: 1, stunOtherSec: 0.5, damageType: 'MAGICAL',
+    },
+  },
   leesin: {
     displayName: '리 신',
     stats: {

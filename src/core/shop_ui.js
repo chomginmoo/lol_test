@@ -89,6 +89,7 @@ function _shopIconHtml(item, cls) {
 function _shopInBase(ctrl) {
   if (!ctrl || !ctrl.root) return false;
   if (ctrl.hp <= 0 || (typeof STATE !== 'undefined' && ctrl.state === STATE.DEAD)) return true; // 83차: 죽어 있으면 어디서든 상점 이용(원작)
+  if (typeof ornnCanForgeHere === 'function' && ornnCanForgeHere(ctrl)) return true; // 126차: 오른 패시브 - 전투 중이 아니면 어디서나(소모품은 buyItem이 막는다)
   return typeof isPositionInBaseZone !== 'function' || isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM);
 }
 // 90차(QA): 하위템 일부만 있어도 그만큼 깎인 값(itemPurchasePlan)을 보여 주고 받는다 - buildOrBuyItem과 같은 계산.
@@ -107,7 +108,9 @@ function shopBlockReason(ctrl, itemId) {
   if (!ctrl) return '챔피언을 먼저 불러오세요';
   if (!item) return '알 수 없는 아이템';
   if (item.trinket) return '기본 장착(구매 불필요)';
-  if (!_shopInBase(ctrl)) return '기지 안에서만 구매 가능';
+  if (!_shopInBase(ctrl)) return ctrl.championId === 'ornn' ? '전투 중 - 잠시 뒤 구매 가능(간이 대장간)' : '기지 안에서만 구매 가능';
+  if (typeof ornnCanForgeHere === 'function' && ctrl.championId === 'ornn' && !(ctrl.hp <= 0) && typeof isPositionInBaseZone === 'function'
+      && !isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM) && !ornnCanForgeHere(ctrl, item)) return '소모품은 기지에서만(간이 대장간)'; // 130차
   const build = _shopCanBuild(ctrl, item);
   if (typeof _itemUniqueGroupConflict === 'function' && _itemUniqueGroupConflict(ctrl, item, build ? new Set(_shopPlan(ctrl, item).consume) : null)) return '같은 계열 유일 아이템 보유 중';
   if (item.isBoots && ctrl.boots && ctrl.boots.id === itemId) return '이미 착용 중';
@@ -296,6 +299,9 @@ function _shopPaintTiles() {
 }
 function _shopZoneHtml(ctrl) {
   if (!ctrl) return '<span class="zone-off">챔피언 없음</span>';
+  if (ctrl.championId === 'ornn' && typeof isPositionInBaseZone === 'function' && !isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM) && !(ctrl.hp <= 0)) { // 130차: 오른 간이 대장간
+    return _shopInBase(ctrl) ? '<span class="zone-on">● 간이 대장간 - 구매 가능(소모품 제외)</span>' : '<span class="zone-off">● 전투 중 - 5초 뒤 구매 가능</span>';
+  }
   return _shopInBase(ctrl)
     ? '<span class="zone-on">● 기지 안 - 구매 가능</span>'
     : '<span class="zone-off">● 기지 밖 - 구매 불가 (B: 귀환)</span>';

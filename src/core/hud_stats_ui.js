@@ -234,6 +234,10 @@ function getSkillRecastState(c, key) {
       const q = key === 'Q' && c._aatrox && c._aatrox.q;
       return q ? win(q.windowUntil || 0, cd.Q.recastWindowSec || 4) : null;
     }
+    case 'ornn': { // 126차: R 재시전 창(정령이 길을 다 갈 때까지)
+      const r = key === 'R' && c._ornn && c._ornn.r;
+      return r && r.recastable ? win(r.windowUntil || 0, r.windowTotal || 3) : null;
+    }
     default: return null;
   }
 }

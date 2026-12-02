@@ -307,6 +307,7 @@ class CharacterController {
     if (typeof this._shenReset === 'function') this._shenReset(); else this._shen = null; // 105차 쉔(shen.js) - 영혼의 검·피난처 메시 정리
     if (typeof this._gwenReset === 'function') this._gwenReset(); else this._gwen = null; // 107차 그웬(gwen.js) - 안개 메시 정리
     if (typeof this._aatroxReset === 'function') this._aatroxReset(); else this._aatrox = null; // 107차 아트록스(aatrox.js) - 사슬 메시·크기 정리
+    if (typeof this._ornnReset === 'function') this._ornnReset(); else this._ornn = null; // 126차 오른(ornn.js) - 기둥·정령 메시 정리
     this._nautilus = {
       passiveReadyAt: new Map(),
       qPending: null, qTravel: null, qPull: null,
@@ -368,6 +369,7 @@ class CharacterController {
     if (typeof this._shenReset === 'function' && this._shenFx && this._shenFx.blade) this._shenReset(); // 105차: 쉔 영혼의 검(씬 메시) - 교체·봇 제거 때 남지 않게
     if (typeof this._gwenReset === 'function' && this._gwenFx && this._gwenFx.mist) this._gwenReset(); // 107차: 그웬 안개 메시
     if (typeof this._aatroxReset === 'function' && this._aatroxFx && this._aatroxFx.chain) this._aatroxReset(); // 107차: 아트록스 사슬 메시
+    if (typeof this._ornnReset === 'function' && this._ornnFx && (this._ornnFx.wave || (typeof ornnPillars !== 'undefined' && ornnPillars.some((p) => p.owner === this)))) this._ornnReset(); // 126차: 오른 기둥·정령
     if (this._nilahWeaponRig && this._nilahWeaponRig.glow) { // 113차: 닐라 칼날 발광 튜브(장면에 직접 붙인 메시) - 교체·봇 제거 때 남았다(cleanup_check)
       for (const m of [this._nilahWeaponRig.glow.meshA, this._nilahWeaponRig.glow.meshB]) { if (!m) continue; if (m.parent) m.parent.remove(m); if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }
       this._nilahWeaponRig.glow = null;
@@ -538,6 +540,10 @@ class CharacterController {
       this.stats.armor = base.armor + (this.bonusArmor || 0) + (this.itemBonusArmor || 0) + (this.itemTempArmorBonus || 0) + (this.runeArmor || 0) + gwenRes;
       this.stats.baseArmor = base.armor;
       this.stats.magicResist = base.magicResist + (this.bonusMr || 0) + (this.itemBonusMr || 0) + (this.itemTempMrBonus || 0) + (this.runeMr || 0) + gwenRes;
+      if (this.championId === 'ornn' && typeof ornnPassiveResistBonus === 'function') { // 126차: 오른 패시브 - 추가 방어력·마법 저항력 10% 증가
+        const ob = ornnPassiveResistBonus(this, this.stats.armor, base.armor, this.stats.magicResist, base.magicResist);
+        this.stats.armor += ob.armor; this.stats.magicResist += ob.mr;
+      }
       // 민첩성의 망토(치명타확률 15%) 등 - 이 프로젝트의 기본 챔피언 스탯에는
       // 애초에 크리티컬 확률이 없고(요네/야스오만 자체 패시브로 매 프레임
       // stats.critChance를 1로 강제 재설정 - _yoneTick/_yasuoTick 참고),
@@ -1512,6 +1518,7 @@ class CharacterController {
     if (typeof this._shenUpdate === 'function') this._shenUpdate(dt);
     if (typeof this._gwenUpdate === 'function') this._gwenUpdate(dt);
     if (typeof this._aatroxUpdate === 'function') this._aatroxUpdate(dt);
+    if (typeof this._ornnUpdate === 'function') this._ornnUpdate(dt); // 126차
     if (typeof itemSystemTick === 'function') itemSystemTick(this, dt);
   }
 }

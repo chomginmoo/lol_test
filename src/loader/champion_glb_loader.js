@@ -471,6 +471,7 @@ const CHAMPION_MODEL_LIBRARY = [
   ['ezreal', '이즈리얼'], ['ashe', '애쉬'], ['varus', '바루스'], ['ahri', '아리'], ['vex', '벡스'], ['rammus', '람머스'], ['lux', '럭스'],
   ['shen', '쉔'], // 105차
   ['gwen', '그웬'], ['aatrox', '아트록스'], // 107차
+  ['ornn', '오른'], // 126차
 ];
 const CHAMPION_MODEL_DIR = 'assets/champions/';
 function loadChampionFromLibrary(id) {
@@ -1758,6 +1759,8 @@ function animate() {
     // 아래는 화면(카메라·연출·표시)이라 프레임마다 한 번, 프레임 전체 dt로.
     if (controller) updateCameraTransform(cameraFocusPoint(controller.root.position, dt), dt);
     else updateCameraTransform(new THREE.Vector3(0,0,0), dt);
+    if (typeof refreshCursorGroundPoint === 'function') refreshCursorGroundPoint(); // 149차: 카메라가 움직였으면 커서 아래 땅 지점도 바뀐다
+    if (typeof tickHeldRightMove === 'function') tickHeldRightMove(); // 149차: 오른쪽 버튼을 누르고 있는 동안 계속 이동
     updateMarkers(dt);
     updateDyingMinions(dt);
     if (typeof tickHudItemCooldowns === 'function') tickHudItemCooldowns(controller); // 63차: HUD 아이템 재사용 대기 표시

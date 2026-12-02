@@ -22,19 +22,19 @@ class Mesh { constructor(g, m) { this.geometry = g; this.material = m; this.visi
 class ShaderMaterial { constructor(o) { Object.assign(this, o); } dispose() {} }
 class DataTexture { constructor() { this.needsUpdate = false; } }
 class TextureLoader { load(url) { return { url, colorSpace: null }; } }
-const THREE = { Vector3, Group, BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, DataTexture, TextureLoader, SRGBColorSpace: 'srgb', ClampToEdgeWrapping: 1, DoubleSide: 2,
+const THREE = { Vector3, Group, BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, DataTexture, TextureLoader, SRGBColorSpace: 'srgb', NoColorSpace: '', ClampToEdgeWrapping: 1, DoubleSide: 2, FrontSide: 0,
   AdditiveBlending: 'add', NormalBlending: 'normal', CustomBlending: 'custom', NoBlending: 'none', AddEquation: 'addEq', MinEquation: 'min', MaxEquation: 'max',
   ZeroFactor: 0, OneFactor: 1, OneMinusSrcColorFactor: 'omsc', OneMinusSrcAlphaFactor: 'omsa', OneMinusDstAlphaFactor: 'omda', DstAlphaFactor: 'da' };
 
 const ctx = vm.createContext({ console, Math, THREE, lolRangeToWorld: (x) => x * 0.01 });
-const src = ['src/vfx/lol_vfx_defaults.js', 'src/vfx/lol_vfx_bin_text.js', 'src/vfx/lol_vfx_values.js', 'src/vfx/lol_vfx_engine.js']
+const src = ['src/vfx/lol_vfx_defaults.js', 'src/vfx/lol_vfx_bin_text.js', 'src/vfx/lol_vfx_values.js', 'src/vfx/lol_vfx_mesh_data.js', 'src/vfx/lol_vfx_meshes.js', 'src/vfx/lol_vfx_engine.js', 'src/vfx/lol_vfx_attached.js']
   .map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
 vm.runInContext(src + `
 this.lolBinParse = lolBinParse; this.lolBinCollectVfxSystems = lolBinCollectVfxSystems; this.lolVfxSample = lolVfxSample; this.lolVfxIntegrate = lolVfxIntegrate;
 this.lolVfxIntegrate2 = lolVfxIntegrate2; this.lolVfxEmitterPhase = lolVfxEmitterPhase; this.lolVfxCanEmit = lolVfxCanEmit; this.lolVfxEmitCount = lolVfxEmitCount;
 this.lolVfxImportanceExists = lolVfxImportanceExists; this.lolVfxImportanceRate = lolVfxImportanceRate; this.lolVfxEulerZXY = lolVfxEulerZXY; this.lolVfxMat3Apply = lolVfxMat3Apply;
 this.lolVfxSampleShape = lolVfxSampleShape; this.lolVfxFrame = lolVfxFrame; this.lolVfxColorLookup = lolVfxColorLookup; this.LolVfxManager = LolVfxManager;
-this.lolVfxCoverage = lolVfxCoverage; this.lolVfxWithDefaults = lolVfxWithDefaults; this.lolVfxDefaultTexturePath = lolVfxDefaultTexturePath; this.LOL_VFX_SCHEMA = LOL_VFX_SCHEMA;`, ctx);
+this.lolVfxCoverage = lolVfxCoverage; this.lolVfxMeshShape = lolVfxMeshShape; this.LolVfxMaterialOverride = LolVfxMaterialOverride; this.lolVfxWithDefaults = lolVfxWithDefaults; this.lolVfxDefaultTexturePath = lolVfxDefaultTexturePath; this.LOL_VFX_SCHEMA = LOL_VFX_SCHEMA;`, ctx);
 const C = ctx;
 
 // ---------- 1. ritobin 텍스트 파서 ----------
@@ -252,10 +252,134 @@ const cam = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0
   const b = s.emitters[0].batch, n = s.emitters[0].particles.length;
   assert(n >= 8 && b.count === n - 1, `트레일: 점 ${n}개 → 쿼드 ${n - 1}개`);
 }
+// 6-7b 107차: 메시 입자(근사 모양) - 격자 칸마다 쿼드, 크기·위치 반영 / 침식 구동값 / 둘째 층 UV 스크롤 / 팔레트 줄
+{
+  const mgr = makeMgr();
+  const def = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', isSingleParticle: 1, rate: { constantValue: 1 }, particleLifetime: { constantValue: 1 },
+    birthScale0: { constantValue: [2, 1, 2] }, primitive: { __type: 'VfxPrimitiveMesh', mMesh: { mSimpleMeshName: 'ASSETS/x/Nilah_Skin01_FlatPlane.scb' } },
+    alphaErosionDefinition: { erosionMapName: 'e.tex', erosionDriveCurve: { dynamics: { times: [0, 1], values: [0, 1] } } },
+    textureMult: { textureMult: 'm.tex', birthUvScrollRateMult: { constantValue: [0.5, 0] } },
+    paletteDefinition: { paletteTexture: 'p.tex', paletteCount: 4, paletteSelector: { constantValue: [2, 0, 0] } } }] };
+  const s = mgr.spawn(def, { position: new Vector3(0, 0, 0) });
+  mgr.update(1 / 30, cam);
+  const em = s.emitters[0], b = em.batch, sh = C.lolVfxMeshShape('Nilah_Skin01_FlatPlane.scb');
+  assert(sh && b.count === sh.rows * sh.cols, `메시 입자: 모양 칸 ${sh && sh.rows * sh.cols}개 → 쿼드 ${b.count}개`);
+  const xs = []; for (let k = 0; k < 4; k++) xs.push(b.pos[k * 3]);
+  assert(near(Math.max(...xs) - Math.min(...xs), 400, 1e-3), '메시 입자: 판 ±100 × 크기 2 = 폭 400');
+  const p = em.particles[0];
+  assert(near(em.extraOf(p)[0], p.t, 1e-6), '침식: 구동값이 수명 곡선(0→1)을 따른다');
+  assert(near(em.extraOf(p)[1], 2.5 / 4, 1e-6), '팔레트: 줄 2/4의 가운데 v');
+  const u0 = em.uv2Transform(p, [0, 0], 0)[0];
+  assert(near(u0, (0.5 * p.age) % 1, 1e-6), '둘째 층: birthUvScrollRateMult로 흐른다');
+  assert(em.material.uniforms.useErosion.value === 1 && em.material.uniforms.useMult.value === 1 && em.material.uniforms.usePalette.value === 1, '재질: 침식·둘째 층·팔레트가 켜진다');
+  assert(C.lolVfxMeshShape('없는_메시.scb') === null, '모양이 없는 메시는 null(그리지 않음)');
+}
+// 111차: 여러 조각 모양(쉔 검) - 조각마다 칸 수만큼 쿼드, 칼끝이 아래 / opts.visible이 거짓이면 그리지 않는다
+{
+  const sh = C.lolVfxMeshShape('ASSETS/Characters/Shen/Skins/Base/Particles/Shen_base_P_sword.scb');
+  const cells = sh && sh.parts ? sh.parts.reduce((a, q) => a + q.rows * q.cols, 0) : 0;
+  assert(sh && sh.parts && sh.parts.length === 4, '쉔 검 모양: 머리·손잡이·코등이·날 네 조각');
+  const ys = sh.parts.flatMap((q) => q.pos.map((v) => v[1]));
+  assert(near(Math.min(...ys), -83) && near(Math.max(...ys), 35), '쉔 검 모양: 칼끝 -83(아래), 머리 +35 - ×1.445·190 높이면 칼끝 70, 머리 240');
+  const blade = sh.parts[3], us = blade.uv.map((q) => q[0]);
+  assert(Math.min(...us) >= 0.555 - 1e-9 && Math.max(...us) <= 0.79 + 1e-9, '쉔 검 날: 원작 텍스처의 날 자리(u 0.555~0.79)');
+  const q = C.lolVfxMeshShape('Shen_Base_Q_sword.scb'), xs = q.parts.flatMap((p) => p.pos.map((v) => v[0]));
+  assert(near(Math.max(...xs), 83 * 2) && near(Math.min(...xs), -35 * 2), 'Q 강화 검 모양: 떠 있는 검의 2배, 날이 +X(원작 glow 쿼드가 +X에 놓인다)');
+  const mgr = makeMgr();
+  const def = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', isSingleParticle: 1, rate: { constantValue: 1 }, particleLifetime: { constantValue: -1 },
+    primitive: { __type: 'VfxPrimitiveMesh', mMesh: { mSimpleMeshName: 'ASSETS/Characters/Shen/Skins/Base/Particles/Shen_base_P_sword.scb' } } }] };
+  let vis = true;
+  const s = mgr.spawn(def, { position: new Vector3(0, 0, 0), visible: () => vis });
+  mgr.update(1 / 30, cam);
+  assert(s.emitters[0].batch.count === cells, `여러 조각 모양: 조각 칸 합 ${cells}개 → 쿼드 ${s.emitters[0].batch.count}개`);
+  vis = false; mgr.update(1 / 30, cam);
+  assert(s.emitters[0].batch.count === 0 && s.emitters[0].particles.length === 1, 'opts.visible 거짓: 그리지 않지만 입자는 그대로(다시 보이면 이어서)');
+  vis = true; mgr.update(1 / 30, cam);
+  assert(s.emitters[0].batch.count === cells, 'opts.visible 참으로 돌아오면 다시 그린다');
+}
+// 112차: 움직이는 대상에 붙은 입자(bindWeight 1)는 대상과 같이 움직인다 - 태어난 단계에 이동량을 또 더해 두 배로 앞서 나가던 문제
+{
+  const mgr = makeMgr();
+  const def = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', isSingleParticle: 1, rate: { constantValue: 1 },
+    particleLifetime: { constantValue: -1 }, bindWeight: { constantValue: 1 }, primitive: { __type: 'VfxPrimitiveArbitraryQuad' } }] };
+  const at = new Vector3(0, 0, 0);
+  const s = mgr.spawn(def, { attach: () => ({ position: at }) });
+  at.x = 3; mgr.update(1 / 30, cam); // 첫 단계에 대상이 이미 300(LoL) 움직였다
+  const p = s.emitters[0].particles[0];
+  assert(p && near(p.world[0], s.pos[0], 1e-6), `태어난 단계: 입자 = 대상 자리(${p && p.world[0].toFixed(1)} vs ${s.pos[0].toFixed(1)})`);
+  at.x = 5; mgr.update(1 / 30, cam);
+  assert(near(p.world[0], s.pos[0], 1e-6), `다음 단계도 대상과 같이 움직인다(${p.world[0].toFixed(1)} vs ${s.pos[0].toFixed(1)})`);
+}
+// 113차: 원작 메시(초가스 가시 - CommunityDragon OBJ) - 삼각형 하나가 쿼드 하나, 메시 표면 생성, 텍스처 미리 받기
+{
+  const sh = C.lolVfxMeshShape('ASSETS/Characters/Chogath/skins/base/Particles/Chogath_Base_Q_Spikes01_Skinned.skn');
+  assert(sh && sh.original && sh.idx.length === 480 * 3 && sh.pos.length === 264, '초가스 Q 가시 고리: 원작 메시(꼭짓점 264, 삼각형 480)');
+  const xs = sh.pos.map((v) => v[0]), ys = sh.pos.map((v) => v[1]);
+  assert(near(Math.max(...xs), 117, 1) && near(Math.min(...ys), -6, 1) && near(Math.max(...ys), 88, 1), '가시 고리 크기: 반지름 117, 높이 -6~88(× 배율 2·2.5 → 반지름 234 = Q 반경 250 안)');
+  assert(C.lolVfxMeshShape('Chogath_Base_Q_Spikes01.scb') && C.lolVfxMeshShape('Chogath_Base_Q_Spikes02.scb'), '.scb 이름(표면 생성용·안쪽 가시)도 모양이 있다');
+  const mgr = makeMgr();
+  const def = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', isSingleParticle: 1, rate: { constantValue: 1 }, particleLifetime: { constantValue: -1 },
+    primitive: { __type: 'VfxPrimitiveMesh', mMesh: { mMeshName: 'ASSETS/Characters/Chogath/skins/base/Particles/Chogath_Base_Q_Spikes01_Skinned.skn' } } }] };
+  const s = mgr.spawn(def, { position: new Vector3(0, 0, 0) });
+  mgr.update(1 / 30, cam);
+  assert(s.emitters[0].batch.count === 480, `삼각형 메시: 삼각형마다 쿼드 하나(${s.emitters[0].batch.count})`);
+  const def2 = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', rate: { constantValue: 300 }, particleLifetime: { constantValue: 1 },
+    emissionMeshName: 'ASSETS/Characters/Chogath/skins/base/Particles/Chogath_Base_Q_Spikes01.scb', emissionMeshScale: 2, primitive: { __type: 'VfxPrimitiveCameraQuad' } }] };
+  const s2 = mgr.spawn(def2, { position: new Vector3(0, 0, 0) });
+  mgr.update(1 / 10, cam);
+  const far = s2.emitters[0].particles.filter((p) => Math.hypot(p.local[0], p.local[2]) > 100).length;
+  assert(s2.emitters[0].particles.length > 10 && far > s2.emitters[0].particles.length * 0.5, `메시 표면 생성: 가시 고리(×2 = 반지름 234) 위에 생긴다(${far}/${s2.emitters[0].particles.length}개가 100 밖)`);
+  assert(C.lolVfxCoverage(def, null).some((m) => /\.anm/.test(m)) === false && !C.lolVfxCoverage(def2, null).some((m) => /emissionMeshName/.test(m)), '원작 메시·표면 생성은 "재현 못 함" 목록에 없다');
+  const got = [];
+  mgr.textures.get = (p) => { got.push(p); return null; };
+  mgr.registry.T1 = { __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ texture: 'A/x.tex', textureMult: { textureMult: 'A/y.tex' }, alphaErosionDefinition: { erosionMapName: 'A/z.dds' } }] };
+  mgr.preloadTextures(['T1', '없는것']);
+  assert(got.length === 3, `텍스처 미리 받기: 정의 안의 텍스처 경로를 모두 받는다(${got.join(',')})`);
+}
+// 114차: 초가스 W 부채꼴 판은 바깥쪽(반지름 60~90%)이 진하다(공식 영상) / E 가시는 굵게 근사
+{
+  const fan = C.lolVfxMeshShape('chogath_w_fan.scb'), W = fan.cols + 1, mid = Math.floor(fan.cols / 2);
+  const aAt = (row) => fan.alpha[row * W + mid];
+  assert(aAt(Math.round(fan.rows * 0.72)) > aAt(1) * 3 && aAt(Math.round(fan.rows * 0.72)) > aAt(fan.rows) , 'W 부채꼴: 반지름 72% 근처가 초가스 앞·끝보다 진하다');
+  const e = C.lolVfxMeshShape('Chogath_Base_E_Mis_SpikeSingle_MESH.skn'), xs = e.pos.map((v) => v[0]);
+  assert(Math.max(...xs) - Math.min(...xs) > 30, 'E 가시: 폭을 넓혀 근사(원작 묶인 자세 폭 12 × 3.2)');
+}
+// 113차: 초가스 이펙트 데이터 - 원작 정의 7개 + 직접 쓴 정의, 쓰는 텍스처가 모두 저장소에 있다
+{
+  const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets/lolvfx/data/chogath_skin0.json'), 'utf8'));
+  const sys = Object.values(d.vfx).filter((v) => v.__type === 'VfxSystemDefinitionData');
+  assert(sys.filter((v) => !v.authored).length === 7 && sys.some((v) => v.particleName === 'Chogath_Base_Q_cas'), '초가스: 원작 정의 7개(Q_cas, E_mis~mis6)');
+  for (const n of ['Chogath_Base_Q_Ally_team', 'Chogath_Base_W_cas', 'Chogath_Base_W_tar', 'Chogath_Base_E_Cas', 'Chogath_Base_E_tar', 'Chogath_Base_E_mis_child', 'Chogath_Base_R_mis', 'Chogath_Base_R_tar', 'Chogath_Base_P_heal'])
+    assert(sys.some((v) => v.particleName === n && v.authored), `초가스 직접 쓴 정의: ${n}`);
+  const tex = new Set(JSON.stringify(d.vfx).match(/"ASSETS\/[^"]+\.(tex|dds)"/gi) || []);
+  const missing = [...tex].map((t) => 'assets/lolvfx/' + t.slice(1, -1).toLowerCase().replace(/\.(tex|dds)$/, '.png')).filter((f) => !fs.existsSync(path.join(ROOT, f)));
+  assert(tex.size > 20 && missing.length === 0, `초가스 텍스처 ${tex.size}개가 모두 있다${missing.length ? ' - 없음: ' + missing.join(',') : ''}`);
+  const reg = new C.LolVfxManager(new Group(), { unitScale: 0.01 }); reg.register(JSON.stringify(d.vfx));
+  const miss = new Set(); for (const v of sys) for (const m of C.lolVfxCoverage(v, reg.registry)) miss.add(m);
+  assert(![...miss].some((m) => /자식 이펙트 정의 없음|메시 입자\)/.test(m)), `초가스 정의: 빠진 자식 정의·모양 없는 메시가 없다(남은 근사: ${[...miss].join(' / ')})`);
+}
+// 107차: 해시 이름 모양({ee39916f})의 emitOffset은 생성 위치 이동
+{
+  const sh = C.lolVfxSampleShape({ __type: '{ee39916f}', emitOffset: [0, 10, 360] }, 0, Math.random);
+  assert(nearArr(sh.offset, [0, 10, 360]), '해시 이름 모양: emitOffset만큼 옮겨 낳는다(닐라 Q 빛줄기 앞 360)');
+  assert(nearArr(C.lolVfxSampleShape({ __type: '0xee39916f', emitOffset: [0, 10, 360] }, 0, Math.random).offset, [0, 10, 360]), '해시 이름 모양: 읽은 뒤 표기(0x..)도 같다');
+}
+// 108차: 재질 덮어쓰기(닐라 W 투명 몸) - 겹쳐도 마지막 하나가 끝날 때 원래 몸을 되살린다
+{
+  const body = [{ isSkinnedMesh: true, visible: true, userData: {} }, { isSkinnedMesh: true, visible: true, userData: {} }, { isSkinnedMesh: true, visible: true, userData: { lolVfxOverlay: true } }];
+  const model = { userData: {}, traverse(fn) { body.forEach(fn); } };
+  const a = new C.LolVfxMaterialOverride(model), b = new C.LolVfxMaterialOverride(model);
+  a.set(true);
+  assert(!body[0].visible && !body[1].visible && body[2].visible, '재질 덮어쓰기: 원래 몸만 숨기고 겹 메시는 그대로');
+  b.set(true); a.set(false);
+  assert(!body[0].visible, '재질 덮어쓰기: 다른 덮어쓰기가 남아 있으면 계속 숨김');
+  b.dispose();
+  assert(body[0].visible && body[1].visible, '재질 덮어쓰기: 마지막이 끝나면 되살림');
+}
 // 6-8 정의 점검: 아직 못 그리는 기능을 알려준다
 {
-  const cov = C.lolVfxCoverage({ __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', primitive: { __type: 'VfxPrimitiveMesh' }, alphaErosionDefinition: {} }] }, {});
-  assert(cov.some((m) => /VfxPrimitiveMesh/.test(m)) && cov.some((m) => /침식/.test(m)), '재현 못 하는 기능(메시·침식)을 목록으로 알린다');
+  const cov = C.lolVfxCoverage({ __type: 'VfxSystemDefinitionData', complexEmitterDefinitionData: [{ __type: 'VfxEmitterDefinitionData', primitive: { __type: 'VfxPrimitiveMesh' }, alphaErosionDefinition: {}, distortionDefinition: { distortionMode: 1 } }] }, {});
+  assert(cov.some((m) => /VfxPrimitiveMesh/.test(m)) && cov.some((m) => /왜곡/.test(m)) && !cov.some((m) => /침식/.test(m)), '재현 못 하는 기능(모양 없는 메시·왜곡)을 목록으로 알리고, 107차에 넣은 침식은 빠진다');
   assert(C.lolVfxCoverage(sysQ, reg).length === 0, '지원 기능만 쓰는 정의는 빈 목록');
 }
 console.log(`\n${pass}개 통과`);

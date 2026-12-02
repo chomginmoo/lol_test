@@ -223,6 +223,7 @@ CharacterController.prototype._nilahOnBasicAttackHit = function(target, dealtDam
       this._nilahHealSelf(heal, p.qOverhealShieldDuration, 'nilahP');
     }
     const empowered = this._nilahQActive();
+    if (typeof nilahLolVfxBA === 'function') nilahLolVfxBA(this, target, empowered); // 107차: 원작 평타 이펙트
     // 버그 수정(정지 방지 원칙 통일): 평타 명중 VFX(히트 링/원뿔 스윕/
     // 파티클) 전체를 try/catch로 감싼다 - Q/E/R과 동일하게, 여기서 예외가
     // 나도 평타 스케줄링이나 다른 로직에 영향을 주지 않게 한다.
@@ -322,6 +323,8 @@ CharacterController.prototype._nilahQHit = function(impactPoint, free=false, ePa
     // 이제 각각의 실제 값으로 분리해서 넘긴다(예전엔 둘 다 같은 값을 썼다).
     const qHalfWidthWorld = lolRangeToWorld(q.impactRadius / 2);
     const waveHalfWidthWorld = lolRangeToWorld((q.waveImpactRadius ?? q.impactRadius) / 2);
+    // 107차: 원작 Q 이펙트(앞으로 뻗는 물줄기·빛줄기)는 채찍이 뻗는 이 순간(적중 판정)에 낸다 - 공식 영상에서도 시전 동작 뒤에 나온다
+    if (!ePath && impactPoint && typeof nilahLolVfxQCast === 'function') nilahLolVfxQCast(this, new THREE.Vector3().subVectors(impactPoint, this.root.position));
     let hits = [];
     if (ePath) hits = this._nilahEnemiesAlongSegment(ePath.from, ePath.to, waveHalfWidthWorld);
     else if (impactPoint) hits = this._nilahEnemiesAlongSegment(this.root.position, impactPoint, qHalfWidthWorld);
@@ -330,6 +333,7 @@ CharacterController.prototype._nilahQHit = function(impactPoint, free=false, ePa
       if (!u || u.hp <= 0) continue;
       applyDamage(u, { rawDamage: raw, damageType:DAMAGE_TYPE.PHYSICAL, isCritical:false, critMultiplier:1, armorPenPercent:this.armorPenPercent||0 });
       hitSomething = true;
+      if (typeof nilahLolVfxHit === 'function') nilahLolVfxHit(this, 'Nilah_Q_hit_tar', u); // 107차
     }
     if (hitSomething) {
       this._nilah.qEmpoweredUntil = performance.now() + q.empoweredDuration * 1000;
@@ -444,7 +448,7 @@ CharacterController.prototype._nilahCastQ = function(mouseWorldPoint, free=false
 
     // 28차(요청 "닐라 Q에 이상한 이펙트 다 빼야 함"): 예전엔 스프라이트 버스트(nilahQ)·물결 리본·잔상 2개·칼끝 고리
     // 트레일·적중 고리 3겹+파티클이 겹쳐 그려졌다. 전부 빼고 실제 판정 직선(사거리 600, 폭 80)만 바닥에 잠깐 그린다.
-    if (!preserveDash && typeof vfx.groundShapeFlash === 'function') vfx.groundShapeFlash(this.root.position, dir, { kind: 'line', length: lolRangeToWorld(q.range), width: lolRangeToWorld(q.impactRadius || 150) }, 0x9be8ff, 0.3);
+    if (!preserveDash && typeof vfx.groundShapeFlash === 'function' && !(typeof nilahLolVfxActive === 'function' && nilahLolVfxActive())) vfx.groundShapeFlash(this.root.position, dir, { kind: 'line', length: lolRangeToWorld(q.range), width: lolRangeToWorld(q.impactRadius || 150) }, 0x9be8ff, 0.3);
 
     // E 돌진 중 Q는 기존 돌진 모션을 끊지 않는다. Q 파동은 돌진 종료 시점에
     // 기존 _nilahResolveEDashEnd() 경로에서 처리한다.
@@ -476,6 +480,7 @@ CharacterController.prototype._nilahCastW = function(mouseWorldPoint, free=false
     const wClip=this.findAnimation('Spell2');
     this.playFirstAvailable(['Spell2','Spell2_Run'],{loop:THREE.LoopOnce,fade:0.1,clampWhenFinished:true});
     vfx.spawn('nilahW', this.root.position.clone(), new THREE.Vector3(0,0,1), { duration: dur });
+    if (typeof nilahLolVfxW === 'function') nilahLolVfxW(this, dur); // 107차: 원작 W 이펙트
     // 사용자가 제공한 VFX v2 - W의 실제 지속시간(dur)에 그대로 맞춘다.
     // 버그 수정("W 주변 안개가 이동을 안 따라간다"): W는 지속시간 내내
     // 자유 이동이 허용되는데, 이펙트는 시전 시점 위치에 고정되어 있어서
@@ -597,6 +602,7 @@ CharacterController.prototype._nilahCastE = function(mouseWorldPoint, free=false
     // 진행되는 시간(duration)만큼만 짧게 걸었다가 자동으로 사라진다.
     applyStatus(this,{id:'nilahE_ghost',type:'NILAH_GHOST',duration,value:1});
     vfx.spawn('nilahE', start.clone(), d.clone(), { to: end.clone() });
+    if (typeof nilahLolVfxE === 'function') nilahLolVfxE(this, start, d, duration); // 107차: 원작 E 이펙트
     // 사용자가 제공한 VFX v2 - 실제 돌진 시작/끝 지점과 소요 시간을 그대로 사용
     nilahVfx2.playELoL({ start: start.clone(), end: end.clone(), duration });
     this._clearActionTimers(); this.currentActionKey='nilahE'; this.currentPhase='ACTIVE'; this.setState(STATE.E_CAST); this.phaseCancelable=true;
@@ -633,6 +639,7 @@ CharacterController.prototype._nilahCastR = function(free=false) {
       follow: () => this.root.position,
     });
     this.playFirstAvailable(['Spell4_Idle','Spell4_Run'],{loop:THREE.LoopRepeat,fade:0.1});
+    if (typeof nilahLolVfxR === 'function') nilahLolVfxR(this, startup + r.channelDuration); // 107차: 원작 R 이펙트
     updateBars(this);
   
 };
@@ -651,6 +658,7 @@ CharacterController.prototype._nilahRApplyTick = function(seq) {
       // 맞으면 갱신) - id를 고정해서 applyStatus가 새로 걸지 않고 지속시간만
       // 갱신하도록 한다(연속 타격 = 슬로우 유지).
       applyStatus(u,{id:'nilahR_slow',type:'SLOW',duration:r.slowDuration,value:r.slowPercent/100});
+      if (typeof nilahLolVfxHit === 'function') nilahLolVfxHit(this, 'Nilah_R_hits', u); // 107차
     }
     vfx.spawn('nilahRtick',this.root.position.clone(),new THREE.Vector3(0,0,1),{tick:seq.ticksDone});
     // 추가(R Hit 단계 분리): 전투 판정(위 for문)이 끝난 뒤에만, 실제 4번의
@@ -711,6 +719,7 @@ CharacterController.prototype._nilahRFinish = function(seq) {
       }}
     }
     vfx.spawn('nilahRfinal',this.root.position.clone());
+    if (typeof nilahLolVfxRFinal === 'function') nilahLolVfxRFinal(this, hits); // 107차: 원작 R 마무리
     const critPct=Math.max(0,Math.min(1,this.stats.critChance||0))*100;
     const healPct=(r.healBasePercent + r.healCritPercentPerCrit*critPct)/100;
     const totalHeal=(seq.championDamage + seq.nonChampionDamage*r.nonChampionHealMultiplier)*healPct;
@@ -739,6 +748,7 @@ CharacterController.prototype._nilahRFinish = function(seq) {
 CharacterController.prototype._nilahUpdate = function(dt) { 
     if(this.championId!=='nilah') return;
     const now=performance.now(); const n=this._nilah; const d=this._nilahData();
+    if (typeof nilahLolVfxTick === 'function') nilahLolVfxTick(this); // 107차: 원작 이펙트 읽기·애니메이션 이벤트
     this._nilahUpdateBladeGlow(dt);
     // 추가("Q 스킬 이펙트"): 시전 시점에 한 번 그리는 고정 직선 리본
     // (playQLoL)과 별개로, Q 윈드업이 실제로 재생되는 동안(currentActionKey

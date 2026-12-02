@@ -52,6 +52,10 @@ const CHAMPION_DIRECT_CASTS = {
     Q: (c, m, f) => c._aatroxCastQ(m, f), W: (c, m, f) => c._aatroxCastW(m, f),
     E: (c, m, f) => c._aatroxCastE(m, f), R: (c, m, f) => c._aatroxCastR(m, f),
   },
+  ornn: { // 126차
+    Q: (c, m, f) => c._ornnCastQ(m, f), W: (c, m, f) => c._ornnCastW(m, f),
+    E: (c, m, f) => c._ornnCastE(m, f), R: (c, m, f) => c._ornnCastR(m, f),
+  },
   rammus: {
     Q: (c, m, f) => c._rammusCastQ(m, f), W: (c, m, f) => c._rammusCastW(f),
     E: (c, m, f) => c._rammusCastE(f), R: (c, m, f) => c._rammusCastR(m, f),
@@ -412,6 +416,13 @@ CharacterController.prototype._castAbilityImpl = function(slot, mouseWorldPoint)
     // 107차: 그웬 W(시전 시간 없음)·E(다른 스킬 도중에도 쓰고 그 스킬을 끊지 않는다)·R(시전 중 이동 가능, 재시전), 아트록스 E(Q·W 도중에도)·
     // R(시전 중 이동 가능)은 행동 게이트를 거치지 않는다(위키). 사용 가능 여부(군중 제어·침묵·비용)는 각 시전 함수가 확인한다.
     if ((this.championId === 'gwen' && (slot === 'W' || slot === 'E' || slot === 'R')) || (this.championId === 'aatrox' && (slot === 'E' || slot === 'R'))) {
+      this._dispatchCast(slot, mouseWorldPoint, false);
+      return;
+    }
+    // 126차: 오른 R 재시전(박치기)은 비용·시전 모션 없이 바로 - 행동 게이트를 거치지 않는다.
+    if (this.championId === 'ornn' && slot === 'R' && typeof ornnRRecastable === 'function' && ornnRRecastable(this)) {
+      // 128차: 오른의 다른 스킬(E 준비·돌진, Q·W 시전) 도중에 누르면 그 스킬을 끊지 않고 기억했다가 끝나면 쓴다(예전엔 E가 취소됐다).
+      if ((this.currentActionKey && /^ornn[QWE]$/.test(this.currentActionKey)) || this._dashState) { this.pendingCast = { slot, mouseWorldPoint, at: performance.now() }; return; }
       this._dispatchCast(slot, mouseWorldPoint, false);
       return;
     }
@@ -2002,6 +2013,7 @@ CharacterController.prototype._isMovementAbility = function(slot) {
   switch (id) {
     case 'yasuo': return slot === 'E';
     case 'renekton': case 'nilah': case 'ezreal': case 'gwen': case 'aatrox': return slot === 'E'; // 107차: 그웬·아트록스 E 돌진
+    case 'ornn': return slot === 'E' || (slot === 'R' && typeof ornnRRecastable === 'function' && ornnRRecastable(this)); // 126차: E 돌진, R 박치기
     case 'ahri': return slot === 'R';
     case 'darius': case 'sett': return slot === 'R';
     case 'leesin':
