@@ -22015,7 +22015,9 @@ CharacterController.prototype._yoneCastW = function(mouseWorldPoint, free = fals
     // 잠겨 있었다(시전 후 총 약 2초). 원작은 시전 시간이 끝나면 바로 움직일 수 있다 - 잠금은 즉시 풀고,
     // 이동/공격/시전 입력이 없을 때만 복귀 모션을 끝까지 보여준다(이동 중이면 Spell2_ToRun 대신 바로 이동).
     this.currentActionKey = null; this.currentPhase = null;
-    if (this.targetPos || this.pendingMove || this.pendingCast || (this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)) {
+    if ((this.targetPos || this.pendingMove) && !this.pendingCast && this.resolveClip(['Spell2_ToRun'])) {
+      this._yonePlayExitTransition([], ['Spell2_ToRun'], () => this._resumeAfterAction()); // 121차: 이동 중이면 Spell2_ToRun으로 달리기에 잇는다(예전엔 바로 달리기로 툭 바뀜)
+    } else if (this.targetPos || this.pendingMove || this.pendingCast || (this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)) {
       this._resumeAfterAction();
     } else {
       const tail = this.resolveClip(['Spell2_ToIdle']);
@@ -22072,7 +22074,17 @@ CharacterController.prototype._yoneSpawnBodyHusk = function(position, quaternion
   // 물려서 같은 시각(time)으로 맞춘 뒤 즉시 paused=true로 고정한다 -
   // 새 애니메이션을 만들지 않고 "그 순간의 프레임"만 그대로 재사용.
   let frozen = false;
-  if (this.currentAction && this.currentAction.getClip) {
+  // 121차(모션 연결): 원작 몸은 Spell3_BodyIn → Spell3_BodyLoop(칼을 세워 든 채 서 있는 자세)를 재생한다. 복귀 때 요네가
+  // 그 자리에서 Spell3_SpiritIn_ToIdle(BodyIn 0.2초 자세에서 시작해 대기 자세로 끝남)을 이어 재생해야 자세가 끊기지 않는다.
+  // (예전엔 시전 순간 클립을 멈춰 세워, 복귀할 때 몸 자세와 요네 자세가 달라 툭 튀었다.)
+  const bodyIn = this.findAnimation('Spell3_BodyIn'), bodyLoop = this.findAnimation('Spell3_BodyLoop');
+  if (bodyIn && bodyLoop) {
+    const ai = mixer.clipAction(bodyIn), al = mixer.clipAction(bodyLoop);
+    ai.setLoop(THREE.LoopOnce, 1); ai.clampWhenFinished = true; ai.play(); mixer.update(0);
+    mixer.addEventListener('finished', (ev) => { if (ev.action === ai) { al.reset(); al.setLoop(THREE.LoopRepeat, Infinity); al.play(); ai.crossFadeTo(al, 0.15, false); } });
+    frozen = 'body';
+  }
+  if (!frozen && this.currentAction && this.currentAction.getClip) {
     const currentClip = this.currentAction.getClip();
     if (currentClip) {
       const action = mixer.clipAction(currentClip);
@@ -22094,7 +22106,7 @@ CharacterController.prototype._yoneSpawnBodyHusk = function(position, quaternion
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.02;
   outer.add(ring);
-  return { outer, mixer, ring, frozen };
+  return { outer, mixer, ring, frozen: frozen === true };
 };
 
 CharacterController.prototype._yoneRemoveBodyHusk = function(husk) {
@@ -22294,16 +22306,10 @@ CharacterController.prototype._yoneRecastE = function() {
   this._clearActionTimers();
   this.setState(STATE.E_CAST);
   this.currentActionKey = eOutKey; this.currentPhase = 'ACTIVE'; this.phaseCancelable = false;
-  // 복귀(Spell3_Out) -> 마무리(Spell3_End1) -> 정지 상태면 Spell3_Out_toIdle. 잠금은 시전 시간까지만이고 남은 모션은 다음 행동이 덮어쓴다.
-  const outClips = ['Spell3_Out', 'Spell3_End1'].filter((n) => this.findAnimation(n));
-  if (outClips.length) {
-    this.sequencePlayer.play({
-      steps: outClips.map((n) => ({ animation: n, clipStart: 0, clipEnd: this.findAnimation(n).duration })),
-      onComplete: () => { if (!this.currentActionKey && !this.targetPos && !this.pendingMove) this._yonePlayExitTransition(['Spell3_Out_toIdle'], [], () => {}); },
-    });
-  } else {
-    this.playFirstAvailable(['Spell3_Out'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true });
-  }
+  // 121차(모션 연결): 재시전 시전 시간 동안 정신체가 Spell3_Out(되돌아가는 자세), 몸에 들어가는 순간 몸 자세(BodyLoop)에서
+  // 이어지는 Spell3_SpiritIn_ToIdle로 일어선다(이동 중이면 바로 달리기). 예전 Out→End1→Out_toIdle은 몸 자세와 이어지지 않았다.
+  if (this.sequencePlayer && this.sequencePlayer.isPlaying) this.sequencePlayer.stop();
+  this.playFirstAvailable(['Spell3_Out'], { loop: THREE.LoopOnce, fade: 0.06, clampWhenFinished: true });
   this._champTimeout(() => {
     if (this._yone.eSpirit !== spirit) return;
     this.root.position.copy(spirit.bodyPos);
@@ -22319,7 +22325,10 @@ CharacterController.prototype._yoneRecastE = function() {
     this._yoneCleanupSpiritVisuals();
     this._yone.eSpirit = null;
     if (!spirit.free) this.cooldowns.E = abilityHasteCooldown(this, this._yoneLevelValue(this._champData().E.cooldown, spirit.eLevel || 1)); // 120차: 복귀한 뒤부터 재사용 대기
-    if (this.currentActionKey === eOutKey) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); }
+    if (this.currentActionKey === eOutKey) {
+      const doneOut = (quiet) => { if (this.currentActionKey !== eOutKey) return; this.currentActionKey = null; this.currentPhase = null; if (quiet) { if (this.state === STATE.E_CAST) this.setState(STATE.IDLE); } else this._resumeAfterAction(); };
+      this._yonePlayExitTransition(['Spell3_SpiritIn_ToIdle'], [], doneOut, 0);
+    }
   }, castSec * 1000);
 };
 
@@ -22343,7 +22352,8 @@ CharacterController.prototype._yoneUpdateESpirit = function(dt) {
   const frac = Math.max(0, Math.min(1, elapsedSec / (spirit.duration || 5)));
   const msBonus = (e.moveSpeedBonusMin || 0.10) + ((e.moveSpeedBonusMax || 0.30) - (e.moveSpeedBonusMin || 0.10)) * frac;
   applyStatus(this, { id: 'yoneESpiritMS', type: 'MS_BUFF', duration: 0.3, value: msBonus });
-  if (elapsedSec >= (spirit.duration || 5)) this._yoneRecastE();
+  // 121차: 운명봉인 시전·잠금 중에 정신체 시간이 끝나면 R이 끝난 뒤 돌아온다(재시전이 행동 타이머를 지워 R 모션·판정이 끊겼다)
+  if (elapsedSec >= (spirit.duration || 5) && this.currentActionKey !== 'yoneR') this._yoneRecastE();
 };
 
 /* ---------------- R: 운명봉인 ---------------- */
@@ -22375,15 +22385,12 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
   // 체인은 순수 시각 표현이며, 실제 행동 잠금 해제 타이밍(위키 공개:
   // 캐스트 후 0.45초 Lockout)은 아래 450ms 타이머가 그대로 담당한다 -
   // 애니메이션 폴리싱이 공식 게임플레이 타이밍을 늘리지 않는다.
-  const movingAtCast = !!(this.targetPos || this.pendingMove);
-  const outClip = (movingAtCast && this.findAnimation('Spell4_Out_Moving')) ? 'Spell4_Out_Moving' : 'Spell4_Out';
-  const tailClip = movingAtCast ? 'Spell4_ToRun' : 'Spell4_ToIdle';
-  const clips = ['Spell4', outClip, tailClip].filter((n) => this.findAnimation(n));
-  if (clips.length) {
-    this.sequencePlayer.play({ steps: clips.map((n) => ({ animation: n, clipStart: 0, clipEnd: this.findAnimation(n).duration })) });
-  } else {
-    this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true });
-  }
+  // 121차(모션 연결): Spell4(1.67초)를 시전+잠금 시간(시전 0.75 + 0.45초)에 맞춰 재생하고, 잠금이 풀릴 때 그 순간
+  // 이동 중인지에 따라 Spell4_Out_Moving→Spell4_ToRun(달리기로) / Spell4_Out→Spell4_ToIdle(대기로)로 잇는다.
+  // 예전엔 시전 순간의 이동 여부로 정한 체인을 끝까지 걸어 두고, 잠금이 풀리면 이동 루프가 Spell4 도중을 끊고 들어왔다.
+  const spell4 = this.findAnimation('Spell4');
+  const rLockTotal = (r.castTime || 0.75) + 0.45;
+  if (spell4) this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(spell4.duration / rLockTotal, 1, 2) });
   const origin = this.root.position.clone();
   const castTime = r.castTime || 0.75;
   if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rWindup', origin.clone(), dir.clone()); // 121차: 시전 중 분홍 띠·자홍 가장자리(공식 영상)
@@ -22451,7 +22458,22 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
     void gust; // 요네가 다른 행동을 해도 이미 나간 돌풍은 취소되지 않는다
     if (hits.length) debugSkillHit('Yone R', hits[0].unit); else debugSkillMiss('R', '사거리 내 대상 없음');
     this.currentPhase = 'RECOVERY';
-    const rec = this._champTimeout(() => { if (this.currentActionKey === key) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); } }, 450); // 위키: 시전 후 0.45초 행동 잠금(Lockout)
+    const rec = this._champTimeout(() => {
+      if (this.currentActionKey !== key) return;
+      const moving = !!(this.targetPos || this.pendingMove);
+      if (this.pendingCast || (!moving && this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); return; }
+      const out = moving ? 'Spell4_Out_Moving' : 'Spell4_Out', tail = moving ? 'Spell4_ToRun' : 'Spell4_ToIdle';
+      const steps = [out, tail].filter((n) => this.findAnimation(n));
+      this.currentActionKey = null; this.currentPhase = null;
+      if (!steps.length) { this._resumeAfterAction(); return; }
+      if (moving) {
+        // Spell4_Out_Moving(달리며 칼을 거두는 자세)을 이동 중 전환 클립으로 보여 주며 곧바로 이동을 잇는다
+        this._yonePlayExitTransition([], ['Spell4_Out_Moving'], () => this._resumeAfterAction());
+      } else {
+        this.sequencePlayer.play({ steps: steps.map((n) => ({ animation: n, clipStart: 0, clipEnd: this.findAnimation(n).duration })), onComplete: () => { if (!this.currentActionKey && this.state === STATE.IDLE) this._returnToLocomotion(); } });
+        if (this.state === STATE.R_CAST) this.setState(STATE.IDLE);
+      }
+    }, 450); // 위키: 시전 후 0.45초 행동 잠금(Lockout)
     this._actionTimers.push(rec);
   }, Math.max(0, castTime) * 1000);
   this._actionTimers.push(timer);
