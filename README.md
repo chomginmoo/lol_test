@@ -3009,3 +3009,16 @@ PC 위키 Minion 기준이다(검색 요약 대조).
   - 테스트: `tests/yone_and_combat_rules_test.js`에 E(몸 위치·검 순서·재사용 대기 시점)·W 최소 쿨다운 추가, R 시점 검사를 위키대로 갱신. `skill_aim_test`(Q3 600)·`verify94_champions_test`(R 피해 0.3초 뒤) 갱신.
 - **요네 Q 찌르기 다시(사용자 지적 "원작과 많이 다르다" - 공식 영상 프레임과 나란히 비교):** 가는 밝은 선 → 원작처럼 요네 몸통 폭의 반투명 청록 바람 띠 + 그 안을 흐르는 평행한 바람 줄 4개.
 - 요네 W·E·R 공식 영상(Riot 영상 주소)과 나무위키 영상은 이 환경의 자동 권한 검사·나무위키 접속 확인(Cloudflare)에 막혀 받지 못했다 - W·E·R은 원작 텍스처와 스킬 설명으로 만든 근사.
+
+## 121차: 요네 이펙트를 원작 파티클 정의(이펙트 파츠)로
+- 사용자 지적("이펙트 파츠를 사용해서 만들어야지"): 원작 텍스처를 손으로 배치하던 방식을 바꿔, CommunityDragon의 요네 skin0.bin에 있는 **원작 파티클 정의 41개**(VfxSystemDefinitionData -
+  Yone_Base_Q1_Slash, Q1_Tar, Q3_Dash_Tell/Mis_Child, Q3_Knockup, W_Cas/W_Slash/W_Sword_Trail/W_Tar/W_Shield, E_Dash/E_Timer/E_Beam/E_Demon_*/E_Mark*, R_Cas_Warning_Enemy/Avatar/Dust/Residual, R_Tar_*, BA_Tar_* …)를
+  `assets/lolvfx/data/yone_skin0.vfx.json`에 두고 89차 원작 파티클 엔진(`src/vfx/lol_vfx_engine.js`)으로 그대로 재생한다(`src/champions/yone_vfx.js`의 `_yorig_*`).
+- **엔진에서 고친 것(원작 대조로 찾음 - 다른 챔피언에도 적용):**
+  - 이름이 해시로만 남은 고정 오프셋 모양(`{ee39916f}`/`0xee39916f`)을 몰라 **모든 입자가 오프셋 0(발밑)**에서 나왔다 - 요네 Q 칼날 빛이 앞 225·높이 120에서 나오게 됐다.
+  - 화면 왜곡(굴절) 에미터를 마스크 그림 그대로 그려 **흰 판·흰 네모**가 보였다 → 그리지 않는다(원작은 투명한 일렁임).
+  - **textureMult(둘째 무늬로 곱하기)** 구현(오프셋·스크롤) - 예전엔 무시해 Q3 바닥 빛이 통째 원판으로 보였다.
+  - 빠진 공용 텍스처 `shared/particles/library/hiteffect` 추가.
+- Q1 칼날 빛은 원작처럼 시전 시작에 만든다(정의의 timeBeforeFirstEmission 0.2초 - 예전엔 판정 때 만들어 늦었다). 원작 E_Beam이 영혼 줄을 그리므로 예전 손그림 줄은 끈다.
+- **원작과 아직 다른 점:** 메시 입자(.scb 21개 - W 쓸림 판, W 보호막 구체, Q3 바람 줄, R 베기·먼지 등)는 CommunityDragon에 파일이 없어 받지 못했다 - 그 부분만 120차 텍스처 근사를 함께 그린다.
+  원작 공식 영상(Riot 챔피언 페이지 Q1·W1·E1·R1, 사용자 제공)과 촬영을 나란히 비교 중.

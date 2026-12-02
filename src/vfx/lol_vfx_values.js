@@ -164,6 +164,12 @@ function lolVfxSampleShape(shape, phase, rand) {
   if (!shape) return { offset: [0, 0, 0], raw: [0, 0, 0], rot: I };
   const fill = ((shape.flags || 0) & 1) !== 0;
   const t = shape.__type;
+  // 121차: 이름이 해시로만 남은 고정 오프셋 모양({ee39916f} - 요네 등 신규 챔피언 bin) - emitOffset이 값 객체가 아니라 [x,y,z] 그대로다.
+  // 예전엔 모르는 종류라 오프셋 0으로 떨어져 모든 입자가 발밑에서 나왔다(요네 Q 칼날 빛이 앞 225가 아니라 몸 위치에).
+  if (t === '{ee39916f}' || t === '0xee39916f' || (t && (t[0] === '{' || t.startsWith('0x')) && Array.isArray(shape.emitOffset))) {
+    const off = Array.isArray(shape.emitOffset) ? shape.emitOffset.slice(0, 3) : (lolVfxSample(shape.emitOffset, phase, () => rand(), [0, 0, 0]) || [0, 0, 0]);
+    return { offset: off, raw: off, rot: I };
+  }
   if (t === 'VfxShapeLegacy') {
     const off = lolVfxSample(shape.emitOffset, phase, () => rand(), [0, 0, 0]) || [0, 0, 0];
     let rot = I;

@@ -46,7 +46,7 @@ function lolVfxCoverage(sys, registry) {
       if (e.paletteDefinition) missing.add('paletteDefinition(팔레트)');
       if (e.reflectionDefinition) missing.add('reflectionDefinition(반사)');
       if (e.softParticleParams) missing.add('softParticleParams(소프트 파티클)');
-      if (e.textureMult) missing.add('textureMult(둘째 텍스처 층)');
+      // 121차: textureMult는 재현한다(UV 변환은 오프셋·스크롤만)
       if (e.CustomMaterial) missing.add('CustomMaterial');
       if (e.Linger) missing.add('Linger 대체값');
       if (e.emissionMeshName) missing.add('emissionMeshName(메시 표면 생성)');
@@ -73,12 +73,14 @@ function lolVfxFindChild(registry, id) {
 
 // ---------- 셰이더: 텍스처(플립북 칸·주소 방식) × 입자 색 × 색 조회 텍스처 ----------
 const LOL_VFX_VERT = `
-attribute vec4 aColor; attribute vec2 aUv; attribute vec4 aCell; attribute vec2 aLookup;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup;
-void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+attribute vec4 aColor; attribute vec2 aUv; attribute vec4 aCell; attribute vec2 aLookup; attribute vec2 aUv2;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2;
+void main(){ vColor = aColor; vUv = aUv; vCell = aCell; vLookup = aLookup; vUv2 = aUv2; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const LOL_VFX_FRAG = `
 uniform sampler2D map; uniform sampler2D colorMap; uniform float useColorMap; uniform float addressMode; uniform float alphaRef;
-varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup;
+uniform sampler2D multMap; uniform float useMult; uniform float multAddress;
+varying vec4 vColor; varying vec2 vUv; varying vec4 vCell; varying vec2 vLookup; varying vec2 vUv2;
+float lolAddrM(float x){ if (multAddress < 0.5) return fract(x); if (multAddress < 1.5) { float m = mod(x, 2.0); return m > 1.0 ? 2.0 - m : m; } return clamp(x, 0.0, 1.0); }
 float lolAddr(float x){
   if (addressMode < 0.5) return fract(x);
   if (addressMode < 1.5) { float m = mod(x, 2.0); return m > 1.0 ? 2.0 - m : m; }
@@ -90,6 +92,7 @@ void main(){
   vec2 g = vec2(vUv.x, -vUv.y) * vCell.zw; // 감기 전 좌표의 미분으로 밉맵을 고른다(fract 경계에서 가장 작은 밉이 찍혀 생기는 선 방지)
   vec4 tex = textureGrad(map, vec2(c.x, 1.0 - c.y), dFdx(g), dFdy(g));
   vec4 col = vColor * tex;
+  if (useMult > 0.5) { if (multAddress > 2.5 && (vUv2.x < 0.0 || vUv2.x > 1.0 || vUv2.y < 0.0 || vUv2.y > 1.0)) discard; col *= texture2D(multMap, vec2(lolAddrM(vUv2.x), 1.0 - lolAddrM(vUv2.y))); } // 121차: textureMult(두 번째 무늬로 곱하기)
   if (useColorMap > 0.5) col *= texture2D(colorMap, vec2(clamp(vLookup.x, 0.0, 1.0), 1.0 - clamp(vLookup.y, 0.0, 1.0)));
   if (alphaRef > 0.0 && col.a < alphaRef) discard;
   gl_FragColor = col;
@@ -116,9 +119,10 @@ class LolVfxTextureCache {
 const LOL_VFX_BLACK = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })();
 const LOL_VFX_WHITE = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })();
 
-function lolVfxMakeMaterial(em, map, colorMap) {
+function lolVfxMakeMaterial(em, map, colorMap, multMap) {
+  const tm = em.textureMult || null;
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: map || LOL_VFX_BLACK }, colorMap: { value: colorMap || LOL_VFX_WHITE }, useColorMap: { value: colorMap ? 1 : 0 },
+    uniforms: { multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 }, multAddress: { value: tm && [0, 1, 2, 3].includes(tm.texAddressModeMult) ? tm.texAddressModeMult : 0 }, map: { value: map || LOL_VFX_BLACK }, colorMap: { value: colorMap || LOL_VFX_WHITE }, useColorMap: { value: colorMap ? 1 : 0 },
       addressMode: { value: [0, 1, 2, 3].includes(em.texAddressModeBase) ? em.texAddressModeBase : 0 }, alphaRef: { value: (em.alphaRef || 0) / 255 } },
     vertexShader: LOL_VFX_VERT, fragmentShader: LOL_VFX_FRAG, transparent: em.blendMode !== 3, side: THREE.DoubleSide,
     depthWrite: em.blendMode === 3, depthTest: !((em.miscRenderFlags || 0) & 1), toneMapped: false,
@@ -148,7 +152,7 @@ class LolVfxBatch {
     if (quads <= this.cap) return;
     const cap = Math.max(quads, this.cap * 2), v = cap * 4;
     const grow = (old, n) => { const a = new Float32Array(n); if (old) a.set(old.subarray(0, Math.min(old.length, n))); return a; }; // 이번 프레임에 이미 쓴 쿼드는 지키며 늘린다
-    this.pos = grow(this.pos, v * 3); this.col = grow(this.col, v * 4); this.uv = grow(this.uv, v * 2); this.cell = grow(this.cell, v * 4); this.lk = grow(this.lk, v * 2);
+    this.pos = grow(this.pos, v * 3); this.col = grow(this.col, v * 4); this.uv = grow(this.uv, v * 2); this.cell = grow(this.cell, v * 4); this.lk = grow(this.lk, v * 2); this.uv2 = grow(this.uv2, v * 2);
     const idx = new Uint32Array(cap * 6);
     for (let q = 0; q < cap; q++) { const b = q * 4, o = q * 6; idx[o] = b; idx[o + 1] = b + 1; idx[o + 2] = b + 2; idx[o + 3] = b; idx[o + 4] = b + 2; idx[o + 5] = b + 3; }
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
@@ -156,22 +160,23 @@ class LolVfxBatch {
     this.geo.setAttribute('aUv', new THREE.BufferAttribute(this.uv, 2));
     this.geo.setAttribute('aCell', new THREE.BufferAttribute(this.cell, 4));
     this.geo.setAttribute('aLookup', new THREE.BufferAttribute(this.lk, 2));
+    this.geo.setAttribute('aUv2', new THREE.BufferAttribute(this.uv2, 2));
     this.geo.setIndex(new THREE.BufferAttribute(idx, 1));
     this.cap = cap;
   }
   begin() { this.count = 0; }
   // 꼭짓점 4개(p: [x,y,z]×4), 꼭짓점별 uv와 색, 칸(cell), 조회 좌표
-  quad(p, uvs, colors, cell, lookup) {
+  quad(p, uvs, colors, cell, lookup, uv2) {
     this.ensure(this.count + 1);
     const q = this.count++;
     const perCell = Array.isArray(cell[0]), perLk = Array.isArray(lookup[0]);
     for (let k = 0; k < 4; k++) {
       const v = q * 4 + k, c = colors[k] || colors[0];
-      this.pos.set(p[k], v * 3); this.col.set(c, v * 4); this.uv.set(uvs[k], v * 2); this.cell.set(perCell ? cell[k] : cell, v * 4); this.lk.set(perLk ? lookup[k] : lookup, v * 2);
+      this.pos.set(p[k], v * 3); this.col.set(c, v * 4); this.uv.set(uvs[k], v * 2); this.cell.set(perCell ? cell[k] : cell, v * 4); this.lk.set(perLk ? lookup[k] : lookup, v * 2); this.uv2.set(uv2 ? uv2[k] : uvs[k], v * 2);
     }
   }
   end() {
-    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup']) this.geo.attributes[n].needsUpdate = true;
+    for (const n of ['position', 'aColor', 'aUv', 'aCell', 'aLookup', 'aUv2']) this.geo.attributes[n].needsUpdate = true;
     this.geo.setDrawRange(0, this.count * 6);
     this.mesh.visible = this.count > 0;
   }
@@ -209,7 +214,8 @@ class LolVfxEmitter {
     const map = tc.get(e.texture);
     const cpath = e.particleColorTexture || '';
     const colorMap = cpath && !/defaultcoloroverlifetime/i.test(cpath) ? tc.get(cpath) : null; // 기본 색 텍스처는 흰색
-    this.material = lolVfxMakeMaterial(e, map, colorMap);
+    const tmd = e.textureMult && e.textureMult.textureMult ? e.textureMult : null; this.tmd = tmd;
+    this.material = lolVfxMakeMaterial(e, map, colorMap, tmd ? tc.get(tmd.textureMult) : null);
     this.batch = new LolVfxBatch(this.material);
     const pass = e.pass || 0, phase = e.isGroundLayer ? 0 : (pass < 0 ? 1 : 2);
     this.batch.mesh.renderOrder = 1000 + phase * 100000 + pass * 10 + (LOL_VFX_BLEND_RANK[e.blendMode] ?? 1);
@@ -422,6 +428,13 @@ class LolVfxEmitter {
   }
 
   // ---------- 그리기 ----------
+  // 121차: textureMult의 UV - 쿼드 기본 UV에 birthUVOffsetMult + 나이 × birthUvScrollRateMult(문서의 기본 UV 변환을 단순화).
+  multUv(p, sysT) {
+    const t = this.tmd, ph = p.t || 0;
+    if (!p.multOff) { p.multOff = lolVfxSample(t.birthUVOffsetMult, ph, () => Math.random(), [0, 0]) || [0, 0]; p.multRate = lolVfxSample(t.birthUvScrollRateMult, ph, () => Math.random(), [0, 0]) || [0, 0]; }
+    const a = p.age || 0;
+    return [[0, 0], [1, 0], [1, 1], [0, 1]].map((q) => [q[0] + p.multOff[0] + a * p.multRate[0], q[1] + p.multOff[1] + a * p.multRate[1]]);
+  }
   uvTransform(p, uv, sysT) {
     const e = this.def;
     const ctr = e.uvTransformCenter || [0.5, 0.5];
@@ -497,7 +510,7 @@ class LolVfxEmitter {
       let color = p.color;
       if (type === 'VfxPrimitivePlanarProjection') { const pd = this.prim.mProjection; if (pd && pd.colorModulate) color = lolVfxSample(pd.colorModulate, p.t || 0, null, [1, 1, 1, 1]); }
       if (type === 'VfxPrimitiveBeam') { const bd = this.prim.mBeam || {}; if (bd.mIsColorBindedWithDistance) { const k = lolVfxSample(bd.mAnimatedColorWithDistance, this.beamLen || 0, null, [1, 1, 1, 1]); color = color.map((x, i) => x * k[i]); } }
-      b.quad(corners, type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq, [color], cell, lk);
+      b.quad(corners, type === 'VfxPrimitiveBeam' ? this.beamUv(p, uvq) : uvq, [color], cell, lk, this.tmd ? this.multUv(p, sysT) : null);
     }
     b.end();
   }
@@ -571,6 +584,7 @@ class LolVfxSystem {
       if (!raw) return false;
       const e = lolVfxWithDefaults(raw, 'VfxEmitterDefinitionData');
       if (e.disabled) return false;
+      if (e.distortionDefinition && (e.distortionDefinition.distortionMode ?? 1) !== 0) return false; // 121차: 화면 왜곡(굴절) 에미터 - 엔진이 굴절을 못 그려 마스크 그림이 흰 판으로 보였다. 원작에선 투명한 일렁임이라 그리지 않는 쪽이 원작에 가깝다.
       if (!(lolVfxSample(e.rate, 0, null, 0) > 0) && !e.isSingleParticle && !e.flexRate && !(e.materialOverrideDefinitions || []).length && !(e.rate && e.rate.dynamics)) return false;
       if (!lolVfxImportanceExists(e.importance ?? 2, q)) return false;
       if (!simple) { if ((e.ChanceToNotExist || 0) > Math.random()) return false; const cv = e.colorblindVisibility || 0; if (cv >= 3 || (cv === 1 && cb) || (cv === 2 && !cb)) return false; }

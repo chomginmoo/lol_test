@@ -1000,6 +1000,7 @@ CharacterController.prototype._beginAttackSwing = function() {
         // 온힛 판정과 무관하게 "스윙이 실제로 발생"할 때 토글해야 하므로 여기서.
         const yoneAzakana = this.championId === 'yone' && this._yoneIsAzakanaSwing();
         if (this.championId === 'yone') this._yoneAdvanceSwordState();
+        if (this.championId === 'yone' && typeof this._yoneFxPlay === 'function' && target) this._yoneFxPlay('baHit', getWorldPosition(target).clone(), Math.random() < (this.stats.critChance || 0)); // 121차: 원작 평타 적중 파티클(치명타 여부는 연출용)
         // 애쉬 Q(궁사의 집중) 다발 공격: 최대 집중을 소모해 Q를 사용한 뒤
         // 나가는 "첫" 기본 공격은 평범한 단일 대상 공격이 아니라, 6발의
         // 화살로 갈라져 여러 대상에게 나뉘어 명중하는 다발 공격이다. 이

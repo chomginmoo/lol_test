@@ -177,6 +177,7 @@ CharacterController.prototype._yoneEnsureMarkIndicator = function(target) {
   if (!spirit.markIndicators) spirit.markIndicators = new Map();
   const key = target.id || target.uuid || target;
   if (spirit.markIndicators.has(key)) return;
+  if (typeof this._yoneFxPlay === 'function' && typeof yoneVfxReady === 'function' && yoneVfxReady()) { this._yoneFxPlay('eMark', target); spirit.markIndicators.set(key, { parent: null, material: { dispose() {} }, position: new THREE.Vector3() }); return; } // 121차: 원작 E_Mark 파티클
   // 120차: 원작 표식 그림(e_mark - 붉은 영혼 문양). 예전엔 직접 그린 원 무늬.
   const useOrig = typeof texFxTexture === 'function' && typeof YFX === 'function';
   const mat = new THREE.SpriteMaterial({ map: useOrig ? texFxTexture(YFX('yone_base_e_mark.png')) : _yoneGetMarkTexture(), color: useOrig ? new THREE.Color(1.9, 0.35, 0.5) : 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -259,7 +260,7 @@ CharacterController.prototype._yoneApplyQHit = function(target, { empowered = fa
   const ratio = crit ? q.totalAdRatio * critMult : q.totalAdRatio;
   const raw = base + this.stats.attackDamage * ratio;
   const dealt = applyDamage(target, { rawDamage: raw, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
-  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qHit', getWorldPosition(target).clone()); // 120차: 청록 별빛 섬광
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay(empowered ? 'q3Hit' : 'qHit', getWorldPosition(target).clone()); // 121차: 원작 Q1_Tar / Q3_Knockup
   // 적중 시 효과(야스오 Q와 같은 규칙): 한 번의 Q에서 처음 맞은 대상에게만, 주문검 발동은 제외.
   if (!this._yoneQHitConsumed) {
     this._yoneQHitConsumed = true;
@@ -490,6 +491,8 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
   const qMainTimeScale = (qMainClip && qMainClip.duration > 0 && castTime > 0) ? THREE.MathUtils.clamp(qMainClip.duration / castTime, 0.3, 4.0) : 1.0;
   this.playFirstAvailable([animName, 'Yone_Spell1_A_01.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: qMainTimeScale });
   const castFrom = this.root.position.clone();
+  // 121차: 원작 Yone_Base_Q1_Slash는 시전 시작에 생겨 0.2초 뒤(timeBeforeFirstEmission) 칼날 빛이 나온다 - 판정 때 만들면 늦었다.
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qStab', this.root.position.clone(), dir.clone());
   const timer = this._champTimeout(() => {
     if (this.currentActionKey !== key) return;
     this.currentPhase = 'ACTIVE';
@@ -499,7 +502,6 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
       if (nd.lengthSq() > 1e-6) { dir.copy(nd.normalize()); this.faceDirectionInstant(dir); }
     }
     const targets = this._yoneFindQTargets(dir, q.range);
-    if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qStab', this.root.position.clone(), dir.clone()); // 120차: 청록 칼날 빛줄기(맞히지 못해도)
     if (targets.length) {
       targets.sort((a, b) => this.root.position.distanceToSquared(getWorldPosition(a)) - this.root.position.distanceToSquared(getWorldPosition(b)));
       this._yoneQCritRoll = Math.random() < (this.stats.critChance || 0);
@@ -553,6 +555,7 @@ CharacterController.prototype._yoneCastW = function(mouseWorldPoint, free = fals
       .map((h) => h.unit).filter((u) => u && u.hp > 0);
     let championHits = 0;
     for (const t of targets) {
+      if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('wHit', getWorldPosition(t).clone()); // 121차: 원작 W_Tar
       const base = this._yoneLevelValue(w.totalMixedDamageByLevel, wLevel);
       const hpRatio = this._yoneLevelValue(w.maxHpRatioByLevel, wLevel) / 100;
       let total = base + (t.maxHp || 0) * hpRatio;
@@ -726,12 +729,13 @@ CharacterController.prototype._yoneSetSpiritTint = function(active) {
 // 수치가 공개되어 있지 않은 순수 장식 효과라 임의의 얇은 평면으로
 // 근사한다). 매 프레임 두 지점 사이 위치/길이/방향을 갱신한다.
 CharacterController.prototype._yoneUpdateSpiritBeam = function(fromPos, toPos) {
+  if (typeof yoneVfxReady === 'function' && yoneVfxReady()) { this._yoneRemoveSpiritBeam(); return; } // 121차: 원작 E_Beam 파티클이 줄을 그린다
   let beam = this._yone.spiritBeam;
   if (!beam) {
     const geo = new THREE.PlaneGeometry(1, 1);
     // 120차: 원작 영혼 줄 그림(demon_trail4 - 세로 연기 띠)을 붉은·보랏빛으로. 예전엔 단색 빨간 판.
     const useOrig = typeof texFxTexture === 'function' && typeof YFX === 'function';
-    const mat = new THREE.MeshBasicMaterial({ map: useOrig ? texFxTexture(YFX('yone_base_demon_trail4.png')) : null, color: useOrig ? new THREE.Color(1.7, 0.35, 0.8) : 0xff2222, transparent: true, opacity: useOrig ? 0.8 : 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const mat = new THREE.MeshBasicMaterial({ map: useOrig ? texFxTexture(YFX('yone_base_demon_trail4.png')) : null, color: useOrig ? new THREE.Color(1.6, 0.05, 0.2) : 0xff2222, transparent: true, opacity: useOrig ? 0.95 : 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
     beam = new THREE.Mesh(geo, mat);
     beam.rotation.x = -Math.PI / 2;
     scene.add(beam);
@@ -742,7 +746,7 @@ CharacterController.prototype._yoneUpdateSpiritBeam = function(fromPos, toPos) {
   mid.y = Math.max(fromPos.y, toPos.y) + 0.05;
   const dist = fromPos.distanceTo(toPos);
   beam.position.copy(mid);
-  beam.scale.set(0.45, Math.max(0.001, dist), 1);
+  beam.scale.set(0.75, Math.max(0.001, dist), 1); // 121차: 공식 영상처럼 굵은 검붉은 연기 줄
   const angle = Math.atan2(toPos.x - fromPos.x, toPos.z - fromPos.z);
   beam.rotation.z = 0;
   beam.rotation.y = angle;
@@ -882,6 +886,7 @@ CharacterController.prototype._yoneRecastE = function() {
     for (const [key, amount] of spirit.marks) {
       const target = spirit.markTargets.get(key);
       if (target && target.hp > 0 && amount > 0) {
+        if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('eDetonate', getWorldPosition(target).clone()); // 121차: 붉은 X 섬광
         applyDamage(target, { rawDamage: amount, damageType: DAMAGE_TYPE.TRUE, isCritical: false, critMultiplier: 1, source: this });
       }
     }
@@ -955,6 +960,7 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
   }
   const origin = this.root.position.clone();
   const castTime = r.castTime || 0.75;
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rWindup', origin.clone(), dir.clone()); // 121차: 시전 중 분홍 띠·자홍 가장자리(공식 영상)
   const timer = this._champTimeout(() => {
     if (this.currentActionKey !== key) return;
     this.currentPhase = 'ACTIVE';
@@ -1005,6 +1011,7 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
         let dealtR = applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
         if (t.hp > 0) dealtR += applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
         this._yoneRecordMark(t, dealtR);
+        if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rHit', getWorldPosition(t).clone()); // 121차: 원작 R_Tar
         if (t.hp <= 0 || !t.mesh || !t.mesh.position) return;
         const pullTarget = blinkPos.clone().addScaledVector(dir, -lolRangeToWorld(100)).addScaledVector(side, ((i % 3) - 1) * lolRangeToWorld(60));
         pullTarget.y = t.mesh.position.y;
