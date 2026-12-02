@@ -145,6 +145,17 @@ CharacterController.prototype.moveTo = function(point) {
     this._commitMove(point);
 };
 
+// 149차: 위치를 이동 가능 영역 안으로(제자리에서 고친다). moveTo의 목적지 보정과 같은 규칙 - 죽음의 세계에서는 맵 경계와 경기장 경계 둘 다.
+// 돌진(_dashState) 중에는 건드리지 않는다 - 돌진은 매 프레임 자기 경로로 위치를 정하고 끝점을 따로 보정한다.
+CharacterController.prototype._clampToWalkableArea = function(pos) {
+    const map = typeof howlingAbyssMap !== 'undefined' ? howlingAbyssMap : null;
+    if (map && typeof map.clampPosition === 'function') map.clampPosition(pos);
+    if (this.realmId && this.realmId !== 'main' && typeof clampToDeathRealm === 'function' && typeof getDeathRealm === 'function') {
+      clampToDeathRealm(pos, getDeathRealm(this.realmId), this.pathingRadius ?? this.collisionRadius ?? 0);
+    }
+    return pos;
+};
+
 CharacterController.prototype._commitMove = function(point) {
     // 업데이트(SequencePlayer 충돌 방지): W Entry Chain처럼 Gameplay Action을
     // 점유하지 않는 순수 애니메이션 시퀀스가 재생 중일 때도 이동 명령은
@@ -190,6 +201,7 @@ CharacterController.prototype.updateMovement = function(dt) {
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this);
     if (typeof resolvePlayerMinionCollisions === 'function') resolvePlayerMinionCollisions(this); // 61차: 미니언과 몸 충돌
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this); // 미니언에 밀려 구조물 안으로 들어가지 않게 한 번 더
+    if (!this._dashState) this._clampToWalkableArea(this.root.position); // 149차: 미니언에 밀려 벽 밖으로 나가지 않게(돌진은 자기 경로를 따로 관리)
     if (this.state !== STATE.MOVE || !this.targetPos) return;
     // 83차: 이동 중에 기절·속박 등이 걸리면 그 자리에서 멈춘다(예전엔 moveTo에서만 막아 걷던 걸음은 계속됐다).
     if ((typeof isCrowdControlled === 'function' && isCrowdControlled(this)) || (typeof isRooted === 'function' && isRooted(this))) return;
@@ -233,6 +245,9 @@ CharacterController.prototype.updateMovement = function(dt) {
     const finalSpeed = getFinalMoveSpeed(this.stats);
     const step = Math.min(dist, finalSpeed * dt);
     pos.addScaledVector(toTarget, step);
+    // 149차: 걷는 도중에도 이동 가능 영역 안에 둔다. 예전엔 목적지만 영역 안으로 보정해, 넓은 기지 쪽에서 좁은 다리 쪽으로
+    // 비스듬히 걸으면 직선 경로가 벽 밖으로 최대 약 670유닛 나갔다. 벽에 닿으면 벽을 따라 미끄러지며 목적지로 간다.
+    this._clampToWalkableArea(pos);
     // 요청(가렌 E 문서 6절 "정면 기준 상대 방향"): E 채널링 중에는 이동
     // 방향으로 캐릭터를 자동으로 회전시키지 않는다. 회전시키면 상대 각도가
     // 계속 0(정면)에 수렴해버려서 오른쪽/왼쪽/뒤 스핀 클립을 구분하는 문서의
