@@ -34,6 +34,11 @@ CharacterController.prototype.moveTo = function(point) {
       // if/else로 분리해서 처리 - 새 이동 시스템을 따로 만들지 않는다).
       point = howlingAbyssMap.clampPosition(point.clone());
     }
+    // 150차: 구조물 안을 찍으면 구조물 가장자리 밖을 목적지로(예전엔 가장자리에 막힌 채 도착하지 못하고 계속 달렸다).
+    if ((!this.realmId || this.realmId === 'main') && typeof this._pushDestinationOutOfStructures === 'function') {
+      point = this._pushDestinationOutOfStructures(point.clone());
+      if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap) point = howlingAbyssMap.clampPosition(point);
+    }
     // 요청(가렌 E 문서 5/12절 "E 중에도 실제로 이동 가능해야 한다"): 예전에는
     // 이동 클릭이 방향 재계산에만 쓰이고 실제 좌표는 전혀 움직이지 않았다.
     // 이제 방향 갱신(_updateEChannelDirection - 스핀 클립 선택)과 실제 이동
@@ -200,6 +205,7 @@ CharacterController.prototype.updateMovement = function(dt) {
     // 들어가는 경우도 막기 위함) - MOVE 상태 조기 return보다 먼저 실행.
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this);
     if (typeof resolvePlayerMinionCollisions === 'function') resolvePlayerMinionCollisions(this); // 61차: 미니언과 몸 충돌
+    if (typeof resolveChampionBodyCollisions === 'function') resolveChampionBodyCollisions(this); // 150차: 챔피언·허수아비와 몸 충돌
     if (typeof resolvePlayerStructureCollisions === 'function') resolvePlayerStructureCollisions(this); // 미니언에 밀려 구조물 안으로 들어가지 않게 한 번 더
     if (!this._dashState) this._clampToWalkableArea(this.root.position); // 149차: 미니언에 밀려 벽 밖으로 나가지 않게(돌진은 자기 경로를 따로 관리)
     if (this.state !== STATE.MOVE || !this.targetPos) return;
@@ -209,8 +215,11 @@ CharacterController.prototype.updateMovement = function(dt) {
     const toTarget = new THREE.Vector3().subVectors(this.targetPos, pos);
     toTarget.y = 0;
     const dist = toTarget.length();
-    if (dist < 0.08) {
-      pos.copy(this.targetPos);
+    // 150차: 가는 길을 막는 구조물·챔피언을 접선 방향으로 돌아간다(목적지 옆 유닛에 막혔으면 그 자리에서 도착).
+    const steer = (dist >= 0.08 && !this._dashState && typeof this._steerAroundObstacles === 'function') ? this._steerAroundObstacles(pos, this.targetPos) : null;
+    const blockedArrive = !!(steer && steer.arrive);
+    if (dist < 0.08 || blockedArrive) {
+      if (!blockedArrive) pos.copy(this.targetPos);
       this.targetPos = null;
       this.isChasing = false;
       // 요청(다리우스 Q castChain 중 이동 - 목적지 도착 시): qChain(강제
@@ -239,7 +248,7 @@ CharacterController.prototype.updateMovement = function(dt) {
       this.playFirstAvailable(this.championId === 'yasuo' ? ['Idle1_Raw'] : this._idleClips(), { loop: THREE.LoopRepeat, fade: 0.12 });
       return;
     }
-    toTarget.normalize();
+    if (steer) toTarget.set(steer.x, 0, steer.z); else toTarget.normalize();
     this.moveDir.copy(toTarget);
     // 요청 5/21: 프레임과 무관하게 항상 dt 기반, 최종 이동속도는 스탯에서 유도.
     const finalSpeed = getFinalMoveSpeed(this.stats);
