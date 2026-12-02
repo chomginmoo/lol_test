@@ -187,6 +187,33 @@ function setEnemies(...us) { stubs.placedDummies.length = 0; stubs.placedDummies
   assert(ornnCanForgeHere(o, { id: 'pot', consumable: {}, maxStack: 5 }) === false, '상점: 소모품은 기지에서만');
   o._itemLastTookChampionDamageAt = now - 1000;
   assert(ornnCanForgeHere(o, { id: 'x' }) === false, '상점: 챔피언 피해를 받은 지 5초가 안 되면 기지에서만');
+  o._itemLastTookChampionDamageAt = 0; o._itemLastDealtChampionDamageAt = 0;
+  assert(ornnCanForgeHere(o, { id: 'x' }) === true, '상점: 한 번도 싸우지 않았으면 게임 시작 직후에도 산다(130차)');
+}
+// 130차: 걸작 강화 - 13레벨부터 자기 전설급 아이템 2개, 강화 하나당 1000골드어치 능력치·패시브 증가량 +4%
+{
+  context.ITEM_DATA = {
+    sunfire: { id: 'sunfire', stats: { maxHp: 350, armor: 50, abilityHaste: 10 } },
+    heart: { id: 'heart', stats: { maxHp: 900, hpRegenPercent: 1 } },
+    thorn: { id: 'thorn', stats: { maxHp: 150, armor: 75 } },
+    belt: { id: 'belt', stats: { maxHp: 350 } },
+  };
+  context.LEGENDARY_ITEM_IDS = new Set(['sunfire', 'heart', 'thorn']);
+  const P = CHAMPION_DATA.ornn.passive, eff = P.masterworkGoldPerStat;
+  const add = vm.runInContext('ornnMasterworkStats(ITEM_DATA.sunfire)', context);
+  const gold = Object.keys(add).reduce((a, k) => a + add[k] * eff[k], 0);
+  assert(near(gold, 1000, 1e-6) && near(add.armor / add.maxHp, 50 / 350, 1e-9), '걸작: 아이템 능력치 비율대로 1000골드어치(게임 데이터 UpgradeTotalGoldValue)');
+  assert(vm.runInContext('ornnMasterworkEligible(ITEM_DATA.belt)', context) === false, '걸작: 전설급이 아니면 강화하지 않음');
+  const o = makeChamp('ornn', ORNN_CLIPS); let rc = 0; o.recomputeStats = () => { rc++; };
+  o.items = [{ id: 'belt' }, { id: 'sunfire' }, { id: 'heart' }, { id: 'thorn' }];
+  o.champLevel = 12; o._ornnTickMasterwork();
+  assert(!o.items.some((s) => s.ornnMasterwork), '걸작: 12레벨에는 강화 없음');
+  o.champLevel = 13; for (let i = 0; i < 5; i++) o._ornnTickMasterwork();
+  assert(o.items.map((s) => !!s.ornnMasterwork).join() === 'false,true,true,false' && o._ornn.mwUpgrades === 2 && rc === 2, '걸작: 13레벨에 앞쪽 전설급 2개만 강화');
+  assert(near(vm.runInContext('ornnPassiveAmp', context)(o), 0.18), '걸작: 패시브 증가량 10% + 4% × 2 = 18%');
+  o.itemBonusMaxHp = 1000; o.itemBonusArmor = 0; vm.runInContext('ornnMasterworkAfterItemStats', context)(o);
+  assert(near(o.itemBonusArmor, add.armor) && o.itemBonusMaxHp > 1000 + add.maxHp, '걸작: 강화 칸 능력치가 더해지고 추가 체력도 늘어남');
+  delete context.ITEM_DATA; delete context.LEGENDARY_ITEM_IDS;
 }
 // Q: 0.3초 뒤 균열 - 지나간 적 물리 피해 + 둔화, 끝에 용암 기둥
 {

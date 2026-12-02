@@ -3124,3 +3124,14 @@ PC 위키 Minion 기준이다(검색 요약 대조).
   크기를 다시 쟀다(`src/vfx/lol_vfx_meshes.js` `_ornnMeshPillar`). 용암 고리도 1.4배(`patch_q_ring`), R 정령 옆 바위 가시는 커지지 않게 줄였다(`patch_r_pillars`).
 - 테스트: `tests/ornn_test.js`에 R 정령 위치(2500)·숫양 자세·고리 크기 확인 추가. 콤보 점검(`tools/e2e_glb/ornn_combo_check.js`) Q-E·Q-R-E-R-평타-W-평타 정상, 오류 없음.
 
+## 130차: 오른 패시브 - 걸작 강화, 기지 밖 상점 안내
+
+- **걸작 강화**(`src/champions/ornn.js` `_ornnTickMasterwork`·`ornnMasterworkStats`): 13레벨이 되면 갖고 있는 전설급 아이템을 앞 칸부터 2개까지 자동으로 걸작으로 강화한다
+  (무료, 나중에 산 전설급도 남은 횟수만큼 강화). 강화 하나 = 그 아이템 능력치 비율대로 1000골드어치 추가 능력치(게임 데이터 OrnnP의 UpgradeTotalGoldValue·Upgrade*Eff),
+  그리고 패시브 증가량 +4%(10% → 14% → 18%, 추가 방어력·마저와 추가 체력). 강화된 칸은 하단 아이템 칸이 주황빛으로 빛나고, 마우스를 올리면 더해진 능력치가 보인다.
+  능력치 합산은 `recomputeItemStats`(item_system.js)가 `ornnMasterworkAfterItemStats`를 불러 더한다. 온라인 참가자 화면에도 표시가 따라온다(game_snapshot `mw`).
+- **기지 밖 상점**: 연습 화면(바로 시작·로비 → 혼자 연습)에서 기지 밖 구매가 되는 것을 다시 확인했다. 고친 것:
+  게임 시작 뒤 5초 동안은 "전투 중"으로 잘못 판정돼 막혔다(한 번도 싸우지 않았으면 바로 산다). 상점 위 표시가 기지 밖에서도 "기지 안"이라고 나오던 것을
+  "간이 대장간 - 구매 가능(소모품 제외)" / "전투 중 - 5초 뒤 구매 가능"으로, 소모품은 "소모품은 기지에서만(간이 대장간)"으로 미리 알려 준다.
+- 아군 아이템 강화(원작 14~17레벨)는 아직 없다(`docs/KNOWN_LIMITATIONS.md`).
+

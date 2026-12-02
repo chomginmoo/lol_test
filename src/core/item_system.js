@@ -162,6 +162,7 @@ function recomputeItemStats(ctrl) {
   };
   for (const slot of (ctrl.items || [])) applyOne(ITEM_DATA[slot.id]);
   if (ctrl.boots) applyOne(ITEM_DATA[ctrl.boots.id]);
+  if (typeof ornnMasterworkAfterItemStats === 'function') ornnMasterworkAfterItemStats(ctrl); // 130차: 오른 걸작 아이템(강화된 칸의 추가 능력치)
   if (typeof itemExtraAfterStats === 'function') itemExtraAfterStats(ctrl); // 71차: 새 아이템(경탄·태초의 빛·큰손) + 시간 버프
   // 약간 신비한 신발에서 넘어온 이동속도 보너스(carryoverMoveSpeedOnUpgrade) -
   // 신발을 "신고 있을 때만" 적용된다(둘 다 벗으면 당연히 0, _buyBoots()에서

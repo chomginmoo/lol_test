@@ -1447,7 +1447,7 @@ function _netGuestApplyPrivate(st, me) {
   c.gold = me.g;
   // 골드가 한 번에 늘면(처치·막타·구조물) 내 챔피언 위에 떠오르는 숫자(기본 수급 3골드는 빼고)
   if (Number.isFinite(goldBefore) && me.g - goldBefore >= 8 && typeof spawnRewardText === 'function') spawnRewardText(c.root.position.clone().add(new THREE.Vector3(0, 2, 0)), `+${Math.round(me.g - goldBefore)}`, '#ffd34d');
-  const slot = (x) => (x ? { id: x.itemId, count: x.count || 1, ...(x.charges != null ? { charges: x.charges } : {}) } : null);
+  const slot = (x) => (x ? { id: x.itemId, count: x.count || 1, ...(x.charges != null ? { charges: x.charges } : {}), ...(x.mw ? { ornnMasterwork: true } : {}) } : null); // 130차: 오른 걸작 표시
   const itemsKey = JSON.stringify([me.it, me.bo, me.tr]);
   if (st._itemsKey !== itemsKey) {
     st._itemsKey = itemsKey;

@@ -359,7 +359,7 @@ function updateItemUI(ctrl) {
     const slot = items[i];
     const data = slot ? ITEM_DATA[slot.id] : null;
     const badge = data ? (typeof slot.charges === 'number' ? `${slot.charges}/${data.maxCharges}` : (slot.count > 1 ? slot.count : '')) : '';
-    grid += slotHtml(ITEM_SLOT_KEYS[i], data, badge, data && _itemIsUsable(data) ? ' usable' : '');
+    grid += slotHtml(ITEM_SLOT_KEYS[i], data, badge, (data && _itemIsUsable(data) ? ' usable' : '') + (slot && slot.ornnMasterwork ? ' masterwork' : '')); // 130차: 오른 걸작
   }
   const trinket = ctrl && ctrl.trinket;
   const tData = trinket ? ITEM_DATA[trinket.id] : null;
@@ -373,6 +373,10 @@ function updateItemUI(ctrl) {
     if (!data) return;
     const usable = _itemIsUsable(data);
     el.title = usable ? `${data.nameKo} (${ITEM_SLOT_KEYS[i]}키 또는 클릭: 사용)` : `${data.nameKo} (클릭: 상점에서 보기·판매)`;
+    if (slot.ornnMasterwork && typeof ornnMasterworkStats === 'function') { // 130차: 오른 걸작 - 더해진 능력치
+      const NM = { attackDamage: '공격력', abilityPower: '주문력', maxHp: '체력', armor: '방어력', magicResist: '마법 저항력', abilityHaste: '스킬 가속', attackSpeedPercent: '공격 속도' }, add = ornnMasterworkStats(data);
+      el.title = `[걸작] ${el.title}\n` + Object.keys(add).map((k) => `+${k === 'attackSpeedPercent' ? Math.round(add[k] * 100) + '%' : Math.round(add[k])} ${NM[k]}`).join(', ');
+    }
     el.addEventListener('click', () => {
       if (usable) { useItemFromInput(i, { placeAhead: true }); return; }
       if (typeof setShopOpen === 'function') { setShopOpen(true); _shopSelectedSlot = i; _shopSelectedItemId = slot.id; renderShopPanel(true); }

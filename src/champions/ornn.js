@@ -155,16 +155,62 @@ function ornnTickPillars() {
 // recomputeStats()에서: 추가 방어력·추가 마법 저항력 10% 증가
 function ornnPassiveResistBonus(ctrl, armor, baseArmor, mr, baseMr) {
   if (!ctrl || ctrl.championId !== 'ornn') return { armor: 0, mr: 0 };
-  const amp = CHAMPION_DATA.ornn.passive.bonusResistAmp || 0;
+  const amp = ornnPassiveAmp(ctrl);
   return { armor: Math.max(0, armor - baseArmor) * amp, mr: Math.max(0, mr - baseMr) * amp };
 }
+// 130차: 걸작 강화 - 패시브 증가량 = 10% + 강화 하나당 4%
+function ornnPassiveAmp(ctrl) {
+  const p = CHAMPION_DATA.ornn.passive, n = (ctrl && ctrl._ornn && ctrl._ornn.mwUpgrades) || 0;
+  return (p.bonusResistAmp || 0) + n * (p.masterworkStatAmpPer || 0);
+}
+// 걸작으로 강화할 수 있는 아이템인가(전설급, 신발 아님, 강화할 능력치가 있음)
+function ornnMasterworkEligible(item) {
+  if (!item || item.isBoots || item.consumable || item.trinket) return false;
+  if (typeof LEGENDARY_ITEM_IDS === 'undefined' || !LEGENDARY_ITEM_IDS.has(item.id)) return false;
+  return Object.keys(ornnMasterworkStats(item)).length > 0;
+}
+// 걸작 강화가 더하는 능력치: 아이템이 가진 능력치(공격력·주문력·체력·방어력·마저·스킬 가속·공격 속도)의 비율대로 1000골드어치
+function ornnMasterworkStats(item) {
+  const p = CHAMPION_DATA.ornn.passive, eff = p.masterworkGoldPerStat || {}, st = (item && item.stats) || {};
+  let gold = 0;
+  for (const k of Object.keys(eff)) gold += (st[k] || 0) * eff[k];
+  if (!(gold > 0)) return {};
+  const kk = (p.masterworkGoldValue || 1000) / gold, out = {};
+  for (const k of Object.keys(eff)) if (st[k]) out[k] = st[k] * kk;
+  return out;
+}
+// recomputeItemStats가 아이템 합산 뒤 부른다(item_system.js): 걸작 칸의 추가 능력치 + 오른 자신의 추가 체력 증가(강화 하나당 4%)
+function ornnMasterworkAfterItemStats(ctrl) {
+  if (!ctrl) return;
+  const F = { attackDamage: 'itemBonusAD', abilityPower: 'itemBonusAP', maxHp: 'itemBonusMaxHp', armor: 'itemBonusArmor', magicResist: 'itemBonusMr', abilityHaste: 'itemBonusAbilityHaste', attackSpeedPercent: 'itemBonusAttackSpeedPercent' };
+  for (const slot of (ctrl.items || [])) {
+    if (!slot || !slot.ornnMasterwork) continue;
+    const add = ornnMasterworkStats(ITEM_DATA[slot.id]);
+    for (const k of Object.keys(add)) ctrl[F[k]] = (ctrl[F[k]] || 0) + add[k];
+  }
+  if (ctrl.championId === 'ornn' && ctrl._ornn && ctrl._ornn.mwUpgrades) ctrl.itemBonusMaxHp += (ctrl.itemBonusMaxHp || 0) * ctrl._ornn.mwUpgrades * (CHAMPION_DATA.ornn.passive.masterworkStatAmpPer || 0);
+}
+// 13레벨부터 자기 전설급 아이템을 차례로 걸작으로 강화한다(최대 2개, 무료). 강화한 아이템을 팔면 그 강화는 사라진다(개수는 돌아오지 않는다).
+CharacterController.prototype._ornnTickMasterwork = function() {
+  const p = CHAMPION_DATA.ornn.passive, s = this._ornn;
+  if ((this.champLevel || 1) < (p.masterworkLevel || 13) || (s.mwSelfUsed || 0) >= (p.masterworkSelfMax || 2)) return;
+  if (this.isRemote || (typeof netGuestMode !== 'undefined' && netGuestMode)) return; // 온라인: 방장이 정하고 아이템 칸 복제로 따라온다
+  const slot = (this.items || []).find((it) => it && !it.ornnMasterwork && ornnMasterworkEligible(ITEM_DATA[it.id]));
+  if (!slot) return;
+  slot.ornnMasterwork = true;
+  s.mwSelfUsed = (s.mwSelfUsed || 0) + 1; s.mwUpgrades = (s.mwUpgrades || 0) + 1;
+  if (typeof recomputeItemStats === 'function') recomputeItemStats(this);
+  this.recomputeStats();
+  if (typeof updateItemUI === 'function' && typeof controller !== 'undefined' && this === controller) { updateItemUI(this); if (typeof showSkillToast === 'function') showSkillToast(`간이 대장간: ${ITEM_DATA[slot.id].nameKo}을(를) 걸작으로 강화했습니다`); }
+  debugSkillHit('Ornn 패시브 걸작 강화', this, { item: slot.id, upgrades: s.mwUpgrades });
+};
 // 기지 밖 상점 이용(살아 있고, 전투 중이 아닐 때). item이 주어지면 소모품(물약·와드 등)은 막는다.
 function ornnCanForgeHere(ctrl, item) {
   if (!ctrl || ctrl.championId !== 'ornn' || !(ctrl.hp > 0) || ctrl.state === STATE.DEAD) return false;
   if (item && (item.consumable || item.maxStack || item.trinket)) return false;
   const p = CHAMPION_DATA.ornn.passive, now = performance.now();
   const last = Math.max(ctrl._itemLastDealtChampionDamageAt || 0, ctrl._itemLastTookChampionDamageAt || 0);
-  return now - last > p.forgeOutOfCombatSec * 1000;
+  return !last || now - last > p.forgeOutOfCombatSec * 1000; // 130차: 한 번도 싸우지 않았으면(0) 바로 이용 - 예전엔 게임 시작 5초 동안 막혔다
 }
 
 /* ---------------- 불안정(W·R) ---------------- */
@@ -624,6 +670,7 @@ CharacterController.prototype._ornnUpdate = function(dt) {
   this._ornnTickW(dt);
   this._ornnTickQ(dt);
   this._ornnTickR(dt);
+  this._ornnTickMasterwork(); // 130차
 };
 CharacterController.prototype._ornnOnDeath = function() {
   if (!this._ornn) return;

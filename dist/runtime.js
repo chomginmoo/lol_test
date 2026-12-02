@@ -2834,8 +2834,13 @@ const CHAMPION_DATA = {
     },
     passive: {
       name: '간이 대장간',
-      desc: '추가 방어력·추가 마법 저항력 10% 증가. 전투 중이 아니면 기지 밖에서도 소모품이 아닌 아이템을 살 수 있다(걸작 아이템 강화는 없음).',
+      desc: '추가 방어력·추가 마법 저항력 10% 증가. 전투 중이 아니면 기지 밖에서도 소모품이 아닌 아이템을 살 수 있다. 13레벨부터 자기 전설급 아이템 2개를 걸작으로 강화한다(강화마다 패시브 증가량 +4%).',
       bonusResistAmp: 0.10, // 게임 데이터 OrnnP BaseStatAmp 0.1
+      // 130차: 걸작 강화 - 게임 데이터 OrnnP: MasterworkLevel 13, AdditionalMythicStatAmp 0.04(강화 하나당), UpgradeTotalGoldValue 1000(강화 하나가 주는
+      //   능력치의 골드 가치), Upgrade*Eff(능력치 1당 골드: 공격력 35·주문력 20·체력 2.66·방어력 20·마저 18·스킬 가속 31.25·공격 속도 1%당 30).
+      //   [추정] 자기 강화 개수 2개(커뮤니티 자료 - 위키는 이 환경에서 열리지 않음), 아이템이 원래 가진 능력치 비율대로 1000골드어치를 나눠 더함.
+      masterworkLevel: 13, masterworkSelfMax: 2, masterworkStatAmpPer: 0.04, masterworkGoldValue: 1000,
+      masterworkGoldPerStat: { attackDamage: 35, abilityPower: 20, maxHp: 2.66, armor: 20, magicResist: 18, abilityHaste: 31.25, attackSpeedPercent: 3000 },
       forgeOutOfCombatSec: 5, // [추정] "전투 중이 아님"의 기준 시간 - 게임 데이터에 없다(챔피언에게 피해를 주거나 받은 뒤 5초)
     },
     Q: {
@@ -30724,16 +30729,62 @@ function ornnTickPillars() {
 // recomputeStats()에서: 추가 방어력·추가 마법 저항력 10% 증가
 function ornnPassiveResistBonus(ctrl, armor, baseArmor, mr, baseMr) {
   if (!ctrl || ctrl.championId !== 'ornn') return { armor: 0, mr: 0 };
-  const amp = CHAMPION_DATA.ornn.passive.bonusResistAmp || 0;
+  const amp = ornnPassiveAmp(ctrl);
   return { armor: Math.max(0, armor - baseArmor) * amp, mr: Math.max(0, mr - baseMr) * amp };
 }
+// 130차: 걸작 강화 - 패시브 증가량 = 10% + 강화 하나당 4%
+function ornnPassiveAmp(ctrl) {
+  const p = CHAMPION_DATA.ornn.passive, n = (ctrl && ctrl._ornn && ctrl._ornn.mwUpgrades) || 0;
+  return (p.bonusResistAmp || 0) + n * (p.masterworkStatAmpPer || 0);
+}
+// 걸작으로 강화할 수 있는 아이템인가(전설급, 신발 아님, 강화할 능력치가 있음)
+function ornnMasterworkEligible(item) {
+  if (!item || item.isBoots || item.consumable || item.trinket) return false;
+  if (typeof LEGENDARY_ITEM_IDS === 'undefined' || !LEGENDARY_ITEM_IDS.has(item.id)) return false;
+  return Object.keys(ornnMasterworkStats(item)).length > 0;
+}
+// 걸작 강화가 더하는 능력치: 아이템이 가진 능력치(공격력·주문력·체력·방어력·마저·스킬 가속·공격 속도)의 비율대로 1000골드어치
+function ornnMasterworkStats(item) {
+  const p = CHAMPION_DATA.ornn.passive, eff = p.masterworkGoldPerStat || {}, st = (item && item.stats) || {};
+  let gold = 0;
+  for (const k of Object.keys(eff)) gold += (st[k] || 0) * eff[k];
+  if (!(gold > 0)) return {};
+  const kk = (p.masterworkGoldValue || 1000) / gold, out = {};
+  for (const k of Object.keys(eff)) if (st[k]) out[k] = st[k] * kk;
+  return out;
+}
+// recomputeItemStats가 아이템 합산 뒤 부른다(item_system.js): 걸작 칸의 추가 능력치 + 오른 자신의 추가 체력 증가(강화 하나당 4%)
+function ornnMasterworkAfterItemStats(ctrl) {
+  if (!ctrl) return;
+  const F = { attackDamage: 'itemBonusAD', abilityPower: 'itemBonusAP', maxHp: 'itemBonusMaxHp', armor: 'itemBonusArmor', magicResist: 'itemBonusMr', abilityHaste: 'itemBonusAbilityHaste', attackSpeedPercent: 'itemBonusAttackSpeedPercent' };
+  for (const slot of (ctrl.items || [])) {
+    if (!slot || !slot.ornnMasterwork) continue;
+    const add = ornnMasterworkStats(ITEM_DATA[slot.id]);
+    for (const k of Object.keys(add)) ctrl[F[k]] = (ctrl[F[k]] || 0) + add[k];
+  }
+  if (ctrl.championId === 'ornn' && ctrl._ornn && ctrl._ornn.mwUpgrades) ctrl.itemBonusMaxHp += (ctrl.itemBonusMaxHp || 0) * ctrl._ornn.mwUpgrades * (CHAMPION_DATA.ornn.passive.masterworkStatAmpPer || 0);
+}
+// 13레벨부터 자기 전설급 아이템을 차례로 걸작으로 강화한다(최대 2개, 무료). 강화한 아이템을 팔면 그 강화는 사라진다(개수는 돌아오지 않는다).
+CharacterController.prototype._ornnTickMasterwork = function() {
+  const p = CHAMPION_DATA.ornn.passive, s = this._ornn;
+  if ((this.champLevel || 1) < (p.masterworkLevel || 13) || (s.mwSelfUsed || 0) >= (p.masterworkSelfMax || 2)) return;
+  if (this.isRemote || (typeof netGuestMode !== 'undefined' && netGuestMode)) return; // 온라인: 방장이 정하고 아이템 칸 복제로 따라온다
+  const slot = (this.items || []).find((it) => it && !it.ornnMasterwork && ornnMasterworkEligible(ITEM_DATA[it.id]));
+  if (!slot) return;
+  slot.ornnMasterwork = true;
+  s.mwSelfUsed = (s.mwSelfUsed || 0) + 1; s.mwUpgrades = (s.mwUpgrades || 0) + 1;
+  if (typeof recomputeItemStats === 'function') recomputeItemStats(this);
+  this.recomputeStats();
+  if (typeof updateItemUI === 'function' && typeof controller !== 'undefined' && this === controller) { updateItemUI(this); if (typeof showSkillToast === 'function') showSkillToast(`간이 대장간: ${ITEM_DATA[slot.id].nameKo}을(를) 걸작으로 강화했습니다`); }
+  debugSkillHit('Ornn 패시브 걸작 강화', this, { item: slot.id, upgrades: s.mwUpgrades });
+};
 // 기지 밖 상점 이용(살아 있고, 전투 중이 아닐 때). item이 주어지면 소모품(물약·와드 등)은 막는다.
 function ornnCanForgeHere(ctrl, item) {
   if (!ctrl || ctrl.championId !== 'ornn' || !(ctrl.hp > 0) || ctrl.state === STATE.DEAD) return false;
   if (item && (item.consumable || item.maxStack || item.trinket)) return false;
   const p = CHAMPION_DATA.ornn.passive, now = performance.now();
   const last = Math.max(ctrl._itemLastDealtChampionDamageAt || 0, ctrl._itemLastTookChampionDamageAt || 0);
-  return now - last > p.forgeOutOfCombatSec * 1000;
+  return !last || now - last > p.forgeOutOfCombatSec * 1000; // 130차: 한 번도 싸우지 않았으면(0) 바로 이용 - 예전엔 게임 시작 5초 동안 막혔다
 }
 
 /* ---------------- 불안정(W·R) ---------------- */
@@ -31193,6 +31244,7 @@ CharacterController.prototype._ornnUpdate = function(dt) {
   this._ornnTickW(dt);
   this._ornnTickQ(dt);
   this._ornnTickR(dt);
+  this._ornnTickMasterwork(); // 130차
 };
 CharacterController.prototype._ornnOnDeath = function() {
   if (!this._ornn) return;
@@ -35362,6 +35414,7 @@ function recomputeItemStats(ctrl) {
   };
   for (const slot of (ctrl.items || [])) applyOne(ITEM_DATA[slot.id]);
   if (ctrl.boots) applyOne(ITEM_DATA[ctrl.boots.id]);
+  if (typeof ornnMasterworkAfterItemStats === 'function') ornnMasterworkAfterItemStats(ctrl); // 130차: 오른 걸작 아이템(강화된 칸의 추가 능력치)
   if (typeof itemExtraAfterStats === 'function') itemExtraAfterStats(ctrl); // 71차: 새 아이템(경탄·태초의 빛·큰손) + 시간 버프
   // 약간 신비한 신발에서 넘어온 이동속도 보너스(carryoverMoveSpeedOnUpgrade) -
   // 신발을 "신고 있을 때만" 적용된다(둘 다 벗으면 당연히 0, _buyBoots()에서
@@ -39566,7 +39619,7 @@ function snapshotEntity(unit, nowMs = performance.now()) {
 // 플레이어(조작 챔피언) 전용 정보: 골드·인벤토리·스킬 레벨·소환사 주문. 다른 플레이어에게 숨길 정보는 서버가 걸러 보낸다.
 function snapshotPlayer(ctrl, nowMs = performance.now()) {
   if (!ctrl) return null;
-  const slot = (it) => (it ? { itemId: it.id, count: it.count || 1, charges: typeof it.charges === 'number' ? it.charges : null } : null);
+  const slot = (it) => (it ? { itemId: it.id, count: it.count || 1, charges: typeof it.charges === 'number' ? it.charges : null, ...(it.ornnMasterwork ? { mw: 1 } : {}) } : null); // 130차 mw: 오른 걸작
   const summoners = {};
   for (const k of ['D', 'F']) {
     const sp = ctrl.summoners && ctrl.summoners[k];
@@ -39866,7 +39919,9 @@ function shopBlockReason(ctrl, itemId) {
   if (!ctrl) return '챔피언을 먼저 불러오세요';
   if (!item) return '알 수 없는 아이템';
   if (item.trinket) return '기본 장착(구매 불필요)';
-  if (!_shopInBase(ctrl)) return '기지 안에서만 구매 가능';
+  if (!_shopInBase(ctrl)) return ctrl.championId === 'ornn' ? '전투 중 - 잠시 뒤 구매 가능(간이 대장간)' : '기지 안에서만 구매 가능';
+  if (typeof ornnCanForgeHere === 'function' && ctrl.championId === 'ornn' && !(ctrl.hp <= 0) && typeof isPositionInBaseZone === 'function'
+      && !isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM) && !ornnCanForgeHere(ctrl, item)) return '소모품은 기지에서만(간이 대장간)'; // 130차
   const build = _shopCanBuild(ctrl, item);
   if (typeof _itemUniqueGroupConflict === 'function' && _itemUniqueGroupConflict(ctrl, item, build ? new Set(_shopPlan(ctrl, item).consume) : null)) return '같은 계열 유일 아이템 보유 중';
   if (item.isBoots && ctrl.boots && ctrl.boots.id === itemId) return '이미 착용 중';
@@ -40055,6 +40110,9 @@ function _shopPaintTiles() {
 }
 function _shopZoneHtml(ctrl) {
   if (!ctrl) return '<span class="zone-off">챔피언 없음</span>';
+  if (ctrl.championId === 'ornn' && typeof isPositionInBaseZone === 'function' && !isPositionInBaseZone(ctrl.root.position, ctrl.team || PLAYER_TEAM) && !(ctrl.hp <= 0)) { // 130차: 오른 간이 대장간
+    return _shopInBase(ctrl) ? '<span class="zone-on">● 간이 대장간 - 구매 가능(소모품 제외)</span>' : '<span class="zone-off">● 전투 중 - 5초 뒤 구매 가능</span>';
+  }
   return _shopInBase(ctrl)
     ? '<span class="zone-on">● 기지 안 - 구매 가능</span>'
     : '<span class="zone-off">● 기지 밖 - 구매 불가 (B: 귀환)</span>';
@@ -42236,7 +42294,7 @@ function updateItemUI(ctrl) {
     const slot = items[i];
     const data = slot ? ITEM_DATA[slot.id] : null;
     const badge = data ? (typeof slot.charges === 'number' ? `${slot.charges}/${data.maxCharges}` : (slot.count > 1 ? slot.count : '')) : '';
-    grid += slotHtml(ITEM_SLOT_KEYS[i], data, badge, data && _itemIsUsable(data) ? ' usable' : '');
+    grid += slotHtml(ITEM_SLOT_KEYS[i], data, badge, (data && _itemIsUsable(data) ? ' usable' : '') + (slot && slot.ornnMasterwork ? ' masterwork' : '')); // 130차: 오른 걸작
   }
   const trinket = ctrl && ctrl.trinket;
   const tData = trinket ? ITEM_DATA[trinket.id] : null;
@@ -42250,6 +42308,10 @@ function updateItemUI(ctrl) {
     if (!data) return;
     const usable = _itemIsUsable(data);
     el.title = usable ? `${data.nameKo} (${ITEM_SLOT_KEYS[i]}키 또는 클릭: 사용)` : `${data.nameKo} (클릭: 상점에서 보기·판매)`;
+    if (slot.ornnMasterwork && typeof ornnMasterworkStats === 'function') { // 130차: 오른 걸작 - 더해진 능력치
+      const NM = { attackDamage: '공격력', abilityPower: '주문력', maxHp: '체력', armor: '방어력', magicResist: '마법 저항력', abilityHaste: '스킬 가속', attackSpeedPercent: '공격 속도' }, add = ornnMasterworkStats(data);
+      el.title = `[걸작] ${el.title}\n` + Object.keys(add).map((k) => `+${k === 'attackSpeedPercent' ? Math.round(add[k] * 100) + '%' : Math.round(add[k])} ${NM[k]}`).join(', ');
+    }
     el.addEventListener('click', () => {
       if (usable) { useItemFromInput(i, { placeAhead: true }); return; }
       if (typeof setShopOpen === 'function') { setShopOpen(true); _shopSelectedSlot = i; _shopSelectedItemId = slot.id; renderShopPanel(true); }
@@ -46751,7 +46813,7 @@ function _netGuestApplyPrivate(st, me) {
   c.gold = me.g;
   // 골드가 한 번에 늘면(처치·막타·구조물) 내 챔피언 위에 떠오르는 숫자(기본 수급 3골드는 빼고)
   if (Number.isFinite(goldBefore) && me.g - goldBefore >= 8 && typeof spawnRewardText === 'function') spawnRewardText(c.root.position.clone().add(new THREE.Vector3(0, 2, 0)), `+${Math.round(me.g - goldBefore)}`, '#ffd34d');
-  const slot = (x) => (x ? { id: x.itemId, count: x.count || 1, ...(x.charges != null ? { charges: x.charges } : {}) } : null);
+  const slot = (x) => (x ? { id: x.itemId, count: x.count || 1, ...(x.charges != null ? { charges: x.charges } : {}), ...(x.mw ? { ornnMasterwork: true } : {}) } : null); // 130차: 오른 걸작 표시
   const itemsKey = JSON.stringify([me.it, me.bo, me.tr]);
   if (st._itemsKey !== itemsKey) {
     st._itemsKey = itemsKey;

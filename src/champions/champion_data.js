@@ -998,8 +998,13 @@ const CHAMPION_DATA = {
     },
     passive: {
       name: '간이 대장간',
-      desc: '추가 방어력·추가 마법 저항력 10% 증가. 전투 중이 아니면 기지 밖에서도 소모품이 아닌 아이템을 살 수 있다(걸작 아이템 강화는 없음).',
+      desc: '추가 방어력·추가 마법 저항력 10% 증가. 전투 중이 아니면 기지 밖에서도 소모품이 아닌 아이템을 살 수 있다. 13레벨부터 자기 전설급 아이템 2개를 걸작으로 강화한다(강화마다 패시브 증가량 +4%).',
       bonusResistAmp: 0.10, // 게임 데이터 OrnnP BaseStatAmp 0.1
+      // 130차: 걸작 강화 - 게임 데이터 OrnnP: MasterworkLevel 13, AdditionalMythicStatAmp 0.04(강화 하나당), UpgradeTotalGoldValue 1000(강화 하나가 주는
+      //   능력치의 골드 가치), Upgrade*Eff(능력치 1당 골드: 공격력 35·주문력 20·체력 2.66·방어력 20·마저 18·스킬 가속 31.25·공격 속도 1%당 30).
+      //   [추정] 자기 강화 개수 2개(커뮤니티 자료 - 위키는 이 환경에서 열리지 않음), 아이템이 원래 가진 능력치 비율대로 1000골드어치를 나눠 더함.
+      masterworkLevel: 13, masterworkSelfMax: 2, masterworkStatAmpPer: 0.04, masterworkGoldValue: 1000,
+      masterworkGoldPerStat: { attackDamage: 35, abilityPower: 20, maxHp: 2.66, armor: 20, magicResist: 18, abilityHaste: 31.25, attackSpeedPercent: 3000 },
       forgeOutOfCombatSec: 5, // [추정] "전투 중이 아님"의 기준 시간 - 게임 데이터에 없다(챔피언에게 피해를 주거나 받은 뒤 5초)
     },
     Q: {

@@ -76,7 +76,7 @@ function snapshotEntity(unit, nowMs = performance.now()) {
 // 플레이어(조작 챔피언) 전용 정보: 골드·인벤토리·스킬 레벨·소환사 주문. 다른 플레이어에게 숨길 정보는 서버가 걸러 보낸다.
 function snapshotPlayer(ctrl, nowMs = performance.now()) {
   if (!ctrl) return null;
-  const slot = (it) => (it ? { itemId: it.id, count: it.count || 1, charges: typeof it.charges === 'number' ? it.charges : null } : null);
+  const slot = (it) => (it ? { itemId: it.id, count: it.count || 1, charges: typeof it.charges === 'number' ? it.charges : null, ...(it.ornnMasterwork ? { mw: 1 } : {}) } : null); // 130차 mw: 오른 걸작
   const summoners = {};
   for (const k of ['D', 'F']) {
     const sp = ctrl.summoners && ctrl.summoners[k];
