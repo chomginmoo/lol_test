@@ -159,6 +159,7 @@ function lolVfxApplyBlend(mat, mode) {
 const LOL_VFX_ATT_VERT = `
 #include <common>
 #include <skinning_pars_vertex>
+uniform float uInflate;
 varying vec3 vN; varying vec3 vV; varying vec2 vUv;
 void main() {
   #include <skinbase_vertex>
@@ -166,6 +167,7 @@ void main() {
   #include <skinnormal_vertex>
   #include <begin_vertex>
   #include <skinning_vertex>
+  transformed += normalize(objectNormal) * uInflate; // 126차: 원작 birthScale0(1.01) 부풀림 - 뒤쪽 층(pass<0)은 몸 밖 외곽선으로만 보인다
   vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
   vN = normalize(normalMatrix * objectNormal); vV = normalize(-mv.xyz); vUv = uv;
   gl_Position = projectionMatrix * mv;
@@ -195,7 +197,7 @@ function lolVfxMakeAttachedMaterial(e, map, multMap) {
   const c3 = (v) => (typeof THREE.Vector3 === 'function' ? new THREE.Vector3(v[0], v[1], v[2]) : { x: v[0], y: v[1], z: v[2] });
   const uvs = lolVfxSample(e.uvScale, 0, null, [1, 1]) || [1, 1];
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: map || LOL_VFX_WHITE }, multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 },
+    uniforms: { uInflate: { value: 0 }, map: { value: map || LOL_VFX_WHITE }, multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 },
       uColor: { value: typeof THREE.Vector4 === 'function' ? new THREE.Vector4(1, 1, 1, 1) : { x: 1, y: 1, z: 1, w: 1 } }, uUvScale: { value: u2(uvs) }, uScroll: { value: u2([0, 0]) },
       hasRefl: { value: r ? 1 : 0 }, uFres: { value: c3((r && r.fresnelColor) || [0, 0, 0]) }, uFresPow: { value: r && r.fresnel != null ? r.fresnel : (r && r.fresnelColor ? 1 : 0) },
       uRefl: { value: c3((r && r.reflectionFresnelColor) || [0, 0, 0]) }, uReflAmt: { value: r ? 1 + (r.reflectionFresnel || 0) : 0 }, uOpDirect: { value: (r && r.reflectionOpacityDirect) || 0 } },
@@ -657,6 +659,9 @@ class LolVfxEmitter {
       const tc = this.system.manager.textures, e = this.def;
       this.attMat = lolVfxMakeAttachedMaterial(e, tc.get(e.texture), this.tmd ? tc.get(this.tmd.textureMult) : null);
       const pass = e.pass || 0; this.att = [];
+      // 126차: 원작 pass<0 층은 캐릭터보다 먼저 그려져 캐릭터에 가려지고, 1.01배 부풀린 만큼 몸 밖 외곽선(후광)만 보인다 → 뒷면만 부풀려 그린다
+      const bs = lolVfxSample(e.birthScale0, 0, null, [1, 1, 1]) || [1, 1, 1], grow = Math.max(0, Math.max(bs[0], bs[1], bs[2]) - 1);
+      if (pass < 0) { this.attMat.side = THREE.BackSide; this.attInflateK = Math.max(grow, 0.006); } else this.attInflateK = 0;
       const srcs = []; owner.traverse((o) => { if (o.isSkinnedMesh && !(o.userData && o.userData.lolAtt) && o.visible !== false) srcs.push(o); });
       for (const src of srcs) {
         const mn = String((src.material && src.material.name) || src.name || '').toLowerCase();
@@ -666,6 +671,7 @@ class LolVfxEmitter {
         o.bind(src.skeleton, src.bindMatrix); o.bindMode = src.bindMode; o.frustumCulled = false; o.userData.lolAtt = true;
         o.position.copy(src.position); o.quaternion.copy(src.quaternion); o.scale.copy(src.scale);
         o.renderOrder = (src.renderOrder || 0) + 2 + (pass > 0 ? 1 : 0); src.parent.add(o); this.att.push({ o, src });
+        if (this.attInflateK > 0) { if (!src.geometry.boundingSphere) src.geometry.computeBoundingSphere(); this.attMat.uniforms.uInflate.value = Math.max(this.attMat.uniforms.uInflate.value, (src.geometry.boundingSphere ? src.geometry.boundingSphere.radius : 1) * this.attInflateK * 2); }
       }
     }
     const u = this.attMat.uniforms, c = p.color, sr = this.attScroll || (this.attScroll = lolVfxSample(this.def.birthUvScrollRate, 0, () => Math.random(), [0, 0]) || [0, 0]);

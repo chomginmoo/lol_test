@@ -409,7 +409,7 @@ CharacterController.prototype._yonePlayExitTransition = function(idleClipNames, 
     this.playFirstAvailable(candidates, { loop: THREE.LoopOnce, fade: 0.08, clampWhenFinished: true });
     const lockMs = Math.max(0, lockSec != null ? Math.min(lockSec, clip.duration - 0.03) : clip.duration - 0.03) * 1000;
     const t = this._champTimeout(() => {
-      const busy = !!(this.pendingMove || this.pendingCast || this.targetPos || (this.currentTarget && this.currentTarget.hp > 0));
+      const busy = !!(this.pendingMove || this.pendingCast || this.targetPos || (this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)); // 126차: 공격 명령이 있을 때만(대상이 남아 있다는 것만으로 회수 동작을 끊지 않는다)
       onDone(!busy);
       if (busy) return;
       this._champTimeout(() => {
@@ -482,14 +482,17 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
   }
 
   // 일반 필멸의 검(1/2타 찌르기)
-  const animName = (this._yone.qAnimToggle = !this._yone.qAnimToggle) ? 'Yone_Spell1_A_02.anm' : 'Yone_Spell1_A_01.anm';
+  // 126차(모션 측정): Yone_Spell1_A_01(0.233초)은 칼을 뒤로 당기는 준비 동작(칼끝이 뒤로 갔다가 마지막에 앞으로 나감)이고,
+  // Yone_Spell1_A_02(0.7초)는 칼이 끝까지 뻗은 찌르기 자세에서 시작해 거두는 동작이다 - 원작 Q1은 A_01 → A_02로 이어지는 한 동작.
+  // 예전엔 두 클립을 서로 다른 찌르기로 보고 번갈아 하나씩만(그것도 시전 시간에 욱여넣어) 재생해, 찌르고 바로 대기 자세로 툭 끊겼다.
+  // 이제 A_01을 시전 시간에 맞춰 재생하고(찌르는 순간 = 판정), 판정 뒤 A_02를 원래 속도로 회수 동작으로 보여 준다.
+  const animName = 'Yone_Spell1_A_01.anm';
   this.setState(STATE.Q_CAST);
   this.currentActionKey = key; this.currentPhase = 'STARTUP'; this.phaseCancelable = false;
-  // 위와 동일한 이유로 timeScale을 계산해 넣는다(일반 찌르기 클립도
-  // castTime보다 자연 길이가 길어서 그대로 두면 중간에 끊겨 보였다).
-  const qMainClip = this.findAnimation(animName) || this.findAnimation('Yone_Spell1_A_01.anm');
+  const qMainClip = this.findAnimation(animName);
   const qMainTimeScale = (qMainClip && qMainClip.duration > 0 && castTime > 0) ? THREE.MathUtils.clamp(qMainClip.duration / castTime, 0.3, 4.0) : 1.0;
-  this.playFirstAvailable([animName, 'Yone_Spell1_A_01.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: qMainTimeScale });
+  if (this.sequencePlayer && this.sequencePlayer.isPlaying) this.sequencePlayer.stop();
+  this.playFirstAvailable([animName, 'Yone_Spell1_A_02.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: qMainTimeScale });
   const castFrom = this.root.position.clone();
   // 121차: 원작 Yone_Base_Q1_Slash는 시전 시작에 생겨 0.2초 뒤(timeBeforeFirstEmission) 칼날 빛이 나온다 - 판정 때 만들면 늦었다.
   if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qStab', this.root.position.clone(), dir.clone());
@@ -520,8 +523,9 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
     // 일반 필멸의 검 종료 전환: 이동 중이면 Yone_Spell1A_toWalk01.anm으로
     // 자연스럽게 걷기와 이어붙인다(GLB에 Idle 전용 전환 클립은 따로
     // 없어서 정지 상태는 기존처럼 즉시 크로스페이드).
-    const doneNormalQ = () => { if (this.currentActionKey === key) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); } };
-    this._yonePlayExitTransition([], ['Yone_Spell1A_toWalk01.anm'], doneNormalQ);
+    const doneNormalQ = (quiet) => { if (this.currentActionKey === key) { this.currentActionKey = null; this.currentPhase = null; if (quiet) { if (this.state === STATE.Q_CAST) this.setState(STATE.IDLE); } else this._resumeAfterAction(); } }; // 126차: 할 일이 없으면(quiet) 회수 동작을 끊지 않는다
+    // 서 있으면 찌르기 회수 동작(A_02)을 끝까지 보여 주고 대기로, 이동 중이면 걷기 전환으로(잠금은 판정 순간 바로 풀린다)
+    this._yonePlayExitTransition(['Yone_Spell1_A_02.anm'], ['Yone_Spell1A_toWalk01.anm'], doneNormalQ, 0);
   }, Math.max(0, castTime) * 1000);
   this._actionTimers.push(timer);
   if (!free) this.cooldowns.Q = abilityHasteCooldown(this, this._yoneQCooldown());

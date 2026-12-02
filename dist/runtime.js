@@ -8071,6 +8071,7 @@ function lolVfxApplyBlend(mat, mode) {
 const LOL_VFX_ATT_VERT = `
 #include <common>
 #include <skinning_pars_vertex>
+uniform float uInflate;
 varying vec3 vN; varying vec3 vV; varying vec2 vUv;
 void main() {
   #include <skinbase_vertex>
@@ -8078,6 +8079,7 @@ void main() {
   #include <skinnormal_vertex>
   #include <begin_vertex>
   #include <skinning_vertex>
+  transformed += normalize(objectNormal) * uInflate; // 126차: 원작 birthScale0(1.01) 부풀림 - 뒤쪽 층(pass<0)은 몸 밖 외곽선으로만 보인다
   vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
   vN = normalize(normalMatrix * objectNormal); vV = normalize(-mv.xyz); vUv = uv;
   gl_Position = projectionMatrix * mv;
@@ -8107,7 +8109,7 @@ function lolVfxMakeAttachedMaterial(e, map, multMap) {
   const c3 = (v) => (typeof THREE.Vector3 === 'function' ? new THREE.Vector3(v[0], v[1], v[2]) : { x: v[0], y: v[1], z: v[2] });
   const uvs = lolVfxSample(e.uvScale, 0, null, [1, 1]) || [1, 1];
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: map || LOL_VFX_WHITE }, multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 },
+    uniforms: { uInflate: { value: 0 }, map: { value: map || LOL_VFX_WHITE }, multMap: { value: multMap || LOL_VFX_WHITE }, useMult: { value: multMap ? 1 : 0 },
       uColor: { value: typeof THREE.Vector4 === 'function' ? new THREE.Vector4(1, 1, 1, 1) : { x: 1, y: 1, z: 1, w: 1 } }, uUvScale: { value: u2(uvs) }, uScroll: { value: u2([0, 0]) },
       hasRefl: { value: r ? 1 : 0 }, uFres: { value: c3((r && r.fresnelColor) || [0, 0, 0]) }, uFresPow: { value: r && r.fresnel != null ? r.fresnel : (r && r.fresnelColor ? 1 : 0) },
       uRefl: { value: c3((r && r.reflectionFresnelColor) || [0, 0, 0]) }, uReflAmt: { value: r ? 1 + (r.reflectionFresnel || 0) : 0 }, uOpDirect: { value: (r && r.reflectionOpacityDirect) || 0 } },
@@ -8569,6 +8571,9 @@ class LolVfxEmitter {
       const tc = this.system.manager.textures, e = this.def;
       this.attMat = lolVfxMakeAttachedMaterial(e, tc.get(e.texture), this.tmd ? tc.get(this.tmd.textureMult) : null);
       const pass = e.pass || 0; this.att = [];
+      // 126차: 원작 pass<0 층은 캐릭터보다 먼저 그려져 캐릭터에 가려지고, 1.01배 부풀린 만큼 몸 밖 외곽선(후광)만 보인다 → 뒷면만 부풀려 그린다
+      const bs = lolVfxSample(e.birthScale0, 0, null, [1, 1, 1]) || [1, 1, 1], grow = Math.max(0, Math.max(bs[0], bs[1], bs[2]) - 1);
+      if (pass < 0) { this.attMat.side = THREE.BackSide; this.attInflateK = Math.max(grow, 0.006); } else this.attInflateK = 0;
       const srcs = []; owner.traverse((o) => { if (o.isSkinnedMesh && !(o.userData && o.userData.lolAtt) && o.visible !== false) srcs.push(o); });
       for (const src of srcs) {
         const mn = String((src.material && src.material.name) || src.name || '').toLowerCase();
@@ -8578,6 +8583,7 @@ class LolVfxEmitter {
         o.bind(src.skeleton, src.bindMatrix); o.bindMode = src.bindMode; o.frustumCulled = false; o.userData.lolAtt = true;
         o.position.copy(src.position); o.quaternion.copy(src.quaternion); o.scale.copy(src.scale);
         o.renderOrder = (src.renderOrder || 0) + 2 + (pass > 0 ? 1 : 0); src.parent.add(o); this.att.push({ o, src });
+        if (this.attInflateK > 0) { if (!src.geometry.boundingSphere) src.geometry.computeBoundingSphere(); this.attMat.uniforms.uInflate.value = Math.max(this.attMat.uniforms.uInflate.value, (src.geometry.boundingSphere ? src.geometry.boundingSphere.radius : 1) * this.attInflateK * 2); }
       }
     }
     const u = this.attMat.uniforms, c = p.color, sr = this.attScroll || (this.attScroll = lolVfxSample(this.def.birthUvScrollRate, 0, () => Math.random(), [0, 0]) || [0, 0]);
@@ -21980,7 +21986,7 @@ CharacterController.prototype._yonePlayExitTransition = function(idleClipNames, 
     this.playFirstAvailable(candidates, { loop: THREE.LoopOnce, fade: 0.08, clampWhenFinished: true });
     const lockMs = Math.max(0, lockSec != null ? Math.min(lockSec, clip.duration - 0.03) : clip.duration - 0.03) * 1000;
     const t = this._champTimeout(() => {
-      const busy = !!(this.pendingMove || this.pendingCast || this.targetPos || (this.currentTarget && this.currentTarget.hp > 0));
+      const busy = !!(this.pendingMove || this.pendingCast || this.targetPos || (this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)); // 126차: 공격 명령이 있을 때만(대상이 남아 있다는 것만으로 회수 동작을 끊지 않는다)
       onDone(!busy);
       if (busy) return;
       this._champTimeout(() => {
@@ -22053,14 +22059,17 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
   }
 
   // 일반 필멸의 검(1/2타 찌르기)
-  const animName = (this._yone.qAnimToggle = !this._yone.qAnimToggle) ? 'Yone_Spell1_A_02.anm' : 'Yone_Spell1_A_01.anm';
+  // 126차(모션 측정): Yone_Spell1_A_01(0.233초)은 칼을 뒤로 당기는 준비 동작(칼끝이 뒤로 갔다가 마지막에 앞으로 나감)이고,
+  // Yone_Spell1_A_02(0.7초)는 칼이 끝까지 뻗은 찌르기 자세에서 시작해 거두는 동작이다 - 원작 Q1은 A_01 → A_02로 이어지는 한 동작.
+  // 예전엔 두 클립을 서로 다른 찌르기로 보고 번갈아 하나씩만(그것도 시전 시간에 욱여넣어) 재생해, 찌르고 바로 대기 자세로 툭 끊겼다.
+  // 이제 A_01을 시전 시간에 맞춰 재생하고(찌르는 순간 = 판정), 판정 뒤 A_02를 원래 속도로 회수 동작으로 보여 준다.
+  const animName = 'Yone_Spell1_A_01.anm';
   this.setState(STATE.Q_CAST);
   this.currentActionKey = key; this.currentPhase = 'STARTUP'; this.phaseCancelable = false;
-  // 위와 동일한 이유로 timeScale을 계산해 넣는다(일반 찌르기 클립도
-  // castTime보다 자연 길이가 길어서 그대로 두면 중간에 끊겨 보였다).
-  const qMainClip = this.findAnimation(animName) || this.findAnimation('Yone_Spell1_A_01.anm');
+  const qMainClip = this.findAnimation(animName);
   const qMainTimeScale = (qMainClip && qMainClip.duration > 0 && castTime > 0) ? THREE.MathUtils.clamp(qMainClip.duration / castTime, 0.3, 4.0) : 1.0;
-  this.playFirstAvailable([animName, 'Yone_Spell1_A_01.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: qMainTimeScale });
+  if (this.sequencePlayer && this.sequencePlayer.isPlaying) this.sequencePlayer.stop();
+  this.playFirstAvailable([animName, 'Yone_Spell1_A_02.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: qMainTimeScale });
   const castFrom = this.root.position.clone();
   // 121차: 원작 Yone_Base_Q1_Slash는 시전 시작에 생겨 0.2초 뒤(timeBeforeFirstEmission) 칼날 빛이 나온다 - 판정 때 만들면 늦었다.
   if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qStab', this.root.position.clone(), dir.clone());
@@ -22091,8 +22100,9 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
     // 일반 필멸의 검 종료 전환: 이동 중이면 Yone_Spell1A_toWalk01.anm으로
     // 자연스럽게 걷기와 이어붙인다(GLB에 Idle 전용 전환 클립은 따로
     // 없어서 정지 상태는 기존처럼 즉시 크로스페이드).
-    const doneNormalQ = () => { if (this.currentActionKey === key) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); } };
-    this._yonePlayExitTransition([], ['Yone_Spell1A_toWalk01.anm'], doneNormalQ);
+    const doneNormalQ = (quiet) => { if (this.currentActionKey === key) { this.currentActionKey = null; this.currentPhase = null; if (quiet) { if (this.state === STATE.Q_CAST) this.setState(STATE.IDLE); } else this._resumeAfterAction(); } }; // 126차: 할 일이 없으면(quiet) 회수 동작을 끊지 않는다
+    // 서 있으면 찌르기 회수 동작(A_02)을 끝까지 보여 주고 대기로, 이동 중이면 걷기 전환으로(잠금은 판정 순간 바로 풀린다)
+    this._yonePlayExitTransition(['Yone_Spell1_A_02.anm'], ['Yone_Spell1A_toWalk01.anm'], doneNormalQ, 0);
   }, Math.max(0, castTime) * 1000);
   this._actionTimers.push(timer);
   if (!free) this.cooldowns.Q = abilityHasteCooldown(this, this._yoneQCooldown());
@@ -23131,15 +23141,17 @@ CharacterController.prototype._yfx_rWindup = function(fx, origin, dir) {
   const L = lolRangeToWorld(r.range || 1000), W = lolRangeToWorld(r.width || 225);
   const side = new THREE.Vector3(-d.z, 0, d.x);
   const g = new THREE.Group(); g.position.set(o.x, 0, o.z);
-  const band = yfxStrip(YFX('yone_base_glow_vertical.png'), L, W, d, { additive: true, color: new THREE.Color(0.9, 0.12, 0.55), opacity: 0, y: 0.05 });
-  const edges = [-1, 1].map((sg) => { const m = yfxStrip(YFX('yone_base_trail_horizontal.png'), L, U * 0.22, d, { additive: true, color: new THREE.Color(2.0, 0.3, 1.2), opacity: 0, y: 0.06 }); m.position.x = side.x * sg * W / 2; m.position.z = side.z * sg * W / 2; return m; });
-  g.add(band, ...edges);
+  // 126차(원작 R 영상 15fps 대조): 처음 0.25초는 원작 파츠의 어두운 그림자 띠만, 그 뒤 띠 양 가장자리에 진한 핫핑크 선 두 줄이
+  // 사거리 끝에서부터 밝아지고 가장자리 안쪽으로 분홍 기운이 번진다. 안쪽은 어둡다(예전 연보라로 채운 띠는 원작과 달랐다).
+  const haze = [-1, 1].map((sg) => { const m = yfxStrip(YFX('yone_base_glow_vertical.png'), L, W * 0.45, d, { additive: true, color: new THREE.Color(1.0, 0.06, 0.42), opacity: 0, y: 0.05 }); m.position.x = side.x * sg * W * 0.3; m.position.z = side.z * sg * W * 0.3; return m; });
+  const edges = [-1, 1].map((sg) => { const m = yfxStrip(YFX('yone_base_trail_horizontal.png'), L, U * 0.3, d, { additive: true, color: new THREE.Color(2.2, 0.12, 0.75), opacity: 0, y: 0.06 }); m.position.x = side.x * sg * W / 2; m.position.z = side.z * sg * W / 2; return m; });
+  g.add(...haze, ...edges);
   const ct = r.castTime || 0.75;
   fx.add({ obj: g, life: ct + 0.08, update: (e, dt, k) => {
     if (texFxOwnerGone(self)) { e.dead = true; return; }
-    const t = e.t, grow = Math.min(1, t / (ct * 0.8));
-    band.scale.set(grow, 1, 1); for (const m of edges) m.scale.set(grow, 1, 1);
-    band.material.opacity = 0.55 * Math.min(1, t / 0.15); for (const m of edges) m.material.opacity = Math.min(1, t / 0.1);
+    const t = e.t, on = Math.max(0, Math.min(1, (t - 0.22) / 0.2));
+    for (const m of edges) m.material.opacity = on;
+    for (const m of haze) m.material.opacity = 0.3 * on;
   } });
   return g;
 };
@@ -23149,20 +23161,24 @@ CharacterController.prototype._yfx_rSlash = function(fx, origin, blinkPos) {
   const d = new THREE.Vector3(bp.x - o.x, 0, bp.z - o.z); const L = Math.max(U, d.length()); d.divideScalar(L);
   const W = lolRangeToWorld(r.width || 225), side = new THREE.Vector3(-d.z, 0, d.x);
   const g = new THREE.Group(); g.position.set(o.x, 0, o.z);
-  const red = yfxStrip(YFX('yone_base_glow_vertical.png'), L, W * 1.6, d, { additive: true, color: new THREE.Color(1.7, 0.02, 0.08), opacity: 0, y: 0.6 * U });
+  // 126차: 원작 베기 - 굵은 빨간 대각선 줄기(가운데 흰 심) + 검은 줄. 예전 분홍 판·고리는 원작에 없었다.
+  const red = yfxStrip(YFX('yone_base_glow_vertical.png'), L, W * 1.1, d, { additive: true, color: new THREE.Color(1.9, 0.03, 0.06), opacity: 0, y: 0.6 * U });
+  const whites = [];
+  for (let k = 0; k < 3; k++) {
+    const m = yfxStrip(YFX('yone_base_trail_horizontal.png'), L * (0.75 + 0.2 * k / 2), U * 0.18, d, { additive: true, color: new THREE.Color(2.0, 1.7, 1.7), opacity: 0, y: (0.65 + 0.04 * k) * U });
+    m.position.x = side.x * (k - 1) * W * 0.22; m.position.z = side.z * (k - 1) * W * 0.22; m.userData.k = k; whites.push(m); g.add(m);
+  }
   const bars = [];
   for (let k = 0; k < 5; k++) {
     const m = yfxStrip(YFX('yone_base_spark_horizontal.png'), L * (0.6 + 0.3 * Math.random()), U * 0.35, d, { color: new THREE.Color(0, 0, 0), opacity: 0, y: (0.7 + 0.05 * k) * U });
     m.position.x = side.x * (k - 2) * W * 0.28 + d.x * L * 0.1 * Math.random(); m.position.z = side.z * (k - 2) * W * 0.28 + d.z * L * 0.1 * Math.random(); m.userData.k = k; bars.push(m); g.add(m);
   }
-  const ringFx = texFxSprite(YFX('yone_base_ring_impact.png'), U * 2.6, { additive: true, color: new THREE.Color(2.0, 0.3, 0.45), opacity: 0, overlay: true });
-  ringFx.position.set(bp.x - o.x, U * 0.9, bp.z - o.z);
-  g.add(red, ringFx);
+  g.add(red);
   fx.add({ obj: g, life: 0.6, update: (e, dt, k) => {
     const t = e.t;
     red.material.opacity = t < 0.04 ? t / 0.04 : Math.max(0, 1 - (t - 0.04) / 0.3);
     for (const m of bars) { const a = Math.max(0, Math.min(1, (t - m.userData.k * 0.015) / 0.04)); m.material.opacity = 0.85 * a * Math.max(0, 1 - (t - 0.08) / 0.25); }
-    ringFx.material.opacity = t < 0.05 ? t / 0.05 : Math.max(0, 1 - (t - 0.05) / 0.35); ringFx.scale.setScalar(U * 2.6 * (0.7 + 0.6 * Math.min(1, t / 0.3)));
+    for (const m of whites) { const a = Math.max(0, Math.min(1, (t - m.userData.k * 0.02) / 0.04)); m.material.opacity = 0.9 * a * Math.max(0, 1 - (t - 0.06) / 0.22); }
   } });
   return g;
 };

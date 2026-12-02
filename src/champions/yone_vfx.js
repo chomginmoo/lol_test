@@ -488,15 +488,17 @@ CharacterController.prototype._yfx_rWindup = function(fx, origin, dir) {
   const L = lolRangeToWorld(r.range || 1000), W = lolRangeToWorld(r.width || 225);
   const side = new THREE.Vector3(-d.z, 0, d.x);
   const g = new THREE.Group(); g.position.set(o.x, 0, o.z);
-  const band = yfxStrip(YFX('yone_base_glow_vertical.png'), L, W, d, { additive: true, color: new THREE.Color(0.9, 0.12, 0.55), opacity: 0, y: 0.05 });
-  const edges = [-1, 1].map((sg) => { const m = yfxStrip(YFX('yone_base_trail_horizontal.png'), L, U * 0.22, d, { additive: true, color: new THREE.Color(2.0, 0.3, 1.2), opacity: 0, y: 0.06 }); m.position.x = side.x * sg * W / 2; m.position.z = side.z * sg * W / 2; return m; });
-  g.add(band, ...edges);
+  // 126차(원작 R 영상 15fps 대조): 처음 0.25초는 원작 파츠의 어두운 그림자 띠만, 그 뒤 띠 양 가장자리에 진한 핫핑크 선 두 줄이
+  // 사거리 끝에서부터 밝아지고 가장자리 안쪽으로 분홍 기운이 번진다. 안쪽은 어둡다(예전 연보라로 채운 띠는 원작과 달랐다).
+  const haze = [-1, 1].map((sg) => { const m = yfxStrip(YFX('yone_base_glow_vertical.png'), L, W * 0.45, d, { additive: true, color: new THREE.Color(1.0, 0.06, 0.42), opacity: 0, y: 0.05 }); m.position.x = side.x * sg * W * 0.3; m.position.z = side.z * sg * W * 0.3; return m; });
+  const edges = [-1, 1].map((sg) => { const m = yfxStrip(YFX('yone_base_trail_horizontal.png'), L, U * 0.3, d, { additive: true, color: new THREE.Color(2.2, 0.12, 0.75), opacity: 0, y: 0.06 }); m.position.x = side.x * sg * W / 2; m.position.z = side.z * sg * W / 2; return m; });
+  g.add(...haze, ...edges);
   const ct = r.castTime || 0.75;
   fx.add({ obj: g, life: ct + 0.08, update: (e, dt, k) => {
     if (texFxOwnerGone(self)) { e.dead = true; return; }
-    const t = e.t, grow = Math.min(1, t / (ct * 0.8));
-    band.scale.set(grow, 1, 1); for (const m of edges) m.scale.set(grow, 1, 1);
-    band.material.opacity = 0.55 * Math.min(1, t / 0.15); for (const m of edges) m.material.opacity = Math.min(1, t / 0.1);
+    const t = e.t, on = Math.max(0, Math.min(1, (t - 0.22) / 0.2));
+    for (const m of edges) m.material.opacity = on;
+    for (const m of haze) m.material.opacity = 0.3 * on;
   } });
   return g;
 };
@@ -506,20 +508,24 @@ CharacterController.prototype._yfx_rSlash = function(fx, origin, blinkPos) {
   const d = new THREE.Vector3(bp.x - o.x, 0, bp.z - o.z); const L = Math.max(U, d.length()); d.divideScalar(L);
   const W = lolRangeToWorld(r.width || 225), side = new THREE.Vector3(-d.z, 0, d.x);
   const g = new THREE.Group(); g.position.set(o.x, 0, o.z);
-  const red = yfxStrip(YFX('yone_base_glow_vertical.png'), L, W * 1.6, d, { additive: true, color: new THREE.Color(1.7, 0.02, 0.08), opacity: 0, y: 0.6 * U });
+  // 126차: 원작 베기 - 굵은 빨간 대각선 줄기(가운데 흰 심) + 검은 줄. 예전 분홍 판·고리는 원작에 없었다.
+  const red = yfxStrip(YFX('yone_base_glow_vertical.png'), L, W * 1.1, d, { additive: true, color: new THREE.Color(1.9, 0.03, 0.06), opacity: 0, y: 0.6 * U });
+  const whites = [];
+  for (let k = 0; k < 3; k++) {
+    const m = yfxStrip(YFX('yone_base_trail_horizontal.png'), L * (0.75 + 0.2 * k / 2), U * 0.18, d, { additive: true, color: new THREE.Color(2.0, 1.7, 1.7), opacity: 0, y: (0.65 + 0.04 * k) * U });
+    m.position.x = side.x * (k - 1) * W * 0.22; m.position.z = side.z * (k - 1) * W * 0.22; m.userData.k = k; whites.push(m); g.add(m);
+  }
   const bars = [];
   for (let k = 0; k < 5; k++) {
     const m = yfxStrip(YFX('yone_base_spark_horizontal.png'), L * (0.6 + 0.3 * Math.random()), U * 0.35, d, { color: new THREE.Color(0, 0, 0), opacity: 0, y: (0.7 + 0.05 * k) * U });
     m.position.x = side.x * (k - 2) * W * 0.28 + d.x * L * 0.1 * Math.random(); m.position.z = side.z * (k - 2) * W * 0.28 + d.z * L * 0.1 * Math.random(); m.userData.k = k; bars.push(m); g.add(m);
   }
-  const ringFx = texFxSprite(YFX('yone_base_ring_impact.png'), U * 2.6, { additive: true, color: new THREE.Color(2.0, 0.3, 0.45), opacity: 0, overlay: true });
-  ringFx.position.set(bp.x - o.x, U * 0.9, bp.z - o.z);
-  g.add(red, ringFx);
+  g.add(red);
   fx.add({ obj: g, life: 0.6, update: (e, dt, k) => {
     const t = e.t;
     red.material.opacity = t < 0.04 ? t / 0.04 : Math.max(0, 1 - (t - 0.04) / 0.3);
     for (const m of bars) { const a = Math.max(0, Math.min(1, (t - m.userData.k * 0.015) / 0.04)); m.material.opacity = 0.85 * a * Math.max(0, 1 - (t - 0.08) / 0.25); }
-    ringFx.material.opacity = t < 0.05 ? t / 0.05 : Math.max(0, 1 - (t - 0.05) / 0.35); ringFx.scale.setScalar(U * 2.6 * (0.7 + 0.6 * Math.min(1, t / 0.3)));
+    for (const m of whites) { const a = Math.max(0, Math.min(1, (t - m.userData.k * 0.02) / 0.04)); m.material.opacity = 0.9 * a * Math.max(0, 1 - (t - 0.06) / 0.22); }
   } });
   return g;
 };
