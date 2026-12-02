@@ -33697,7 +33697,8 @@ function updateBars(ch) {
   }
   if (_hudLast.hpPct !== hpPct) { _hudEls.hpFill.style.width = hpPct; _hudLast.hpPct = hpPct; }
   // 28차: 최대 체력이 소수(레벨 성장)일 때 소수점까지 나오던 것을 정수로 표시한다.
-  const hpText = `${Math.ceil(ch.hp)}/${Math.round(ch.maxHp)}${ch.shield > 0 ? ` (+${Math.ceil(ch.shield)} 보호막)` : ''}`;
+  // 156차: 원작 형식 "1092 / 1092", 현재값이 최대값보다 크게 보이지 않게(예전 757/756 - 올림·반올림이 달랐다)
+  const _hpMax = Math.round(ch.maxHp), hpText = `${Math.min(Math.ceil(ch.hp), _hpMax)} / ${_hpMax}${ch.shield > 0 ? ` (+${Math.ceil(ch.shield)} 보호막)` : ''}`;
   if (_hudLast.hpText !== hpText) { _hudEls.hpText.textContent = hpText; _hudLast.hpText = hpText; }
   // 요청("챔피언한테도 hp바를 만들어줘") - 머리 위 월드 공간 체력바도
   // HUD와 동시에 갱신한다. 실제 LoL처럼 체력 비율에 따라 초록→노랑→빨강.
@@ -33756,7 +33757,7 @@ function updateBars(ch) {
     if (_hudLast.noRes !== noRes) { mpFill.parentElement.classList.toggle('no-resource', noRes); _hudLast.noRes = noRes; _hudLast.mpText = null; _hudLast.label = null; }
     const mpWidth = noRes ? '0%' : `${(ch.mp / ch.maxMp) * 100}%`;
     if (_hudLast.mpWidth !== mpWidth) { mpFill.style.width = mpWidth; _hudLast.mpWidth = mpWidth; }
-    const mpTextStr = noRes ? '' : `${Math.ceil(ch.mp)}/${ch.maxMp}`;
+    const _mpMax = Math.round(ch.maxMp), mpTextStr = noRes ? '' : `${Math.min(Math.ceil(ch.mp), _mpMax)} / ${_mpMax}`; // 156차: 최대 마나도 정수(예전 475/474.6625)
     if (_hudLast.mpText !== mpTextStr) { mpText.textContent = mpTextStr; _hudLast.mpText = mpTextStr; }
     const resLbl = noRes ? '' : ch.championId === 'shen' || ch.championId === 'leesin' ? 'ENERGY' : 'MP'; // 105차: 기력 챔피언
     if (resourceLabel && _hudLast.label !== resLbl) { resourceLabel.textContent = resLbl; _hudLast.label = resLbl; }
@@ -33893,6 +33894,12 @@ function _updateSkillLevelUpButtons(champion) {
     if (!pips) { pips = document.createElement('div'); pips.className = 'rankPips'; slot.appendChild(pips); }
     const sig = `${cur}/${cap}`;
     if (pips.dataset.sig !== sig) { pips.dataset.sig = sig; pips.innerHTML = Array.from({ length: cap }, (_, i) => `<span${i < cur ? ' class="on"' : ''}></span>`).join(''); }
+    // 156차(원작): 스킬 칸 오른쪽 위에 마나 소모량(배운 스킬이고 마나를 쓰는 챔피언일 때)
+    let costEl = slot.querySelector('.skillCost');
+    if (!costEl) { costEl = document.createElement('span'); costEl.className = 'skillCost'; slot.appendChild(costEl); }
+    let costTxt = '';
+    try { if (cur >= 1 && champion.maxMp > 0 && !champion.noResource) { const c = (typeof champion._skillCostFor === 'function' && champion._skillCostFor(key)) || (typeof SKILL_COST !== 'undefined' ? SKILL_COST[key] : null); if (c && c.mana > 0) costTxt = String(Math.round(c.mana)); } } catch (e) {}
+    if (costEl.textContent !== costTxt) costEl.textContent = costTxt;
   }
 }
 // 요청 8: "레벨업 시 시각적인 레벨업 효과... 화면을 가리지 않게 짧고
@@ -44098,11 +44105,36 @@ const HUD_STAT_PAGES = [
     ['mp5', '마나 재생(5초당)', (c) => (c.mpRegen || 0).toFixed(1)],
   ],
 ];
-const hudStatsState = { page: 0, lastAt: 0, cells: null, builtPage: -1, runeSig: '' };
+const hudStatsState = { page: 0, lastAt: 0, cells: null, builtPage: -1, runeSig: '', open: true };
+// 156차(원작 Clarity HUD): 초상화 왼쪽 아래 쐐기 탭 3개 - 초록 투구 = 능력치, 파랑 문양 = 룬, 빨강 불꽃 = 추가 능력치.
+// 누르면 그 창이 초상화 왼쪽에 열리고, 열린 탭을 다시 누르면 접힌다(원작). 그림은 원작 statspanel_atlas.png에서 잘라 낸 것.
+const HUD_TABS = [{ key: 'stats', page: 0, title: '능력치' }, { key: 'runes', page: 2, title: '룬' }, { key: 'extra', page: 1, title: '추가 능력치' }];
+function hudSelectTab(key) {
+  const t = HUD_TABS.find((x) => x.key === key); if (!t) return;
+  if (hudStatsState.open && hudStatsState.page === t.page) hudStatsState.open = false; else { hudStatsState.open = true; hudStatsState.page = t.page; }
+  _hudSyncTabs();
+  if (typeof controller !== 'undefined' && controller) updateHudStats(controller, true);
+}
+function _hudSyncTabs() {
+  const box = document.getElementById('hudStats'), tabs = document.getElementById('hudTabs');
+  const cur = HUD_TABS.find((x) => x.page === hudStatsState.page) || HUD_TABS[0];
+  if (box) { box.dataset.tab = cur.key; box.classList.toggle('collapsed', !hudStatsState.open); }
+  if (tabs) for (const b of tabs.querySelectorAll('.hud-tab')) b.classList.toggle('on', hudStatsState.open && b.dataset.tab === cur.key);
+}
+function _hudEnsureTabs() {
+  if (typeof document === 'undefined') return;
+  const hud = document.getElementById('hud'); if (!hud || document.getElementById('hudTabs')) return;
+  const w = document.createElement('div'); w.id = 'hudTabs';
+  w.innerHTML = HUD_TABS.map((t) => `<button class="hud-tab tab-${t.key}" data-tab="${t.key}" title="${t.title}"></button>`).join('');
+  hud.appendChild(w);
+  w.addEventListener('click', (e) => { const b = e.target.closest('.hud-tab'); if (b) { e.stopPropagation(); hudSelectTab(b.dataset.tab); } });
+  _hudSyncTabs();
+}
 // 52차: 쪽 = 능력치 1·2 + 룬(원작 왼쪽 아래 창처럼 룬 페이지를 볼 수 있다). 칸을 누르면 다음 쪽.
 const HUD_PAGE_COUNT = HUD_STAT_PAGES.length + 1;
 const HUD_RUNE_PAGE = HUD_STAT_PAGES.length;
 function _hudPager(box) {
+  if (document.getElementById('hudTabs')) return; // 156차: 쐐기 탭이 쪽을 고른다(원작에는 쪽 번호가 없다)
   const pager = document.createElement('div');
   pager.className = 'hs-page';
   pager.textContent = hudStatsState.page === HUD_RUNE_PAGE ? `룬 ${hudStatsState.page + 1}/${HUD_PAGE_COUNT}` : `${hudStatsState.page + 1}/${HUD_PAGE_COUNT}`;
@@ -44204,7 +44236,8 @@ function setHudChampionIcons(championId) {
 
 if (typeof document !== 'undefined') {
   const hs = document.getElementById('hudStats');
-  if (hs) hs.addEventListener('click', toggleHudStatsPage);
+  if (hs) hs.addEventListener('click', () => { if (!document.getElementById('hudTabs')) toggleHudStatsPage(); });
+  _hudEnsureTabs();
 }
 
 /* ---------------- 51차: 스킬 칸 재사용 대기시간 원작 표시 + 재시전 ---------------- */
