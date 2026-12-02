@@ -138,7 +138,7 @@ const CHAMPION_DATA = {
       // 돌풍 판정 사거리(950)가 서로 다르다(이전 구현은 이 둘을 혼동해서
       // 본체까지 950 이동시켰다 - bin 데이터로 수정).
       // 75차: 돌풍 폭 80 → 160(PC 위키 Template:Data Yone/Mortal Steel "WIDTH: Edge range 80 / 160" - 3타 돌풍이 160).
-      dashRange: 450, missileRange: 950, dashAoEWidth: 200, /* 81차: 돌진 본체 충돌 반경 100 = 폭 200(PC 위키 Template:Data Yone/Mortal Steel "collision radius 100") */ missileWidth: 160,
+      dashRange: 450, missileRange: 1050, /* 120차: 위키 Template:Data Yone/Mortal Steel "Whirlwind total range 1050"(예전 950) */ dashAoEWidth: 200, /* 81차: 돌진 본체 충돌 반경 100 = 폭 200(PC 위키 Template:Data Yone/Mortal Steel "collision radius 100") */ missileWidth: 160,
       dashSpeed: 1500,
       damageByLevel: [25,50,75,100,125], totalAdRatio: 1.05, // 91차: 26.21 공격력 계수 110% → 105%
       stackDuration: 6, maxStacks: 2, knockupDuration: 0.75,

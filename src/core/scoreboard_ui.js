@@ -54,7 +54,7 @@ function _sbItemsHtml(ctrl) {
   const t = ctrl && ctrl.trinket && typeof ITEM_DATA !== 'undefined' ? ITEM_DATA[ctrl.trinket.id] : null;
   html += `<div class="sb-item trinket${t ? '' : ' empty'}" title="${t ? _sbEsc(t.nameKo) : ''}">${t && typeof _shopIconHtml === 'function' ? _shopIconHtml(t) : ''}</div>`;
   const b = ctrl && ctrl.boots && typeof ITEM_DATA !== 'undefined' ? ITEM_DATA[ctrl.boots.id] : null;
-  if (b) html += `<div class="sb-item boots" title="${_sbEsc(b.nameKo)}">${_shopIconHtml(b)}</div>`;
+  if (b && !(ctrl.items || []).includes(ctrl.boots)) html += `<div class="sb-item boots" title="${_sbEsc(b.nameKo)}">${_shopIconHtml(b)}</div>`;
   return `<div class="sb-items">${html}</div>`;
 }
 // 36차: 소환사 주문 두 칸(D/F) - 원작 스코어보드처럼 초상화 옆에 위아래로.

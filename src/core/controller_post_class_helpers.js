@@ -107,11 +107,13 @@ function updateBars(ch) {
     if (resourceLabel && _hudLast.label !== 'FLOW') { resourceLabel.textContent = 'FLOW'; _hudLast.label = 'FLOW'; }
   } else {
     if (_hudLast.mpFlow !== false) { mpFill.classList.remove('flow'); _hudLast.mpFlow = false; }
-    const mpWidth = `${(ch.mp / ch.maxMp) * 100}%`;
+    const noRes = !(Number(ch.maxMp) > 0); // 117차: 자원 없는 챔피언(가렌 등)은 원작처럼 빈 회색 바(글자 없음)
+    if (_hudLast.noRes !== noRes) { mpFill.parentElement.classList.toggle('no-resource', noRes); _hudLast.noRes = noRes; _hudLast.mpText = null; _hudLast.label = null; }
+    const mpWidth = noRes ? '0%' : `${(ch.mp / ch.maxMp) * 100}%`;
     if (_hudLast.mpWidth !== mpWidth) { mpFill.style.width = mpWidth; _hudLast.mpWidth = mpWidth; }
-    const mpTextStr = `${Math.ceil(ch.mp)}/${ch.maxMp}`;
+    const mpTextStr = noRes ? '' : `${Math.ceil(ch.mp)}/${ch.maxMp}`;
     if (_hudLast.mpText !== mpTextStr) { mpText.textContent = mpTextStr; _hudLast.mpText = mpTextStr; }
-    const resLbl = ch.championId === 'shen' || ch.championId === 'leesin' ? 'ENERGY' : 'MP'; // 105차: 기력 챔피언
+    const resLbl = noRes ? '' : ch.championId === 'shen' || ch.championId === 'leesin' ? 'ENERGY' : 'MP'; // 105차: 기력 챔피언
     if (resourceLabel && _hudLast.label !== resLbl) { resourceLabel.textContent = resLbl; _hudLast.label = resLbl; }
   }
 }
@@ -225,7 +227,9 @@ function _updateSkillLevelUpButtons(champion) {
     const cur = (champion.skillLevels && champion.skillLevels[key]) || 0;
     const cap = key === 'R' ? 3 : 5;
     const gate = key === 'R' ? R_RANK_LEVEL_GATE[cur + 1] : null;
-    const can = sp > 0 && cur < cap && !(gate && champion.champLevel < gate);
+    const mGate = (typeof isMatchMode === 'function' && isMatchMode()) ? (key === 'R' ? ({ 1: 6, 2: 11, 3: 16 })[cur + 1] : 2 * (cur + 1) - 1) : null; // 117차: 원작 랭크 해금 레벨
+    const can = sp > 0 && cur < cap && !(gate && champion.champLevel < gate) && !(mGate && champion.champLevel < mGate);
+    slot.classList.toggle('unlearned', cur <= 0); // 117차: 배우지 않은 스킬은 어둡게(원작)
     let btn = slot.querySelector('.lvlUp');
     if (!btn) {
       btn = document.createElement('button');

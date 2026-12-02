@@ -664,6 +664,27 @@ function updateTurretShieldStageVisual(turret) {
 
 // 59차: 포탑이 플레이어를 노리는 동안 포탑 꼭대기에서 플레이어까지 붉은 조준선을 그린다(원작의 포탑 어그로 표시).
 // 가열 단계가 오를수록 진해진다. 아군 포탑이 적 미니언을 노릴 때는 그리지 않는다(원작도 내 챔피언을 노릴 때만 보인다).
+// 117차: 원작처럼 적 포탑에 가까이 가면(사거리 + 약 350 안) 포탑 공격 사거리(775)가 바닥에 붉은 원으로 보이고, 가까울수록 진해진다.
+// 포탑이 나를 노리면 더 밝게. 아군 포탑·파괴된 포탑·죽어 있을 때는 숨긴다.
+function updateTurretRangeRing(turret, target) {
+  const me = typeof controller !== 'undefined' ? controller : null;
+  let want = 0;
+  if (me && me.root && !turret.destroyed && turret.team !== (me.team || PLAYER_TEAM) && me.hp > 0) {
+    const d = getHorizontalDistance(me.root.position, getWorldPosition(turret));
+    const R = lolRangeToWorld(TURRET_ATTACK_RANGE_LOL), fade = lolRangeToWorld(350);
+    if (d < R + fade) want = Math.min(1, (R + fade - d) / fade) * (target === me ? 1 : 0.6);
+  }
+  if (!turret._rangeRing) {
+    if (want <= 0 || typeof THREE.RingGeometry !== 'function' || typeof scene === 'undefined') return; // (노드 테스트의 THREE 대역에는 없다)
+    const R = lolRangeToWorld(TURRET_ATTACK_RANGE_LOL);
+    const m = new THREE.Mesh(new THREE.RingGeometry(R - 0.07, R, 128, 1), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2; m.position.copy(getWorldPosition(turret)); m.position.y = 0.06; m.renderOrder = 4;
+    scene.add(m); turret._rangeRing = m;
+  }
+  const r = turret._rangeRing;
+  r.material.opacity += (want * 0.85 - r.material.opacity) * 0.25;
+  r.visible = r.material.opacity > 0.01;
+}
 function updateTurretAggroBeam(turret, target) {
   turret._netAggroTarget = target || null; // 100차: 온라인 대전 - 참가자 화면에도 조준선(net_session.js)
   const show = !!(target && typeof controller !== 'undefined' && target === controller && !turret.destroyed);
@@ -725,6 +746,7 @@ function updateTurretCombat(turret, dt) {
   if (data.indestructible) { if (turret.mixer) safeMixerUpdate(turret.mixer, dt, `well:${turret.team}`); updateNexusWell(turret, dt); return; } // 우물은 완전히 별도 로직(요청 6) - 항상 매 프레임 그대로 유지
   if (turret.destroyed) {
     updateTurretAggroBeam(turret, null);
+    if (turret._rangeRing) turret._rangeRing.visible = false;
     if (turret.traitsDiv) turret.traitsDiv.innerHTML = '';
     // 파괴 순간/이후도 게임 오브젝트와 모델 가시성을 완전히 분리한다.
     if (turret.usingRealModel && turret.mesh) {
@@ -782,6 +804,7 @@ function updateTurretCombat(turret, dt) {
   const target = (typeof gameEnded !== 'undefined' && gameEnded) ? null : getTurretAttackTarget(turret);
   turret.attackTarget = target;
   updateTurretAggroBeam(turret, target);
+  updateTurretRangeRing(turret, target); // 117차: 원작 포탑 사거리 원
   updateTurretTraitBadges(turret, dt);
   if (!target || turret.attackCooldown > 0) return;
   turret.attackCooldown = 1 / data.attackSpeed; // 요청 7: 포탑 자신의 Attack Speed 사용 - Phase 2에서도 절대 변경하지 않음
@@ -809,6 +832,7 @@ function updateTurretCombat(turret, dt) {
     color: (result.heatMultiplier || 1) > 1 ? [0xffd27a, 0xff9a3c, 0xff4a1c][Math.min(2, Math.round(((result.heatMultiplier || 1) - 1) / TURRET_HEAT_STEP) - 1)] : (turret.team === 'BLUE' ? 0x8fc7ff : 0xff8f8f),
     scale: 1.6 + ((result.heatMultiplier || 1) - 1) * 1.6,
     realmId: turret.realmId, // Phase 2 요청 17 - 발사 시점 realm 스냅샷(포탑은 realmId가 바뀌지 않지만 대칭성을 위해 항상 넘긴다)
+    look: 'turret', team: turret.team, // 117차: 원작 텍스처 포탑 에너지 구슬(팀 색·가열 단계로 커짐)
     fromTurret: true, // 버그 수정(요청 27): 야스오 바람 장막은 포탑 공격/광선을 막지 않는다 -
     // ProjectileSystem.update()의 windwall 충돌 검사가 이 플래그를 보고 포탑 발사체는 건너뛴다.
     onHit: (t) => { if (t.isMinion) applyDamageToMinion(t, { ...result, source: turret }); else applyDamage(t, { ...result, isBasicAttack: true, source: turret }); },

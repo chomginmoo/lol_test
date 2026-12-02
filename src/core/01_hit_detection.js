@@ -143,8 +143,17 @@ function findEnemiesInLine(origin, dir, lolRange, lolWidth) {
   }
   return out;
 }
+// 113차: 유닛 객체를 통째로 콘솔에 넘기지 않는다 - 브라우저가 콘솔 기록(개발자 도구를 열면 보이는 이전 로그)을 위해 그 객체를 붙잡아,
+// 지운 봇의 모델·애니메이션 전체가 메모리에 남았다(leak_probe: 봇 4명 전투를 되풀이할 때마다 JS 힙 약 20~30MB 증가). 짧은 설명만 남긴다.
+function _debugUnitLabel(unit) {
+  if (!unit) return '-';
+  const kind = unit.championId || (unit.isMinion ? 'minion' : unit.isTurret ? 'turret' : unit.isTrainingDummy ? 'dummy' : unit.isStructure ? 'structure' : 'unit');
+  return `${kind}(${unit.team || '?'}) hp ${Math.round(unit.hp || 0)}/${Math.round(unit.maxHp || 0)}`;
+}
 function debugSkillHit(label, unit, extra) {
-  console.log(`[SKILL HIT] ${label}`, extra || '', unit);
+  let ex = '';
+  if (extra) { try { ex = JSON.stringify(extra, (k, v) => (v && typeof v === 'object' && (v.isObject3D || v.root || v.mesh) ? '[obj]' : v)); } catch (e) { ex = '[extra]'; } }
+  console.log(`[SKILL HIT] ${label} → ${_debugUnitLabel(unit)}`, ex);
 }
 function debugSkillMiss(label, reason) {
   console.log(`[SKILL MISS] ${label} - ${reason}`);

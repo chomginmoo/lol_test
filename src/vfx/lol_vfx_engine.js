@@ -252,10 +252,13 @@ class LolVfxEmitter {
       palette: this.pal ? tc.get(this.pal.paletteTexture) : null, paletteDef: this.pal });
     // 107차: 메시 입자 - 원작 .scb는 공개 자료에 없어 이름별 근사 모양(lol_vfx_meshes.js)으로 그린다. 모양이 없으면 그리지 않는다.
     // 108차: 붙은 대상 몸에 그리는 이펙트 - 붙은 챔피언 모델(opts.attachModel)이 있을 때만(lol_vfx_attached.js)
-    this.attached = this.primType === 'VfxPrimitiveAttachedMesh' && system.opts.attachModel && typeof LolVfxAttachedOverlay === 'function'
-      ? new LolVfxAttachedOverlay(this, system.opts.attachModel) : null;
-    this.matOverride = (e.materialOverrideDefinitions || []).length && system.opts.attachModel && typeof LolVfxMaterialOverride === 'function'
-      ? new LolVfxMaterialOverride(system.opts.attachModel) : null;
+    let attModel = system.opts.attachModel || system.opts.meshOwner; // 병합: 동료 쪽(요네)은 같은 것을 meshOwner(모델 또는 모델을 돌려주는 함수)로 넘긴다
+    if (typeof attModel === 'function') attModel = attModel();
+    if (attModel && !attModel.traverse) attModel = null;
+    this.attached = this.primType === 'VfxPrimitiveAttachedMesh' && attModel && typeof LolVfxAttachedOverlay === 'function'
+      ? new LolVfxAttachedOverlay(this, attModel) : null;
+    this.matOverride = (e.materialOverrideDefinitions || []).length && attModel && typeof LolVfxMaterialOverride === 'function'
+      ? new LolVfxMaterialOverride(attModel) : null;
     this.isDistortion = !!(e.distortionDefinition && (e.distortionDefinition.distortionMode ?? 1) !== 0);
     this.meshShape = null;
     if (this.primType === 'VfxPrimitiveMesh') {
@@ -737,6 +740,7 @@ class LolVfxSystem {
     else if (this.opts.position) { wp = this.opts.position; wq = this.opts.quaternion; }
     if (wp) this.pos = this.manager.toLol(wp);
     if (wq) this.rot = this.manager.rotToLol(wq);
+    else if (this.opts.rotLol) this.rot = this.opts.rotLol; // 병합(동료 122차): 자식 이펙트는 부모 시스템의 방향을 이어받는다
     if (this.opts.groundY != null) this.groundY = this.opts.groundY / this.manager.unit;
   }
   targetPos() {
@@ -753,11 +757,12 @@ class LolVfxSystem {
     if ((c.boneToSpawnAt || []).length) { if (c.boneToSpawnAt.length < ids.length) return; list = ids; }
     else { const idx = Math.max(0, Math.min(ids.length - 1, Math.floor(lolVfxSample(c.childrenProbability, 0, null, 0)))); list = [ids[idx]]; }
     for (const id of list) {
+      if ((this.opts.skipChildren || []).includes(id.effectKey || id.effectName || id.effect)) continue; // 병합(동료 122차): 부르는 쪽이 따로 그리는 자식은 건너뛴다
       const def = lolVfxFindChild(this.manager.registry, id);
       if (!def) continue;
       const mgr = this.manager;
       const getter = () => ({ position: mgr.fromLol(p.world || p.spawnPos), quaternion: null });
-      const child = mgr.spawn(def, { attach: onDeath ? null : getter, position: onDeath ? mgr.fromLol(p.world || p.spawnPos) : undefined, scale: this.scale, flex: [0, 0, 0] }); // 자식은 flex 값을 받지 않는다(문서)
+      const child = mgr.spawn(def, { attach: onDeath ? null : getter, position: onDeath ? mgr.fromLol(p.world || p.spawnPos) : undefined, rotLol: this.rot, meshOwner: this.opts.meshOwner, attachModel: this.opts.attachModel, scale: this.scale, flex: [0, 0, 0] }); // 자식은 flex 값을 받지 않는다(문서)
       if (!onDeath) p.child = child;
     }
   }

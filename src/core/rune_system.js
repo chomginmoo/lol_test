@@ -98,6 +98,7 @@ function runeDeal(ctrl, target, raw, type = null) {
 }
 function runeHeal(ctrl, amount) {
   if (!(amount > 0)) return;
+  if (!(ctrl.hp > 0) || (typeof STATE !== 'undefined' && ctrl.state === STATE.DEAD)) return; // 117차: 죽어 있는 동안 룬 회복(예: 재생의 바람)이 체력을 채우던 버그
   const mult = typeof getHealReceivedMultiplier === 'function' ? getHealReceivedMultiplier(ctrl) : 1;
   ctrl.hp = Math.min(ctrl.maxHp, ctrl.hp + amount * mult * (runeHas(ctrl, 'Revitalize') ? 1.05 : 1));
   if (typeof updateBars === 'function') updateBars(ctrl);

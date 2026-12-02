@@ -365,7 +365,7 @@ function updateItemUI(ctrl) {
   const tData = trinket ? ITEM_DATA[trinket.id] : null;
   const bData = ctrl && ctrl.boots ? ITEM_DATA[ctrl.boots.id] : null;
   box.innerHTML = `<div class="hud-item-grid">${grid}</div>`
-    + `<div class="hud-item-side">${slotHtml('4', tData, tData ? `${trinket.charges}/${tData.maxCharges}` : '', ' usable trinket')}${slotHtml('신발', bData, '', ' boots')}</div>`;
+    + `<div class="hud-item-side">${slotHtml('4', tData, tData ? `${trinket.charges}/${tData.maxCharges}` : '', ' usable trinket')}</div>`; // 119차: 신발 전용 칸 없음(원작) - 신발은 6칸 중 한 칸
   const cells = box.querySelectorAll('.hud-item-grid .hud-item');
   cells.forEach((el, i) => {
     const slot = items[i];
@@ -392,7 +392,7 @@ function updateItemUI(ctrl) {
       submitPlayerCommand({ type: 'placeWard', point: toCommandPoint(ctrl.root.position.clone().add(forward.multiplyScalar(lolRangeToWorld(300)))) });
     });
   }
-  const bEl = box.querySelector('.hud-item.boots');
+  const bEl = null; // 119차: 신발 전용 칸 없음
   if (bEl) {
     bEl.title = bData ? `${bData.nameKo} (클릭: 상점에서 보기·판매)` : '신발 칸 (상점 신발 분류에서 구매)';
     bEl.addEventListener('click', () => {
@@ -810,7 +810,7 @@ function onSkillKeyDown(slot, code, mousePoint) {
   // 나간다(사용자 요청). 대상 지정 스킬은 커서 아래에 대상이 있으면 바로, 없으면 지금처럼 조준 표시 → 대상 클릭.
   const targeted = spec && (spec.type === 'unit' || spec.type === 'ally');
   const targetUnderCursor = targeted && skillAim.pickUnit(controller, slot, mousePoint, lastPointerClient);
-  if (skillAim.mode === 'quick' || skillAimIsInstant(controller, slot) || (skillAim.mode === 'normal' && (!targeted || targetUnderCursor))) {
+  if (skillAim.mode === 'quick' || skillAimIsInstant(controller, slot, true) || (skillAim.mode === 'normal' && (!targeted || targetUnderCursor))) {
     if (skillAim.aiming && skillAim.mode === 'normal') skillAim.cancel();
     skillAim.cast(controller, slot, mousePoint, lastPointerClient);
     return;

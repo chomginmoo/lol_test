@@ -55,8 +55,12 @@ class LolVfxAttachedOverlay {
     tmp.dispose();
     this.meshes = [];
     const hidden = model.userData.lolVfxHidden || new Set();
+    // 병합(동료 122차): mSubmeshesToDraw(재질 이름)가 있으면 그 부분만 덮는다(요네 등)
+    const want = (((emitter.prim && emitter.prim.mMesh) || {}).mSubmeshesToDraw || []).map((n) => String(n).toLowerCase());
     model.traverse((o) => {
-      if (!o.isSkinnedMesh || (o.visible === false && !hidden.has(o)) || !o.parent || o.userData.lolVfxOverlay) return;
+      if (!o.isSkinnedMesh || (o.visible === false && !hidden.has(o)) || !o.parent || o.userData.lolVfxOverlay || (o.userData && o.userData.lolAtt)) return;
+      if (want.length && !want.includes(String((o.material && o.material.name) || o.name || '').toLowerCase())) return;
+      if (o.geometry && !o.geometry.attributes.normal && o.geometry.computeVertexNormals) o.geometry.computeVertexNormals();
       const m = new THREE.SkinnedMesh(o.geometry, this.material);
       m.userData.lolVfxOverlay = true;
       m.bind(o.skeleton, o.bindMatrix);

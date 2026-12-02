@@ -45,6 +45,7 @@ CharacterController.prototype._garenQOnHit = function(target) {
     // 91차: 강화 평타의 추가 피해 - 평타 피해로 분류(스킬 증폭·운명의 재 제외, 흡혈 적용), 같은 공격의 적중 효과는 두 번 세지 않음.
     applyDamage(target, { rawDamage: dmg, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isBasicAttack: true, isOnHitBonus: true, isAbility: false, source: this });
     applyStatus(target, { id: 'garenQ_silence', type: 'SILENCE', duration: q.silenceDuration, value: 1 });
+    if (typeof this._garenFxPlay === 'function') { this._garenFxPlay('qHit', getWorldPosition(target).clone()); this._garenFxPlay('qLand'); } // 115차
   
 };
 
@@ -99,6 +100,7 @@ CharacterController.prototype._garenROnHit = function(target) {
     const missingPct = skillVal(r.missingHpPercentByLevel, lvl) / 100;
     const missingHp = Math.max(0, (target.maxHp || 0) - (target.hp || 0));
     const dmg = base + missingHp * missingPct;
+    if (typeof this._garenFxPlay === 'function') this._garenFxPlay('rImpact', getWorldPosition(target).clone()); // 115차: 하늘에서 꽂히는 금빛 검
     // W 패시브 처치 스택은 applyDamage()의 공용 처치 판정에서 쌓인다(여기서 따로 부르면 이중 적립).
     applyDamage(target, { isUltimate: true, rawDamage: dmg, damageType: DAMAGE_TYPE.TRUE, isCritical: false, critMultiplier: 1 });
   
@@ -115,9 +117,9 @@ CharacterController.prototype._garenCastRDuringE = function() {
     if (!this._payCost('R', false)) return;
     const timing = (typeof SKILL_TIMING_DATABASE !== 'undefined' && SKILL_TIMING_DATABASE.garen && SKILL_TIMING_DATABASE.garen.R) || null;
     const delay = (timing && timing.eventTime) || cd.R.castTime || 0.435;
+    if (typeof this._garenFxPlay === 'function') this._garenFxPlay('rCast'); // 115차
     const t = this._champTimeout(() => {
       if (this.championId !== 'garen' || !target || target.hp <= 0) return;
-      vfx.spawn('r', this.root.position.clone());
       this._garenROnHit(target);
       debugSkillHit('Garen R (회전 중)', target);
     }, delay * 1000);

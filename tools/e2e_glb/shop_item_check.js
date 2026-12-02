@@ -22,6 +22,7 @@ const startServer = require('./server.js');
   await page.mouse.move(700, 300);
   const r = {};
   await page.keyboard.press('p'); await page.waitForTimeout(400);
+  await page.click('#shopTabs button[data-tab="all"]'); await page.waitForTimeout(300); // 117차: 상점은 원작처럼 추천 쪽으로 열린다 - 모든 아이템 쪽으로
   const potion = await page.$('#shopGrid .shop-tile[data-id="healthPotion"]');
   for (let i = 0; i < 4; i++) { await potion.click({ button: 'right' }); await page.waitForTimeout(120); }
   r.bought = await items();

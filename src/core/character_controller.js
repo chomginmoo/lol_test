@@ -370,6 +370,11 @@ class CharacterController {
     if (typeof this._gwenReset === 'function' && this._gwenFx && this._gwenFx.mist) this._gwenReset(); // 107차: 그웬 안개 메시
     if (typeof this._aatroxReset === 'function' && this._aatroxFx && this._aatroxFx.chain) this._aatroxReset(); // 107차: 아트록스 사슬 메시
     if (typeof this._ornnReset === 'function' && this._ornnFx && (this._ornnFx.wave || (typeof ornnPillars !== 'undefined' && ornnPillars.some((p) => p.owner === this)))) this._ornnReset(); // 126차: 오른 기둥·정령
+    if (this._nilahWeaponRig && this._nilahWeaponRig.glow) { // 113차: 닐라 칼날 발광 튜브(장면에 직접 붙인 메시) - 교체·봇 제거 때 남았다(cleanup_check)
+      for (const m of [this._nilahWeaponRig.glow.meshA, this._nilahWeaponRig.glow.meshB]) { if (!m) continue; if (m.parent) m.parent.remove(m); if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }
+      this._nilahWeaponRig.glow = null;
+    }
+    if (typeof this._luxReset === 'function' && this._lux && (this._lux.zone || (this._lux.orbs && this._lux.orbs.length) || (this._lux.wands && this._lux.wands.length))) this._luxReset(); // 113차: 럭스 E 영역·구체가 터지기 전에 봇을 지우면 남았다(cleanup_check)
     // 챔피언 교체/재선택 중 이전 레넥톤의 지속 R 오라가 남지 않도록 정리한다.
     if (this._renekton?.rAuraVfx && typeof vfx !== 'undefined') {
       vfx.stopRenektonRAura(this._renekton.rAuraVfx);
@@ -464,6 +469,7 @@ class CharacterController {
     this.bonusArmor = 0; this.bonusMr = 0; this._garenCourageStacks = 0;
     this.armorPenPercent = 0;
     this.championId = championId || null;
+    if (typeof texFxPreloadFor === 'function') texFxPreloadFor(this.championId); // 116차: 원작 텍스처 이펙트 그림 미리 받기
     if (!this.championId || !CHAMPION_DATA[this.championId]) return;
     // 52차: 룬 페이지(챔피언마다 저장 - 없으면 역할별 기본). 로비에서 고른 페이지가 있으면 그것.
     if (typeof runePageFor === 'function') { this.runePage = runePageFor(this.championId); runeResetState(this); }
@@ -603,6 +609,11 @@ class CharacterController {
     // 요청 1: "R은 레벨 6/11/16에서만 랭크업 가능" - 1랭크는 위 생성자
     // 주석대로 이미 미리 지급돼 있으므로(테스트 편의), 이 게이트는 2/3
     // 랭크(레벨 11/16)에만 실질적으로 걸린다.
+    // 117차: 실전 규칙(원작) - 기본 스킬 N랭크는 레벨 2N-1부터, R 1랭크는 6레벨부터.
+    if (typeof isMatchMode === 'function' && isMatchMode()) {
+      const need = slot === 'R' ? ({ 1: 6, 2: 11, 3: 16 })[current + 1] : 2 * (current + 1) - 1;
+      if (need && this.champLevel < need) { if (typeof controller !== 'undefined' && this === controller) showSkillToast(`${slot} ${current + 1}랭크는 레벨 ${need}부터 배울 수 있습니다`); return false; }
+    }
     if (slot === 'R') {
       const requiredLevel = R_RANK_LEVEL_GATE[current + 1];
       if (requiredLevel && this.champLevel < requiredLevel) {
@@ -1511,6 +1522,19 @@ class CharacterController {
     if (typeof itemSystemTick === 'function') itemSystemTick(this, dt);
   }
 }
+// 119차: 원작처럼 신발 전용 칸이 없다 - 신발은 6칸 인벤토리의 한 칸을 차지한다(신발은 한 켤레만).
+// 예전 코드가 쓰던 ctrl.boots는 이제 "인벤토리 속 신발 칸"을 가리키는 창이다: 읽으면 그 칸(없으면 null),
+// 넣으면 그 칸의 신발을 바꾸거나(이미 있으면 같은 칸에서 업그레이드) 빈 칸에 넣고, null이면 그 칸을 뺀다.
+Object.defineProperty(CharacterController.prototype, 'boots', {
+  configurable: true,
+  get() { const items = this.items || []; return items.find((s) => s && typeof ITEM_DATA !== 'undefined' && ITEM_DATA[s.id] && ITEM_DATA[s.id].isBoots) || null; },
+  set(v) {
+    if (!Array.isArray(this.items)) this.items = [];
+    const i = this.items.findIndex((s) => s && typeof ITEM_DATA !== 'undefined' && ITEM_DATA[s.id] && ITEM_DATA[s.id].isBoots);
+    if (!v || !v.id) { if (i >= 0) this.items.splice(i, 1); return; }
+    if (i >= 0) this.items[i] = { ...this.items[i], ...v }; else this.items.push({ ...v });
+  },
+});
 // 보호막 합계 접근자(01_status_effect_system.js의 보호막 인스턴스 모델). 읽기는 모든 인스턴스의 합,
 // 직접 대입은 "출처 미상 보호막 하나"로 바꾼다(0 대입 = 전부 제거) - 예전 코드·테스트와의 호환용.
 Object.defineProperty(CharacterController.prototype, 'shield', {

@@ -13,10 +13,16 @@
    사거리 밖 커서를 최대 사거리로 당겨서 그린다. 표시만 할 뿐 판정은 바꾸지 않는다.
    ============================================================ */
 const CAST_MODES = ['normal', 'indicator', 'quick'];
+// 114차: 원작 조준 표시 텍스처(게임 파일 assets/spells/textures - CommunityDragon)로 그린다. 검은 바탕 그림이라 더하기 섞기.
+//  사거리 원 circularrangeindicator(원 테두리가 그림 반경 0.97), 부채꼴 conicrangeindicator(꼭짓점 아래 가운데, 반각 약 27.5°, 반경 0.98),
+//  지점 범위 aoe(0.98), 스킬샷 skillshot_rectangle_base/tip(몸통 128px 중 테두리 15~112px, 머리 512px 중 64~449px),
+//  다리우스 Q darius_cleave_outside(바깥 0.97). 텍스처가 없는 모양(사다리꼴·벽 등)은 원작과 같은 청록색 도형으로 그린다.
+const SKILL_AIM_TEX = 'assets/spells/textures/';
+const SKILL_AIM_TEXGEO = { ring: 0.97, aoe: 0.98, cleave: 0.97, coneHalfDeg: 27.5, coneRadius: 0.98, rectBaseInner: 97 / 128, rectTipInner: 385 / 512 };
 const SKILL_AIM_STYLE = {
-  fill: 0x5fc8ff, fillOpacity: 0.32,     // 조준 영역(밝은 하늘색 반투명 - 어두운 맵 바닥에서도 보이게)
-  edge: 0xc4ecff, edgeOpacity: 0.85,     // 테두리
-  range: 0x9fdcff, rangeOpacity: 0.55,   // 사거리 링
+  fill: 0x1fd8e8, fillOpacity: 0.22,     // 114차: 원작 조준 청록색(텍스처 없는 모양)
+  edge: 0x6ff6ff, edgeOpacity: 0.85,     // 테두리
+  range: 0x58e6f2, rangeOpacity: 0.55,   // 사거리 링(텍스처를 못 쓸 때)
   bad: 0xff5a5a,                         // 대상이 사거리 밖
   ringLol: 8,                            // 링 두께(LoL 단위 - 화면 표시용)
 };
@@ -35,7 +41,7 @@ function aatroxAimStage(c) {
 const SKILL_AIM = {
   garen: { Q: { type: 'instant' }, W: { type: 'instant' }, E: { type: 'instant' }, R: { type: 'unit', range: (c, d) => d.range } },
   darius: {
-    Q: { type: 'instant' }, W: { type: 'instant' },
+    Q: { type: 'selfCircle', radius: (c, d) => d.range, tex: 'darius_cleave_outside.png' }, W: { type: 'instant' }, // 114차: 원작 Q 범위 표시(키를 누르는 동안)
     E: { type: 'cone', range: (c, d) => d.range, angleDeg: (c, d) => d.coneAngleDeg },             // findEnemiesInRadius(cone)
     R: { type: 'unit', range: (c, d) => d.range },
   },
@@ -176,9 +182,10 @@ function skillAimValue(v, c, d, lvl, extra) {
   return v;
 }
 // 조준이 필요 없는(지금 바로 시전하는) 스킬인가.
-function skillAimIsInstant(c, slot) {
+function skillAimIsInstant(c, slot, forPlayerInput = false) {
   const spec = c && skillAimSpec(c.championId, slot);
   if (!spec || spec.type === 'instant') return true;
+  if (spec.type === 'selfCircle') return !forPlayerInput; // 114차: 자기 중심 범위 미리 보기 - 플레이어가 표시기 방식으로 누를 때만 표시, 봇·판정에는 즉시 스킬
   return !!(spec.instantIf && spec.instantIf(c));
 }
 // 조준 기하(월드 좌표, 순수 계산 - 단위 테스트 대상). point = 커서 지면 좌표.
@@ -196,6 +203,7 @@ function computeSkillAim(c, slot, point) {
   const W = (lol) => lolRangeToWorld(lol || 0);
   const aim = { type: spec.type, origin: new THREE.Vector3(o.x, 0, o.z), dir, rangeWorld: 0 };
   switch (spec.type) {
+    case 'selfCircle': aim.radiusWorld = W(V('radius')); aim.tex = spec.tex; break;
     case 'line': {
       aim.rangeWorld = W(V('range'));
       const segs = spec.segments ? V('segments') : null;
@@ -307,7 +315,7 @@ class SkillAimSystem {
   }
 
   update(c, point, clientXY) {
-    this._used = 0;
+    this._used = 0; this._texUsed = 0;
     // 챔피언이 바뀌었거나 죽었으면 조준을 끝낸다. 바루스 Q는 충전이 끝나면(발사·취소·시간 초과) 함께 끝난다.
     if (this.slot && (!c || !c.root || c.hp <= 0 || (this.owner && this.owner !== c))) this.cancel();
     if (!this.slot) { this._hideAll(); return; }
@@ -316,25 +324,27 @@ class SkillAimSystem {
     if (!aim || (aim.type === 'charge' && !aim.charging)) { this.cancel(); return; }
     const S = SKILL_AIM_STYLE, ringW = lolRangeToWorld(S.ringLol);
     const yaw = Math.atan2(aim.dir.x, aim.dir.z);
-    if (aim.rangeWorld > 0 && aim.rangeWorld <= lolRangeToWorld(SKILL_AIM_MAX_DRAW_LOL)) this._ring(aim.origin, aim.rangeWorld, ringW, S.range, S.rangeOpacity);
+    // 114차: 원작은 지점·대상 지정·자기 중심 스킬에만 사거리 원을 띄운다 - 부채꼴·스킬샷·돌진은 그 모양 자체가 사거리다(다리우스 E 영상 대조).
+    const ringTypes = { circleAt: 1, blink: 1, unit: 1, ally: 1, selfAim: 1, wall: 1 };
+    if (ringTypes[aim.type] && aim.rangeWorld > 0 && aim.rangeWorld <= lolRangeToWorld(SKILL_AIM_MAX_DRAW_LOL)) this._texCircle('circularrangeindicator.png', aim.origin, aim.rangeWorld / SKILL_AIM_TEXGEO.ring, 0.9);
     const maxDraw = lolRangeToWorld(SKILL_AIM_MAX_DRAW_LOL);
     switch (aim.type) {
       case 'line': case 'lineToPoint': case 'charge': case 'dash': case 'rectAtPoint': {
         let z = 0;
-        for (const s of aim.segments) {
+        const last = aim.segments.length - 1;
+        aim.segments.forEach((s, i) => {
           const z0 = s.start != null ? s.start : z, z1 = Math.min(z0 + s.len, maxDraw);
-          this._rect(aim.origin, yaw, z0, z1, s.width / 2);
+          this._texSkillshot(aim.origin, yaw, z0, z1, s.width, i === last); // 114차: 원작 스킬샷 몸통·머리
           z = z0 + s.len;
-        }
-        if (aim.arrow) this._arrow(aim.origin, yaw, Math.min(z, maxDraw), aim.segments[0].width);
+        });
         break;
       }
       case 'circleAt': case 'blink':
         if (aim.path) this._rect(aim.origin, yaw, 0, aim.origin.distanceTo(aim.center), lolRangeToWorld(10));
-        this._disc(aim.center, aim.radiusWorld);
-        this._ring(aim.center, aim.radiusWorld, ringW, S.edge, S.edgeOpacity);
+        this._texCircle('aoe.png', aim.center, aim.radiusWorld / SKILL_AIM_TEXGEO.aoe, 0.95); // 114차: 원작 지점 범위
         break;
-      case 'cone': this._cone(aim.origin, yaw, aim.rangeWorld, aim.angleDeg); break;
+      case 'cone': this._texCone(aim.origin, yaw, aim.rangeWorld, aim.angleDeg); break; // 114차: 원작 부채꼴
+      case 'selfCircle': this._texCircle(aim.tex || 'aoe.png', aim.origin, aim.radiusWorld / SKILL_AIM_TEXGEO.cleave, 0.95); break;
       case 'trapezoid':
         this._trap(aim.origin, yaw, aim.rangeWorld, aim.startHalfWidth || aim.centerHalfWidth, aim.endHalfWidth);
         this._lane(aim.origin, yaw, aim.rangeWorld, aim.centerHalfWidth); // 세트 W 중앙(고정 피해) 띠
@@ -362,6 +372,7 @@ class SkillAimSystem {
       }
     }
     for (let i = this._used; i < this._meshes.length; i++) this._meshes[i].visible = false;
+    if (this._tex) for (let i = this._texUsed; i < this._tex.length; i++) this._tex[i].visible = false;
   }
 
   // ---- 그리기 도우미(메시 재사용) ----
@@ -425,5 +436,42 @@ class SkillAimSystem {
     const g = new THREE.RingGeometry(Math.max(0, r - w / 2), r + w / 2, 72); g.rotateX(-Math.PI / 2);
     this._setGeo(m, g); m.position.set(center.x, 0.05, center.z);
   }
-  _hideAll() { for (const m of this._meshes) m.visible = false; }
+  // ---- 114차: 원작 텍스처 판(메시 재사용, 더하기 섞기). 판의 +Z가 그림 위쪽(조준 방향) ----
+  _texQuad(file) {
+    if (!this._tex) this._tex = [];
+    let m = this._tex[this._texUsed];
+    if (!m) {
+      const g = new THREE.PlaneGeometry(1, 1); g.rotateX(Math.PI / 2); // 그림 위쪽(+v)이 +Z
+      m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      m.renderOrder = 3; this.group.add(m); this._tex.push(m);
+    }
+    this._texUsed++;
+    const map = typeof texFxTexture === 'function' ? texFxTexture(SKILL_AIM_TEX + file) : null;
+    if (m.material.map !== map) { m.material.map = map; m.material.needsUpdate = true; }
+    m.material.opacity = 1; m.material.color.setScalar(1); m.visible = true; m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1);
+    return m;
+  }
+  _texCircle(file, center, halfSize, opacity) {
+    const m = this._texQuad(file); m.material.opacity = opacity;
+    m.position.set(center.x, 0.05, center.z); m.scale.set(halfSize * 2, 1, halfSize * 2);
+  }
+  // 부채꼴: 그림 꼭짓점(아래 가운데)을 시전자에, 반각이 다르면 가로로 늘인다.
+  _texCone(origin, yaw, r, angleDeg) {
+    const G = SKILL_AIM_TEXGEO, h = r / G.coneRadius;
+    const w = h * Math.tan(THREE.MathUtils.degToRad(angleDeg / 2)) / Math.tan(THREE.MathUtils.degToRad(G.coneHalfDeg));
+    const m = this._texQuad('conicrangeindicator.png'); m.material.color.setScalar(1.8); // 원작 화면처럼 부채꼴 안이 고르게 보이게(그림 끝쪽이 어두워 맵 위에서 흐렸다)
+    m.rotation.y = yaw; m.scale.set(w, 1, h);
+    m.position.set(origin.x + Math.sin(yaw) * h / 2, 0.05, origin.z + Math.cos(yaw) * h / 2);
+  }
+  // 스킬샷: 몸통(테두리 선 두 줄 + 채움)을 z0~z1로 늘이고, 끝(head=true)에는 화살 머리 그림.
+  _texSkillshot(origin, yaw, z0, z1, width, head) {
+    if (!(z1 > z0)) return;
+    const G = SKILL_AIM_TEXGEO;
+    const tipLen = head ? Math.min(z1 - z0, width / G.rectTipInner) : 0; // 머리 그림은 정사각형
+    const bodyEnd = z1 - tipLen * 0.5; // 머리 아래쪽 절반은 몸통과 겹친다(그림 속 테두리가 이어짐)
+    const place = (m, a, b, w) => { const len = b - a, mid = (a + b) / 2; m.rotation.y = yaw; m.scale.set(w, 1, len); m.position.set(origin.x + Math.sin(yaw) * mid, 0.05, origin.z + Math.cos(yaw) * mid); };
+    if (bodyEnd > z0) { const b = this._texQuad('skillshot_rectangle_base_r01_v01.png'); b.material.color.setScalar(2.2); place(b, z0, bodyEnd, width / G.rectBaseInner); } // 몸통 채움이 아주 어두운 그림이라 밝힌다
+    if (head) { const t = this._texQuad('skillshot_rectangle_tip_r01_v01.png'); t.material.color.setScalar(1.6); place(t, z1 - tipLen, z1, width / G.rectTipInner); }
+  }
+  _hideAll() { for (const m of this._meshes) m.visible = false; if (this._tex) for (const m of this._tex) m.visible = false; }
 }

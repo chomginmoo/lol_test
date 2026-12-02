@@ -56,10 +56,14 @@ CharacterController.prototype._yoneQCastTime = function() {
 };
 // 영혼 가르기(W): Cooldown 14 -> 6, Cast Time 0.5 -> 0.19 (공식 위키)
 CharacterController.prototype._yoneWCooldown = function() {
-  return 14 * (1 - this._yoneASReduction(1 - 6 / 14));
+  // 120차(위키 Template:Data Yone/Spirit Cleave): 14 × (1 − 추가 공속 1.51%당 1%), 최대 62.5% 감소(94.6% 추가 공속) → 최소 5.25초. 예전 최소 6초.
+  const bonusPct = this._totalBonusAttackSpeed() * 100;
+  return 14 * (1 - Math.min(0.625, bonusPct / 1.51 / 100));
 };
 CharacterController.prototype._yoneWCastTime = function() {
-  return 0.5 * (1 - this._yoneASReduction(1 - 0.19 / 0.5));
+  // 120차(위키): 0.5 × (1 − 추가 공속 1.68%당 1%), 최대 62.5% 감소 → 최소 0.1875초.
+  const bonusPct = this._totalBonusAttackSpeed() * 100;
+  return 0.5 * (1 - Math.min(0.625, bonusPct / 1.68 / 100));
 };
 
 // W의 미니언 최소 피해/몬스터 최대 피해 캡(요네.bin 정확한 챔피언 레벨별
@@ -173,9 +177,12 @@ CharacterController.prototype._yoneEnsureMarkIndicator = function(target) {
   if (!spirit.markIndicators) spirit.markIndicators = new Map();
   const key = target.id || target.uuid || target;
   if (spirit.markIndicators.has(key)) return;
-  const mat = new THREE.SpriteMaterial({ map: _yoneGetMarkTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  if (typeof this._yoneFxPlay === 'function' && typeof yoneVfxReady === 'function' && yoneVfxReady()) { this._yoneFxPlay('eMark', target); spirit.markIndicators.set(key, { parent: null, material: { dispose() {} }, position: new THREE.Vector3() }); return; } // 121차: 원작 E_Mark 파티클
+  // 120차: 원작 표식 그림(e_mark - 붉은 영혼 문양). 예전엔 직접 그린 원 무늬.
+  const useOrig = typeof texFxTexture === 'function' && typeof YFX === 'function';
+  const mat = new THREE.SpriteMaterial({ map: useOrig ? texFxTexture(YFX('yone_base_e_mark.png')) : _yoneGetMarkTexture(), color: useOrig ? new THREE.Color(1.9, 0.35, 0.5) : 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(0.5, 0.5, 1);
+  sprite.scale.set(useOrig ? 0.9 : 0.5, useOrig ? 0.9 : 0.5, 1);
   scene.add(sprite);
   if (typeof netMirror === 'function') netMirror(sprite); // 100차: 온라인 대전 - 참가자 화면에도
   spirit.markIndicators.set(key, sprite);
@@ -253,6 +260,7 @@ CharacterController.prototype._yoneApplyQHit = function(target, { empowered = fa
   const ratio = crit ? q.totalAdRatio * critMult : q.totalAdRatio;
   const raw = base + this.stats.attackDamage * ratio;
   const dealt = applyDamage(target, { rawDamage: raw, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay(empowered ? 'q3Hit' : 'qHit', getWorldPosition(target).clone()); // 121차: 원작 Q1_Tar / Q3_Knockup
   // 적중 시 효과(야스오 Q와 같은 규칙): 한 번의 Q에서 처음 맞은 대상에게만, 주문검 발동은 제외.
   if (!this._yoneQHitConsumed) {
     this._yoneQHitConsumed = true;
@@ -282,7 +290,7 @@ CharacterController.prototype._yoneStartEmpoweredQ = function(dir) {
   if (forward.lengthSq() < 1e-8) forward.set(0, 0, 1); else forward.normalize();
   const origin = this.root.position.clone();
   const bodyDist = lolRangeToWorld(q.dashRange || 450);
-  const missileDist = lolRangeToWorld(q.missileRange || 950);
+  const missileDist = lolRangeToWorld(q.missileRange || 1050);
   const speed = lolRangeToWorld(q.dashSpeed || 1500);
   this._yone.qDashTravel = {
     dir: forward,
@@ -302,7 +310,7 @@ CharacterController.prototype._yoneStartEmpoweredQ = function(dir) {
   // 높으면 쿨다운 1.33초) Q를 다시 쓰면 강화 Q가 또 나갔다.
   this._yone.qStacks = 0; this._yone.qStackExpiresAt = 0;
   if (typeof window !== 'undefined' && window.yoneSetQStacks) window.yoneSetQStacks(0);
-  vfx.spawn('q', origin.clone().addScaledVector(forward, 1.2), forward, { tornado: true, size: 1.25 });
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('q3', origin.clone(), forward.clone()); else vfx.spawn('q', origin.clone().addScaledVector(forward, 1.2), forward, { tornado: true, size: 1.25 }); // 120차: 원작 텍스처 바람 초승달·회오리
 };
 
 CharacterController.prototype._yoneTickEmpoweredQ = function(dt) {
@@ -483,6 +491,8 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
   const qMainTimeScale = (qMainClip && qMainClip.duration > 0 && castTime > 0) ? THREE.MathUtils.clamp(qMainClip.duration / castTime, 0.3, 4.0) : 1.0;
   this.playFirstAvailable([animName, 'Yone_Spell1_A_01.anm'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: qMainTimeScale });
   const castFrom = this.root.position.clone();
+  // 121차: 원작 Yone_Base_Q1_Slash는 시전 시작에 생겨 0.2초 뒤(timeBeforeFirstEmission) 칼날 빛이 나온다 - 판정 때 만들면 늦었다.
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qStab', this.root.position.clone(), dir.clone());
   const timer = this._champTimeout(() => {
     if (this.currentActionKey !== key) return;
     this.currentPhase = 'ACTIVE';
@@ -501,7 +511,7 @@ CharacterController.prototype._yoneCastQ = function(mouseWorldPoint, free = fals
       this._yone.qStacks = Math.min(q.maxStacks || 2, this._yone.qStacks + 1);
       this._yone.qStackExpiresAt = performance.now() + (q.stackDuration || 6) * 1000;
       if (window.yoneSetQStacks) window.yoneSetQStacks(this._yone.qStacks);
-      vfx.spawn('q', this.root.position.clone().addScaledVector(dir, 1.0), dir);
+      if (this._yone.qStacks >= 2 && typeof this._yoneFxPlay === 'function') this._yoneFxPlay('qReady'); // 120차: 폭풍 구름 - 발밑 바람 소용돌이
       debugSkillHit('Yone Q', targets[0]);
     } else {
       debugSkillMiss('Q', '사거리 내 대상 없음');
@@ -539,11 +549,13 @@ CharacterController.prototype._yoneCastW = function(mouseWorldPoint, free = fals
     if (this.currentActionKey !== key) return;
     this.currentPhase = 'ACTIVE';
     // 27차: 판정 부채꼴(사거리·각도)을 바닥에 잠깐 그린다 - 예전엔 맞혔을 때만 작은 반짝임이 있어 범위가 보이지 않았다.
-    if (typeof vfx.groundShapeFlash === 'function') vfx.groundShapeFlash(this.root.position, dir, { kind: 'cone', range: lolRangeToWorld(w.range), angleDeg: w.angleDeg || 80 }, 0x9fc8ff, 0.4);
+    if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('wSlash', this.root.position.clone(), dir.clone()); // 120차: 원작 텍스처 지면 쓸림·베기 호(예전 판정 부채꼴 표시 대신)
+    else if (typeof vfx.groundShapeFlash === 'function') vfx.groundShapeFlash(this.root.position, dir, { kind: 'cone', range: lolRangeToWorld(w.range), angleDeg: w.angleDeg || 80 }, 0x9fc8ff, 0.4);
     const targets = findEnemiesInRadius(this.root.position, w.range, { forward: dir, maxAngleDeg: (w.angleDeg || 80) / 2 })
       .map((h) => h.unit).filter((u) => u && u.hp > 0);
     let championHits = 0;
     for (const t of targets) {
+      if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('wHit', getWorldPosition(t).clone()); // 121차: 원작 W_Tar
       const base = this._yoneLevelValue(w.totalMixedDamageByLevel, wLevel);
       const hpRatio = this._yoneLevelValue(w.maxHpRatioByLevel, wLevel) / 100;
       let total = base + (t.maxHp || 0) * hpRatio;
@@ -569,7 +581,7 @@ CharacterController.prototype._yoneCastW = function(mouseWorldPoint, free = fals
       const wAmt = base * mult * getShieldReceivedMultiplier(this);
       addShield(this, 'yoneW', wAmt, w.shieldDuration || 1.5);
       updateBars(this);
-      vfx.spawn('w', this.root.position.clone());
+      if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('wShield'); else vfx.spawn('w', this.root.position.clone());
       debugSkillHit('Yone W', targets[0]);
     } else {
       debugSkillMiss('W', '사거리 내 대상 없음');
@@ -578,7 +590,9 @@ CharacterController.prototype._yoneCastW = function(mouseWorldPoint, free = fals
     // 잠겨 있었다(시전 후 총 약 2초). 원작은 시전 시간이 끝나면 바로 움직일 수 있다 - 잠금은 즉시 풀고,
     // 이동/공격/시전 입력이 없을 때만 복귀 모션을 끝까지 보여준다(이동 중이면 Spell2_ToRun 대신 바로 이동).
     this.currentActionKey = null; this.currentPhase = null;
-    if (this.targetPos || this.pendingMove || this.pendingCast || (this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)) {
+    if ((this.targetPos || this.pendingMove) && !this.pendingCast && this.resolveClip(['Spell2_ToRun'])) {
+      this._yonePlayExitTransition([], ['Spell2_ToRun'], () => this._resumeAfterAction()); // 121차: 이동 중이면 Spell2_ToRun으로 달리기에 잇는다(예전엔 바로 달리기로 툭 바뀜)
+    } else if (this.targetPos || this.pendingMove || this.pendingCast || (this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)) {
       this._resumeAfterAction();
     } else {
       const tail = this.resolveClip(['Spell2_ToIdle']);
@@ -635,7 +649,17 @@ CharacterController.prototype._yoneSpawnBodyHusk = function(position, quaternion
   // 물려서 같은 시각(time)으로 맞춘 뒤 즉시 paused=true로 고정한다 -
   // 새 애니메이션을 만들지 않고 "그 순간의 프레임"만 그대로 재사용.
   let frozen = false;
-  if (this.currentAction && this.currentAction.getClip) {
+  // 121차(모션 연결): 원작 몸은 Spell3_BodyIn → Spell3_BodyLoop(칼을 세워 든 채 서 있는 자세)를 재생한다. 복귀 때 요네가
+  // 그 자리에서 Spell3_SpiritIn_ToIdle(BodyIn 0.2초 자세에서 시작해 대기 자세로 끝남)을 이어 재생해야 자세가 끊기지 않는다.
+  // (예전엔 시전 순간 클립을 멈춰 세워, 복귀할 때 몸 자세와 요네 자세가 달라 툭 튀었다.)
+  const bodyIn = this.findAnimation('Spell3_BodyIn'), bodyLoop = this.findAnimation('Spell3_BodyLoop');
+  if (bodyIn && bodyLoop) {
+    const ai = mixer.clipAction(bodyIn), al = mixer.clipAction(bodyLoop);
+    ai.setLoop(THREE.LoopOnce, 1); ai.clampWhenFinished = true; ai.play(); mixer.update(0);
+    mixer.addEventListener('finished', (ev) => { if (ev.action === ai) { al.reset(); al.setLoop(THREE.LoopRepeat, Infinity); al.play(); ai.crossFadeTo(al, 0.15, false); } });
+    frozen = 'body';
+  }
+  if (!frozen && this.currentAction && this.currentAction.getClip) {
     const currentClip = this.currentAction.getClip();
     if (currentClip) {
       const action = mixer.clipAction(currentClip);
@@ -657,7 +681,7 @@ CharacterController.prototype._yoneSpawnBodyHusk = function(position, quaternion
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.02;
   outer.add(ring);
-  return { outer, mixer, ring, frozen };
+  return { outer, mixer, ring, frozen: frozen === true };
 };
 
 CharacterController.prototype._yoneRemoveBodyHusk = function(husk) {
@@ -692,7 +716,8 @@ CharacterController.prototype._yoneSetSpiritTint = function(active) {
             emissive: ('emissive' in m && m.emissive) ? m.emissive.clone() : null,
             emissiveIntensity: m.emissiveIntensity,
           });
-          if (m.color) m.color.lerp(new THREE.Color(0x330000), 0.35);
+          // 121차: 원작 정신체(E_Demon_Avatar)는 몸 전체가 진홍색으로 빛난다(공식 E 영상) - 발광이 없는 재질도 붉게 물든다.
+          if (m.color) m.color.lerp(new THREE.Color(('emissive' in m) ? 0x5a0008 : 0xff2a3a), ('emissive' in m) ? 0.45 : 0.6);
           m.transparent = true;
           m.opacity = Math.max(m.opacity ?? 1, 0.85);
           if ('emissive' in m) { m.emissive = new THREE.Color(0xff1a1a); m.emissiveIntensity = 2.0; }
@@ -717,10 +742,13 @@ CharacterController.prototype._yoneSetSpiritTint = function(active) {
 // 수치가 공개되어 있지 않은 순수 장식 효과라 임의의 얇은 평면으로
 // 근사한다). 매 프레임 두 지점 사이 위치/길이/방향을 갱신한다.
 CharacterController.prototype._yoneUpdateSpiritBeam = function(fromPos, toPos) {
+  if (typeof yoneVfxReady === 'function' && yoneVfxReady()) { this._yoneRemoveSpiritBeam(); return; } // 121차: 원작 E_Beam 파티클이 줄을 그린다
   let beam = this._yone.spiritBeam;
   if (!beam) {
     const geo = new THREE.PlaneGeometry(1, 1);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    // 120차: 원작 영혼 줄 그림(demon_trail4 - 세로 연기 띠)을 붉은·보랏빛으로. 예전엔 단색 빨간 판.
+    const useOrig = typeof texFxTexture === 'function' && typeof YFX === 'function';
+    const mat = new THREE.MeshBasicMaterial({ map: useOrig ? texFxTexture(YFX('yone_base_demon_trail4.png')) : null, color: useOrig ? new THREE.Color(1.6, 0.05, 0.2) : 0xff2222, transparent: true, opacity: useOrig ? 0.95 : 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
     beam = new THREE.Mesh(geo, mat);
     beam.rotation.x = -Math.PI / 2;
     scene.add(beam);
@@ -731,7 +759,7 @@ CharacterController.prototype._yoneUpdateSpiritBeam = function(fromPos, toPos) {
   mid.y = Math.max(fromPos.y, toPos.y) + 0.05;
   const dist = fromPos.distanceTo(toPos);
   beam.position.copy(mid);
-  beam.scale.set(0.45, Math.max(0.001, dist), 1);
+  beam.scale.set(0.75, Math.max(0.001, dist), 1); // 121차: 공식 영상처럼 굵은 검붉은 연기 줄
   const angle = Math.atan2(toPos.x - fromPos.x, toPos.z - fromPos.z);
   beam.rotation.z = 0;
   beam.rotation.y = angle;
@@ -773,12 +801,17 @@ CharacterController.prototype._yoneCastE = function(mouseWorldPoint, free = fals
   dir.normalize();
   this.faceDirectionInstant(dir);
 
-  const bodyPos = this.root.position.clone();
+  const castPos = this.root.position.clone();
   const bodyQuat = this.root.quaternion.clone();
   const dashDist = lolRangeToWorld(e.range);
+  // 120차(위키 Soul Unbound): 몸은 시전 지점에서 "같은 거리만큼 뒤로" 보내진다(지형은 못 넘음). 예전엔 시전 자리에 그대로 남았다.
+  const bodyPos = castPos.clone().addScaledVector(dir, -dashDist);
+  if (typeof constrainUnitPosition === 'function') constrainUnitPosition(this, bodyPos);
+  // 120차(위키): 사용하면 패시브 검 순서가 처음(강철 검)으로 돌아간다.
+  if (this._yone) this._yone.azakanaNext = false;
   const dashDur = Math.max(0.05, dashDist / lolRangeToWorld(e.dashSpeed || 1200));
-  const husk = this._yoneSpawnBodyHusk(bodyPos, bodyQuat);
-  this._yoneSetSpiritTint(true);
+  const husk = this._yoneSpawnBodyHusk(castPos, bodyQuat); // 시전 자리에서 생겨 돌진하는 동안 뒤로 밀려난다(아래 _yoneUpdateESpirit)
+  if (!(typeof yoneVfxReady === 'function' && yoneVfxReady())) this._yoneSetSpiritTint(true); // 122차: 원작 파츠(E_Demon_Avatar 몸 덮개)가 있으면 임의 붉은 물들임을 쓰지 않는다
   this._yone.eSpirit = {
     startedAt: performance.now(),
     duration: e.spiritFormDuration || 5,
@@ -786,8 +819,8 @@ CharacterController.prototype._yoneCastE = function(mouseWorldPoint, free = fals
     dir: dir.clone(),
     marks: new Map(),
     markTargets: new Map(),
-    travelStart: bodyPos.clone(),
-    travelEnd: (() => { const p = bodyPos.clone().addScaledVector(dir, dashDist); if (typeof constrainUnitPosition === 'function') constrainUnitPosition(this, p); return p; })(), // 45차: 맵 경계 안으로(R과 같음)
+    travelStart: castPos.clone(),
+    travelEnd: (() => { const p = castPos.clone().addScaledVector(dir, dashDist); if (typeof constrainUnitPosition === 'function') constrainUnitPosition(this, p); return p; })(), // 45차: 맵 경계 안으로(R과 같음)
     travelElapsed: 0,
     travelDuration: dashDur,
     recastLockedUntil: performance.now() + (e.recastMinDelay || 0.5) * 1000,
@@ -830,8 +863,10 @@ CharacterController.prototype._yoneCastE = function(mouseWorldPoint, free = fals
   }
   const t = this._champTimeout(finishSpiritIn, Math.max(0.05, dashDur) * 1000);
   this._actionTimers.push(t);
-  vfx.spawn('e', this.root.position.clone(), dir);
-  if (!free) this.cooldowns.E = abilityHasteCooldown(this, this._yoneLevelValue(e.cooldown, eLevel));
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('eOut', castPos, bodyPos); else vfx.spawn('e', this.root.position.clone(), dir);
+  // 120차(위키 "Cooldown starts after recasting"): 재사용 대기시간은 몸으로 돌아온 뒤 시작한다. 예전엔 처음 돌진할 때 시작했다.
+  this._yone.eSpirit.free = !!free; this._yone.eSpirit.eLevel = eLevel;
+  this.cooldowns.E = 0;
 };
 
 CharacterController.prototype._yoneRecastE = function() {
@@ -846,30 +881,29 @@ CharacterController.prototype._yoneRecastE = function() {
   this._clearActionTimers();
   this.setState(STATE.E_CAST);
   this.currentActionKey = eOutKey; this.currentPhase = 'ACTIVE'; this.phaseCancelable = false;
-  // 복귀(Spell3_Out) -> 마무리(Spell3_End1) -> 정지 상태면 Spell3_Out_toIdle. 잠금은 시전 시간까지만이고 남은 모션은 다음 행동이 덮어쓴다.
-  const outClips = ['Spell3_Out', 'Spell3_End1'].filter((n) => this.findAnimation(n));
-  if (outClips.length) {
-    this.sequencePlayer.play({
-      steps: outClips.map((n) => ({ animation: n, clipStart: 0, clipEnd: this.findAnimation(n).duration })),
-      onComplete: () => { if (!this.currentActionKey && !this.targetPos && !this.pendingMove) this._yonePlayExitTransition(['Spell3_Out_toIdle'], [], () => {}); },
-    });
-  } else {
-    this.playFirstAvailable(['Spell3_Out'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true });
-  }
+  // 121차(모션 연결): 재시전 시전 시간 동안 정신체가 Spell3_Out(되돌아가는 자세), 몸에 들어가는 순간 몸 자세(BodyLoop)에서
+  // 이어지는 Spell3_SpiritIn_ToIdle로 일어선다(이동 중이면 바로 달리기). 예전 Out→End1→Out_toIdle은 몸 자세와 이어지지 않았다.
+  if (this.sequencePlayer && this.sequencePlayer.isPlaying) this.sequencePlayer.stop();
+  this.playFirstAvailable(['Spell3_Out'], { loop: THREE.LoopOnce, fade: 0.06, clampWhenFinished: true });
   this._champTimeout(() => {
     if (this._yone.eSpirit !== spirit) return;
     this.root.position.copy(spirit.bodyPos);
     this.root.quaternion.copy(spirit.bodyQuat);
-    vfx.spawn('e', this.root.position.clone());
+    if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('eReturn', this.root.position.clone()); else vfx.spawn('e', this.root.position.clone());
     for (const [key, amount] of spirit.marks) {
       const target = spirit.markTargets.get(key);
       if (target && target.hp > 0 && amount > 0) {
+        if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('eDetonate', getWorldPosition(target).clone()); // 121차: 붉은 X 섬광
         applyDamage(target, { rawDamage: amount, damageType: DAMAGE_TYPE.TRUE, isCritical: false, critMultiplier: 1, source: this });
       }
     }
     this._yoneCleanupSpiritVisuals();
     this._yone.eSpirit = null;
-    if (this.currentActionKey === eOutKey) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); }
+    if (!spirit.free) this.cooldowns.E = abilityHasteCooldown(this, this._yoneLevelValue(this._champData().E.cooldown, spirit.eLevel || 1)); // 120차: 복귀한 뒤부터 재사용 대기
+    if (this.currentActionKey === eOutKey) {
+      const doneOut = (quiet) => { if (this.currentActionKey !== eOutKey) return; this.currentActionKey = null; this.currentPhase = null; if (quiet) { if (this.state === STATE.E_CAST) this.setState(STATE.IDLE); } else this._resumeAfterAction(); };
+      this._yonePlayExitTransition(['Spell3_SpiritIn_ToIdle'], [], doneOut, 0);
+    }
   }, castSec * 1000);
 };
 
@@ -883,6 +917,7 @@ CharacterController.prototype._yoneUpdateESpirit = function(dt) {
     spirit.travelElapsed = Math.min(spirit.travelDuration, spirit.travelElapsed + Math.max(0, dt));
     const t = THREE.MathUtils.smoothstep(spirit.travelElapsed / spirit.travelDuration, 0, 1);
     this.root.position.lerpVectors(spirit.travelStart, spirit.travelEnd, t);
+    if (spirit.husk && spirit.husk.outer) spirit.husk.outer.position.lerpVectors(spirit.travelStart, spirit.bodyPos, t); // 120차: 몸이 반대쪽으로 같은 거리만큼
   }
   if (spirit.husk && spirit.husk.mixer && !spirit.husk.frozen) spirit.husk.mixer.update(dt);
   this._yoneUpdateSpiritBeam(spirit.bodyPos, this.root.position);
@@ -892,7 +927,8 @@ CharacterController.prototype._yoneUpdateESpirit = function(dt) {
   const frac = Math.max(0, Math.min(1, elapsedSec / (spirit.duration || 5)));
   const msBonus = (e.moveSpeedBonusMin || 0.10) + ((e.moveSpeedBonusMax || 0.30) - (e.moveSpeedBonusMin || 0.10)) * frac;
   applyStatus(this, { id: 'yoneESpiritMS', type: 'MS_BUFF', duration: 0.3, value: msBonus });
-  if (elapsedSec >= (spirit.duration || 5)) this._yoneRecastE();
+  // 121차: 운명봉인 시전·잠금 중에 정신체 시간이 끝나면 R이 끝난 뒤 돌아온다(재시전이 행동 타이머를 지워 R 모션·판정이 끊겼다)
+  if (elapsedSec >= (spirit.duration || 5) && this.currentActionKey !== 'yoneR') this._yoneRecastE();
 };
 
 /* ---------------- R: 운명봉인 ---------------- */
@@ -924,17 +960,15 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
   // 체인은 순수 시각 표현이며, 실제 행동 잠금 해제 타이밍(위키 공개:
   // 캐스트 후 0.45초 Lockout)은 아래 450ms 타이머가 그대로 담당한다 -
   // 애니메이션 폴리싱이 공식 게임플레이 타이밍을 늘리지 않는다.
-  const movingAtCast = !!(this.targetPos || this.pendingMove);
-  const outClip = (movingAtCast && this.findAnimation('Spell4_Out_Moving')) ? 'Spell4_Out_Moving' : 'Spell4_Out';
-  const tailClip = movingAtCast ? 'Spell4_ToRun' : 'Spell4_ToIdle';
-  const clips = ['Spell4', outClip, tailClip].filter((n) => this.findAnimation(n));
-  if (clips.length) {
-    this.sequencePlayer.play({ steps: clips.map((n) => ({ animation: n, clipStart: 0, clipEnd: this.findAnimation(n).duration })) });
-  } else {
-    this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true });
-  }
+  // 121차(모션 연결): Spell4(1.67초)를 시전+잠금 시간(시전 0.75 + 0.45초)에 맞춰 재생하고, 잠금이 풀릴 때 그 순간
+  // 이동 중인지에 따라 Spell4_Out_Moving→Spell4_ToRun(달리기로) / Spell4_Out→Spell4_ToIdle(대기로)로 잇는다.
+  // 예전엔 시전 순간의 이동 여부로 정한 체인을 끝까지 걸어 두고, 잠금이 풀리면 이동 루프가 Spell4 도중을 끊고 들어왔다.
+  const spell4 = this.findAnimation('Spell4');
+  const rLockTotal = (r.castTime || 0.75) + 0.45;
+  if (spell4) this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true, timeScale: THREE.MathUtils.clamp(spell4.duration / rLockTotal, 1, 2) });
   const origin = this.root.position.clone();
   const castTime = r.castTime || 0.75;
+  if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rWindup', origin.clone(), dir.clone()); // 121차: 시전 중 분홍 띠·자홍 가장자리(공식 영상)
   const timer = this._champTimeout(() => {
     if (this.currentActionKey !== key) return;
     this.currentPhase = 'ACTIVE';
@@ -957,18 +991,7 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
       hits.push({ unit: u, along });
     }
     hits.forEach((h) => applyStatus(h.unit, { id: 'yoneRStun', type: 'STUN', duration: r.stunDuration || 1, value: 1 }));
-    // 피해는 베는 순간(1단계)에 들어간다 - 예전엔 0.3초 뒤 돌풍 때 들어갔다.
-    const base = this._yoneLevelValue(r.totalMixedDamageByLevel, rLevel);
-    const total = base + this._yoneBonusAD() * (r.bonusAdRatio || 0.8);
-    hits.forEach((h) => {
-      const t = h.unit;
-      const half = total * 0.5;
-      let dealtR = applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
-      if (t.hp > 0) dealtR += applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
-      this._yoneRecordMark(t, dealtR);
-    });
     // 2단계: 맞은 "적 챔피언" 중 가장 먼 대상 뒤 200(없으면 최대 사거리)으로 블링크.
-    // 버그 수정: 예전엔 미니언까지 포함한 가장 먼 유닛 기준이었다.
     let blinkPos;
     const champHits = hits.filter((h) => h.unit.isChampion);
     if (champHits.length) {
@@ -981,31 +1004,51 @@ CharacterController.prototype._yoneCastR = function(mouseWorldPoint, free = fals
     const map = (typeof window !== 'undefined' && window.HOWLING_ABYSS_MAP) || null;
     if (map && typeof map.clampPosition === 'function') map.clampPosition(blinkPos);
     this.root.position.copy(blinkPos);
-    vfx.spawn('r', blinkPos.clone());
-    // 27차: 벤 직선 판정(폭 r.width)을 바닥에 잠깐 그린다.
-    if (typeof vfx.groundShapeFlash === 'function') vfx.groundShapeFlash(origin, dir, { kind: 'line', length: worldRange, width: halfWidth * 2 }, 0x8fb8ff, 0.5);
-    // 3단계(PC 위키): 시전 종료 시점에 표식된 적을 블링크 지점 쪽으로 3000 속도로 끌어오고,
-    // 끌려가는 순간 기절(1초)이 끝나며, 끌려간 "뒤"에 0.75초 공중에 뜬다. 예전엔 0.3초 뒤에
-    // 모두를 블링크 지점 한 점으로 순간이동시키고 기절과 공중에 뜸을 겹쳐 걸었다.
+    if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rSlash', origin.clone(), blinkPos.clone()); else vfx.spawn('r', blinkPos.clone());
+    // 3단계(120차 - 위키 Fate Sealed 다시 대조): 시전이 끝나고 0.3초 뒤 같은 범위로 돌풍이 지나가며 표식된 적에게 피해(물리·마법 반반)를 주고
+    // 블링크 지점 쪽으로 끌어온 뒤 0.75초 띄운다. 기절은 끌려가는 순간 끝난다. (예전엔 피해를 베는 순간 줬다 - 위키와 달랐다.)
+    const base = this._yoneLevelValue(r.totalMixedDamageByLevel, rLevel);
+    const total = base + this._yoneBonusAD() * (r.bonusAdRatio || 0.8);
     const side = new THREE.Vector3(-dir.z, 0, dir.x);
-    hits.forEach((h, i) => {
-      const t = h.unit;
-      if (!t || t.hp <= 0 || !t.mesh || !t.mesh.position) return;
-      const pullTarget = blinkPos.clone().addScaledVector(dir, -lolRangeToWorld(100))
-        .addScaledVector(side, ((i % 3) - 1) * lolRangeToWorld(60));
-      pullTarget.y = t.mesh.position.y;
-      const dist = new THREE.Vector3().subVectors(pullTarget, t.mesh.position).setY(0).length();
-      const pullSec = Math.max(0.05, dist / lolRangeToWorld(r.pullSpeed || 3000));
-      if (typeof clearStatus === 'function') clearStatus(t, 'yoneRStun');
-      t._pullState = { from: t.mesh.position.clone(), to: pullTarget, duration: pullSec, elapsed: 0 };
-      const kt = this._champTimeout(() => {
-        if (t.hp > 0) applyStatus(t, { id: 'yoneRKnockup', type: 'KNOCKUP', duration: (r.knockupDuration || 0.75), value: 1 });
-      }, pullSec * 1000);
-      void kt; // 요네가 다른 행동을 시작해도 이미 끌려가는 대상의 공중에 뜸은 취소되면 안 된다
-    });
+    const gust = this._champTimeout(() => {
+      if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rGust', origin.clone(), blinkPos.clone());
+      hits.forEach((h, i) => {
+        const t = h.unit;
+        if (!t || t.hp <= 0) return;
+        const half = total * 0.5;
+        let dealtR = applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
+        if (t.hp > 0) dealtR += applyDamage(t, { isUltimate: true, rawDamage: half, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isAbility: true, source: this }) || 0;
+        this._yoneRecordMark(t, dealtR);
+        if (typeof this._yoneFxPlay === 'function') this._yoneFxPlay('rHit', getWorldPosition(t).clone()); // 121차: 원작 R_Tar
+        if (t.hp <= 0 || !t.mesh || !t.mesh.position) return;
+        const pullTarget = blinkPos.clone().addScaledVector(dir, -lolRangeToWorld(100)).addScaledVector(side, ((i % 3) - 1) * lolRangeToWorld(60));
+        pullTarget.y = t.mesh.position.y;
+        const dist = new THREE.Vector3().subVectors(pullTarget, t.mesh.position).setY(0).length();
+        const pullSec = Math.max(0.05, dist / lolRangeToWorld(r.pullSpeed || 3000));
+        if (typeof clearStatus === 'function') clearStatus(t, 'yoneRStun');
+        t._pullState = { from: t.mesh.position.clone(), to: pullTarget, duration: pullSec, elapsed: 0 };
+        this._champTimeout(() => { if (t.hp > 0) applyStatus(t, { id: 'yoneRKnockup', type: 'KNOCKUP', duration: (r.knockupDuration || 0.75), value: 1 }); }, pullSec * 1000);
+      });
+    }, 300);
+    void gust; // 요네가 다른 행동을 해도 이미 나간 돌풍은 취소되지 않는다
     if (hits.length) debugSkillHit('Yone R', hits[0].unit); else debugSkillMiss('R', '사거리 내 대상 없음');
     this.currentPhase = 'RECOVERY';
-    const rec = this._champTimeout(() => { if (this.currentActionKey === key) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); } }, 450); // 위키: 시전 후 0.45초 행동 잠금(Lockout)
+    const rec = this._champTimeout(() => {
+      if (this.currentActionKey !== key) return;
+      const moving = !!(this.targetPos || this.pendingMove);
+      if (this.pendingCast || (!moving && this.currentTarget && this.currentTarget.hp > 0 && this.attackOrderActive)) { this.currentActionKey = null; this.currentPhase = null; this._resumeAfterAction(); return; }
+      const out = moving ? 'Spell4_Out_Moving' : 'Spell4_Out', tail = moving ? 'Spell4_ToRun' : 'Spell4_ToIdle';
+      const steps = [out, tail].filter((n) => this.findAnimation(n));
+      this.currentActionKey = null; this.currentPhase = null;
+      if (!steps.length) { this._resumeAfterAction(); return; }
+      if (moving) {
+        // Spell4_Out_Moving(달리며 칼을 거두는 자세)을 이동 중 전환 클립으로 보여 주며 곧바로 이동을 잇는다
+        this._yonePlayExitTransition([], ['Spell4_Out_Moving'], () => this._resumeAfterAction());
+      } else {
+        this.sequencePlayer.play({ steps: steps.map((n) => ({ animation: n, clipStart: 0, clipEnd: this.findAnimation(n).duration })), onComplete: () => { if (!this.currentActionKey && this.state === STATE.IDLE) this._returnToLocomotion(); } });
+        if (this.state === STATE.R_CAST) this.setState(STATE.IDLE);
+      }
+    }, 450); // 위키: 시전 후 0.45초 행동 잠금(Lockout)
     this._actionTimers.push(rec);
   }, Math.max(0, castTime) * 1000);
   this._actionTimers.push(timer);

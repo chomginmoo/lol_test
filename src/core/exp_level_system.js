@@ -446,7 +446,9 @@ function minionAcquireRangeWorld(minion, target) {
 function isAliveEnemyForMinion(minion, target) {
   if (!target || target.isTrainingDummy || target.hp <= 0 || target.isDead || target.destroyed || target.isUntargetable) return false;
   if (target.state === STATE.DEAD) return false;
-  if (typeof gwenMistHides === 'function' && gwenMistHides(target, minion)) return false; // 107차: 그웬 안개 밖 미니언은 그웬을 노리지 못한다
+  if (typeof gwenMistHides === 'function' && gwenMistHides(target, minion)) return false;
+  // 118차(위키 Minion "Vision"): 대상이 시야에서 사라지면(덤불·은신) 다른 대상으로 바꾸거나 계속 전진한다.
+  if (isChampionLike(target) && typeof visionSystem !== 'undefined' && visionSystem && typeof visionSystem.isVisibleTo === 'function' && !visionSystem.isVisibleTo(minion.team, target)) return false; // 107차: 그웬 안개 밖 미니언은 그웬을 노리지 못한다
   if (!target.team || target.team === minion.team) return false;
   return canRealmInteract(minion, target);
 }
@@ -707,6 +709,19 @@ function computeStructureAvoidance(minion, dirX, dirZ) {
   }
   return { x: ax, z: az };
 }
+function minionSkipPassedWaypoints(minion, waypoints) {
+  const p = minion.mesh.position;
+  for (let guard = 0; guard < 8 && minion.waypointIndex < waypoints.length; guard++) {
+    const i = minion.waypointIndex, cur = waypoints[i];
+    const prev = i > 0 ? waypoints[i - 1] : null, next = waypoints[i + 1];
+    // 진행 방향: 이전 → 지금 웨이포인트(처음이면 지금 → 다음)
+    let dx, dz;
+    if (prev) { dx = cur.x - prev.x; dz = cur.z - prev.z; } else if (next) { dx = next.x - cur.x; dz = next.z - cur.z; } else return;
+    const l = Math.hypot(dx, dz); if (l < 1e-4) { minion.waypointIndex++; continue; }
+    const ahead = ((p.x - cur.x) * dx + (p.z - cur.z) * dz) / l; // + 이면 이 웨이포인트보다 앞(지나감)
+    if (ahead > -0.6) minion.waypointIndex++; else return;
+  }
+}
 function updateMinionMovement(minion, dt) {
   if (minion.isDead) return;
   resolveMinionStructureCollisions(minion); // 이동 여부와 상관없이 매 프레임 겹침을 즉시 풀어준다
@@ -747,6 +762,9 @@ function updateMinionMovement(minion, dt) {
     dirX = tp.x - minion.mesh.position.x; dirZ = tp.z - minion.mesh.position.z;
   } else {
     const waypoints = getMinionLaneWaypoints(minion.team);
+    // 117차: 싸우다 적이 없어지면 원작처럼 그 자리에서 계속 전진한다. 예전엔 전투로 앞으로 나간 뒤에도 지나간 웨이포인트로
+    // 되돌아가(뒤로 걸어가) 줄을 다시 맞췄다 → 지금 위치가 이미 지난 웨이포인트는 건너뛴다(구간 방향으로 투영해 앞이면 통과).
+    minionSkipPassedWaypoints(minion, waypoints);
     const wpBase = waypoints[minion.waypointIndex];
     // 65차: 대형 자리(laneOffset)만큼 옆으로 비낀 지점을 따라간다 - 모두 한가운데 한 점을 향해 모여들지 않는다.
     const wp = wpBase ? new THREE.Vector3(wpBase.x + (minion.laneOffset || 0), 0, wpBase.z) : null;
@@ -792,6 +810,9 @@ function updateMinionMovement(minion, dt) {
 const MINION_CHAMPION_DAMAGE_PERCENT = 0.60;
 function updateMinionAttack(minion, dt) {
   if (minion.isDead) return;
+  if (minion._graceAt && minionSimTime >= minion._graceAt) { // 118차: 죽음 유예가 끝남 → 처음 치명타를 준 미니언에게 죽는다
+    minion._graceAt = 0; if (minion.hp > 0) { minion._lastHitBy = minion._graceKiller || null; minion.hp = 0; killMinion(minion); return; }
+  }
   if (minion._pendingHit && minionSimTime >= minion._pendingHit.at) { const h = minion._pendingHit; minion._pendingHit = null; h.fn(); }
   minion.attackCooldown = Math.max(0, minion.attackCooldown - dt);
   const target = getMinionAttackTarget(minion);
@@ -861,7 +882,7 @@ function updateMinionAttack(minion, dt) {
     // 59차: 원거리·대포 미니언은 투사체를 쏜다(원작 속도 650/1200) - 날아가는 동안 대상이 죽으면 사라진다.
     const from = minion.mesh.position.clone().add(new THREE.Vector3(0, (minion.modelHeight || MINION_MODEL_HEIGHT_WORLD[minion.type] || 1) * 0.6, 0));
     projectiles.spawn({ from, target, speed: lolRangeToWorld(missileSpeedLol), color: minion.team === 'BLUE' ? 0x9fd0ff : 0xffb08f,
-      realmId: minion.realmId, team: minion.team, scale: minion.type === 'siege' ? 1.4 : 0.8, onHit: (t) => applyHit(t) });
+      realmId: minion.realmId, team: minion.team, scale: minion.type === 'siege' ? 1.4 : 0.8, look: minion.type === 'siege' ? 'siege' : 'caster', onHit: (t) => applyHit(t) }); // 117차: 원작 텍스처 탄
   };
   if (hitDelaySec > 0) minion._pendingHit = { at: minionSimTime + hitDelaySec, fn: dealHit }; // 60차: 게임 시간 기준, 죽으면 취소
   else dealHit(); // 모델 미로딩(폴백 도형) 시에는 기존처럼 즉시 적용 - 회귀 없음
@@ -996,7 +1017,13 @@ function applyDamageToMinion(minion, result, fromPlayer = false) {
       && typeof isAramRulesActive === 'function' && isAramRulesActive()) result = { ...result, rawDamage: (result.rawDamage || 0) * 1.2 };
   const finalDmg = calculateDamage({ ...result, target: minion });
   minion._lastDamageTakenAmount = finalDmg;
+  const hpBefore = minion.hp;
   minion.hp = Math.max(0, minion.hp - finalDmg);
+  // 118차(위키 Minion "Death grace"): 체력이 최대의 0.35% 미만인 미니언이 다른 미니언에게 치명타를 맞으면 체력이 1로 남고,
+  // 0.066초 안에 다른 출처(챔피언 등)에게 맞지 않으면 그때 죽는다 - 막타를 칠 틈. 그 안에 챔피언이 치면 챔피언 막타.
+  if (minion.hp <= 0 && !fromPlayer && result.source && result.source.isMinion && !minion._graceAt && hpBefore < minion.maxHp * 0.0035) {
+    minion.hp = 1; minion._graceAt = minionSimTime + 0.066; minion._graceKiller = result.source;
+  }
   updateMinionVisual(minion);
   drawMinionHealthBar(minion); // 요청 23: 체력바가 실제 HP보다 늦게 줄어들지 않도록 즉시 갱신
   // 버그 수정(두 팀 확장으로 새로 드러남): 이 함수는 플레이어 공격뿐 아니라

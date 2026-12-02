@@ -19,6 +19,7 @@ const startServer = require('./server.js');
   // 상점: 새 아이템 타일과 아이콘
   await page.evaluate(() => { const c = window.controller; c.root.position.copy(window.__e2e.getTeamSpawnPosition('BLUE')); c.gold = 20000; });
   await page.keyboard.press('p'); await page.waitForTimeout(500);
+  await page.click('#shopTabs button[data-tab="all"]'); await page.waitForTimeout(300); // 117차: 상점은 원작처럼 추천 쪽으로 열린다 - 모든 아이템 쪽으로
   r.shop = await page.evaluate(async () => {
     const ids = Object.values(window.__itemExtraIds || {}).flat();
     const tiles = ids.filter((id) => document.querySelector(`#shopGrid .shop-tile[data-id="${id}"]`));

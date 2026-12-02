@@ -31,6 +31,24 @@ const BASE_UNIT = 1.0;
    싸우는 아군/적군 유닛을 추가하지 않는다(요청 시 확인된 범위).
    ============================================================ */
 const PLAYER_TEAM = 'BLUE';
+// 117차: 실전 시작인가(로비·사이트 접속) - 시험용 주소(?nolobby, 브라우저 점검 도구)와 노드 단위 테스트는 예전 연습장 규칙
+// (가운데 시작·허수아비 3개·Q/W/E/R 1랭크)을 그대로 쓴다. ?match=1이면 시험 주소에서도 실전 규칙.
+// 117차(수정): 로비에서 "게임 시작"을 눌렀을 때만 실전(점검 도구는 로비를 거치지 않고 챔피언 목록으로 불러오므로 예전 규칙 그대로).
+function isMatchMode() {
+  if (typeof window !== 'undefined' && window.__matchMode != null) return !!window.__matchMode;
+  try { if (typeof location === 'undefined') return false; return new URLSearchParams(location.search).has('match'); } catch (e) { return false; }
+}
+// 실전 시작 상태로(로비 시작 - 같은 챔피언이라 다시 불러오지 않을 때도): 허수아비 치우기, 3레벨·스킬 0개·포인트 3, 우물로.
+function applyMatchStart(ctrl) {
+  if (!ctrl) return;
+  if (typeof dummy !== 'undefined' && dummy && typeof removeDummyVisual === 'function') { removeDummyVisual(dummy); dummy = null; }
+  if (typeof clearPlacedDummies === 'function') clearPlacedDummies();
+  if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && ctrl.champLevel < 3) { ctrl.champLevel = 3; ctrl.currentExp = 0; ctrl.recomputeStats(); ctrl.hp = ctrl.maxHp; ctrl.mp = ctrl.maxMp; }
+  ctrl.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; ctrl.skillPoints = ctrl.champLevel || 1;
+  if (typeof getTeamSpawnPosition === 'function' && ctrl.root) { ctrl.root.position.copy(getTeamSpawnPosition(ctrl.team || PLAYER_TEAM)); ctrl.targetPos = null; if (typeof snapCameraTo === 'function') snapCameraTo(ctrl.root.position); }
+  if (typeof updateBars === 'function') updateBars(ctrl);
+  if (typeof updateExpUI === 'function') updateExpUI(ctrl);
+}
 const ENEMY_TEAM = 'RED';
 // 두 유닛이 같은 팀인지/다른 팀인지 - `.team` 필드가 있는 어떤 유닛
 // 쌍에도 쓸 수 있는 generic 판정(플레이어/더미/미니언/포탑/억제기/넥서스

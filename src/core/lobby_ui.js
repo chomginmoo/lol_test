@@ -179,7 +179,8 @@ function lobbyStart() {
   runeSavePage(champ, page);
   _lobbySave(LOBBY_CHAMP_KEY, champ); _lobbySave(LOBBY_SPELLS_KEY, lobbyState.spells);
   closeLobby();
-  if (typeof controller !== 'undefined' && controller && controller.championId === champ) { runeSetPage(controller, page); lobbyApplyPending(controller, lobbyState.spells); return; }
+  if (typeof window !== 'undefined') window.__matchMode = true; // 117차: 로비 시작 = 실전 규칙
+  if (typeof controller !== 'undefined' && controller && controller.championId === champ) { runeSetPage(controller, page); lobbyApplyPending(controller, lobbyState.spells); if (typeof applyMatchStart === 'function') applyMatchStart(controller); return; }
   lobbyState.pendingSpells = lobbyState.spells.slice();
   if (typeof loadChampionFromLibrary === 'function') loadChampionFromLibrary(champ);
 }

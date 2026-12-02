@@ -359,7 +359,7 @@ const CHAMPION_DATA_R = (id, slot = 'R') => context.CHAMPION_DATA[id][slot];
   c._yoneCastR(P(0, 10), true);
   assert(c.currentActionKey === 'yoneR', '요네 R: 시전 시작');
   c.root.position.set(6, 0, 0); // 시전 중 점멸
-  try { advance((CHAMPION_DATA_R('yone').castTime || 0.75) * 1000 + 5); } catch (e) { /* 판정 뒤 연출(블링크·VFX) 오류는 이 검사와 무관 */ }
+  try { advance((CHAMPION_DATA_R('yone').castTime || 0.75) * 1000 + 5); advance(310); } catch (e) { /* 판정 뒤 연출(블링크·VFX) 오류는 이 검사와 무관 */ } // 120차: 피해는 0.3초 뒤 돌풍 때(위키)
   assert(newLine.hp < 3000 && oldLine.hp === 3000, '요네 R: 시전 중 점멸하면 새 자리에서 조준 방향으로 판정한다(예전엔 시작 위치)');
   setEnemies();
 }

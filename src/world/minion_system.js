@@ -108,7 +108,7 @@ function getMinionLaneWaypoints(team) {
 // 칼바람은 첫 웨이브(0:50) 뒤 60초마다 강화된다(협곡 90초). 강화 단계 n = floor((게임 시간 - 50) / 60).
 // 범위(최소→최대)는 위키 값, 단계별 증가량은 근거리 체력 가속 수열(기존 구조)·공성 체력 +85(위키)를 빼면 최대치까지 일정하게 나눴다.
 // 골드는 칼바람 값(근거리 20 / 원거리 17 / 공성·슈퍼 45, 90초마다 +0.125 / +0.35)이고 "게임 시간" 기준이다.
-const MINION_UPGRADE_START_SEC = 50, MINION_UPGRADE_STEP_SEC = 60;
+const MINION_UPGRADE_START_SEC = 50, MINION_UPGRADE_STEP_SEC = 50; // 118차: 위키 ARAM "Minion health upgrades changed to every 50 seconds"(예전 60)
 const MINION_STATS = {
   [MINION_TYPE.MELEE]: {
     hpBase: 465, hpMax: 1500, hpStepBase: 22, hpStepAccel: 0.3,

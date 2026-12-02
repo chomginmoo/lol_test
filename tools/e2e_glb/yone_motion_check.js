@@ -28,6 +28,23 @@ const startServer = require('./server.js');
       if (pelvis) { const v = new (window.__e2e.THREE.Vector3)(); pelvis.getWorldPosition(v); off = Math.hypot(v.x - c.root.position.x, v.z - c.root.position.z); }
       window.__samples.push({ t: performance.now(), state: c.state, key: c.currentActionKey, clip: c.currentClipKey || (clip && clip.name), time: a ? +a.time.toFixed(3) : null, loop: a ? a.loop : null, paused: a ? !!a.paused : null, w: a ? +a.getEffectiveWeight().toFixed(2) : null, seq: !!(c.sequencePlayer && c.sequencePlayer.isPlaying), off: +off.toFixed(2), scen: window.__scen || '' });
     }, 40);
+    // 121차: 자세 튐(모션 연결 끊김) 측정 - 화면 프레임마다 손·머리·칼 뼈의 모델 기준 위치를 기록해, 프레임 사이 이동량이
+    // 큰 순간(크로스페이드 없이 다른 클립으로 바뀐 순간 등)을 찾는다.
+    const T = window.__e2e.THREE, bones = [];
+    c.model.traverse((o) => { if (o.isBone && /^(R_Hand|L_Hand|Head|R_Weapon|L_Weapon|Weapon|R_Buffbone_Glb_Weapon_1|Pelvis)$/i.test(o.name)) bones.push(o); });
+    if (!bones.length) c.model.traverse((o) => { if (o.isBone && /hand|head|weapon/i.test(o.name) && bones.length < 6) bones.push(o); });
+    window.__boneNames = bones.map((b) => b.name); window.__pose = [];
+    let last = null; const inv = new T.Matrix4(), v = new T.Vector3();
+    const tick = () => {
+      if (window.__poseStop) return;
+      c.model.updateMatrixWorld(true); inv.copy(c.root.matrixWorld).invert();
+      const cur = bones.map((b) => { b.getWorldPosition(v); v.applyMatrix4(inv); return [v.x, v.y, v.z]; });
+      const now = performance.now();
+      if (last) { let m = 0; for (let i = 0; i < cur.length; i++) m = Math.max(m, Math.hypot(cur[i][0] - last.p[i][0], cur[i][1] - last.p[i][1], cur[i][2] - last.p[i][2])); window.__pose.push({ t: now, dt: now - last.t, d: m, clip: c.currentClipKey, prevClip: last.clip, scen: window.__scen || '' }); }
+      last = { t: now, p: cur, clip: c.currentClipKey };
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   });
   const reset = (scen) => page.evaluate((scen) => {
     const E = window.__e2e, c = window.controller, L = E.lolRangeToWorld;
@@ -58,6 +75,12 @@ const startServer = require('./server.js');
   await run('rMoving', `(() => { const c = window.controller; c.moveTo(${V}(-5, 0, -5)); setTimeout(() => c.castAbility('R', window.__e2e.getWorldPosition(window.__e2e.dummies[1]).clone()), 300); })()`, 3000);
   await run('qDuringAttack', `(() => { const c = window.controller; c.selectTarget(window.__e2e.dummies[0]); setTimeout(() => c.castAbility('Q', window.__e2e.getWorldPosition(window.__e2e.dummies[0]).clone()), 150); })()`, 2200);
   const samples = await page.evaluate(() => { clearInterval(window.__iv); return window.__samples; });
+  const pose = await page.evaluate(() => { window.__poseStop = true; return { names: window.__boneNames, rows: window.__pose }; });
+  // 자세 튐: 프레임 간격당 이동량(월드/초)이 그 장면 중앙값의 6배를 넘고 절대량도 큰 순간, 특히 클립이 바뀐 프레임
+  const pops = [];
+  { const byS = {}; for (const r of pose.rows) (byS[r.scen] = byS[r.scen] || []).push(r);
+    for (const [sc, rows] of Object.entries(byS)) { const sp = rows.map((r) => r.d / Math.max(1, r.dt)).sort((a, b) => a - b), med = sp[Math.floor(sp.length / 2)] || 0;
+      for (const r of rows) { const s1 = r.d / Math.max(1, r.dt); if (r.d > 0.25 && s1 > Math.max(med * 6, 0.004)) pops.push({ scen: sc, d: +r.d.toFixed(2), dt: Math.round(r.dt), from: r.prevClip, to: r.clip }); } } }
   const idleish = /idle|Idle/; const runish = /run|Run|walk|Walk|Haste/;
   const issues = [];
   const byScen = {};
@@ -78,6 +101,6 @@ const startServer = require('./server.js');
     }
     report[scen] = { clips: clipsSeen.slice(0, 14), endState: arr[arr.length - 1].state, endClip: arr[arr.length - 1].clip, idleStuck, moveWrong, frozen, maxPelvisOffsetWorld: maxOff };
   }
-  console.log(JSON.stringify({ report, issues: [...new Set(issues)], errors }, null, 1));
+  console.log(JSON.stringify({ report, issues: [...new Set(issues)], bones: pose.names, pops: pops.sort((a, b) => b.d - a.d).slice(0, 40), errors }, null, 1));
   await browser.close(); srv.close();
 })();
