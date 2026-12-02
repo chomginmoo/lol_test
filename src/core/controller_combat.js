@@ -1046,7 +1046,7 @@ CharacterController.prototype._beginAttackSwing = function() {
         // 판단한다.
         const isRangedAutoAttack = isRangedAttacker(this);
         if (isRangedAutoAttack) {
-          projectiles.spawn({
+          const baProj = projectiles.spawn({
             from: originPos, target, speed: basicAttackMissileSpeedWorld(this),
             color: willCrit ? 0xffdf6b : 0xdff0ff,
             realmId: this.realmId, // Phase 2 요청 17 - 발사 시점 realm 스냅샷(모데카이저 R 등으로 비행 중 target의 realm이 바뀌면 명중 취소)
@@ -1071,6 +1071,7 @@ CharacterController.prototype._beginAttackSwing = function() {
               this._onBasicAttackHit(t, overrideId, wouldKill, null, willCrit);
             },
           });
+          if (this.championId === 'vex') this._vexBasicAttackFx(baProj); // 154차: 원작 평타 이펙트
         } else if (target.hp > 0) {
           this._applyMeleeBasicAttackHit(target, attackResult, overrideId, attackHand, willCrit);
         }

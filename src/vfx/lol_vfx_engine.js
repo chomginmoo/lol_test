@@ -49,7 +49,7 @@ function lolVfxCoverage(sys, registry) {
       if (e.Linger) missing.add('Linger 대체값');
       if (e.emissionMeshName && !(typeof lolVfxMeshShape === 'function' && lolVfxMeshShape(e.emissionMeshName) && lolVfxMeshShape(e.emissionMeshName).idx)) missing.add('emissionMeshName(메시 표면 생성)');
       if (e.emissionSurfaceDefinition) missing.add('emissionSurfaceDefinition(스킨 표면 생성)');
-      if (e.FlexShapeDefinition) missing.add('FlexShapeDefinition(붙은 대상 크기 배율)');
+      if (e.FlexShapeDefinition) missing.add('FlexShapeDefinition(붙은 대상 크기 배율 - opts.boundObject를 준 경우만)');
       if (e.uvMode && e.uvMode !== 0) missing.add(`uvMode ${e.uvMode}`);
       if (e.sliceTechniqueRange > 0) missing.add('sliceTechniqueRange(슬라이스 셰이더)');
       if (e.stencilMode) missing.add('stencilMode');
@@ -365,6 +365,10 @@ class LolVfxEmitter {
       life = Math.max(0, life + o[0] * ols[0] + o[1] * ols[1] + o[2] * ols[2]);
     }
     const emitPos = e.IsEmitterSpace ? [0, 0, 0] : lolVfxSample(e.EmitterPosition, phase, null, [0, 0, 0]);
+    // 154차: FlexShapeDefinition - 붙은 대상 크기(opts.boundObject = { size, height }, LoL 단위)에 비례해 크기·생성 위치를 바꾼다.
+    // 원작 배율은 대개 0.005(크기)·0.008(높이) - 대상 크기 × 배율을 곱한다. boundObject를 주지 않으면 예전처럼 1배.
+    const fsd = e.FlexShapeDefinition, bo = sys.opts.boundObject;
+    if (fsd && bo && fsd.scaleEmitOffsetByBoundObjectSize) shape.offset = lolV.mul(shape.offset, bo.size * fsd.scaleEmitOffsetByBoundObjectSize);
     const local = lolV.add(emitPos, lolV.mul(shape.offset, sysScale));
     let vel = lolVfxSample(e.birthVelocity, phase, (i) => r3[i], [0, 0, 0]);
     if (e.flexBirthVelocity) { const fv = this.flex(e.flexBirthVelocity), m = lolVfxSample(e.flexBirthVelocity.mValue, phase, null, [0, 0, 0]); vel = lolV.mul(lolV.add(vel, lolV.mul(m, fv)), 1 + fv); }
@@ -372,6 +376,10 @@ class LolVfxEmitter {
     const acc = lolVfxMat3Apply(shape.rot, lolVfxSample(e.birthAcceleration, phase, () => Math.random(), [0, 0, 0]));
     let bscale = lolVfxSample(e.birthScale0, phase, () => Math.random(), [1, 1, 1]);
     if (e.flexScaleBirthScale) { const k = this.flex(e.flexScaleBirthScale) * (e.flexScaleBirthScale.mValue || 0); if (k > 0) bscale = lolV.mul(bscale, k); }
+    if (fsd && bo) {
+      if (fsd.scaleBirthScaleByBoundObjectSize) bscale = lolV.mul(bscale, bo.size * fsd.scaleBirthScaleByBoundObjectSize);
+      if (fsd.scaleBirthScaleByBoundObjectHeight) bscale = lolV.mul(bscale, bo.height * fsd.scaleBirthScaleByBoundObjectHeight);
+    }
     // 생성 좌표계: 태어날 때의 시스템 위치(+ isLocalOrientation이면 붙은 대상의 방향)
     const frameRot = e.isLocalOrientation ? sys.rot.slice() : LOL_VFX_I3;
     const p = {
@@ -762,7 +770,7 @@ class LolVfxSystem {
       if (!def) continue;
       const mgr = this.manager;
       const getter = () => ({ position: mgr.fromLol(p.world || p.spawnPos), quaternion: null });
-      const child = mgr.spawn(def, { attach: onDeath ? null : getter, position: onDeath ? mgr.fromLol(p.world || p.spawnPos) : undefined, rotLol: this.rot, meshOwner: this.opts.meshOwner, attachModel: this.opts.attachModel, scale: this.scale, flex: [0, 0, 0] }); // 자식은 flex 값을 받지 않는다(문서)
+      const child = mgr.spawn(def, { attach: onDeath ? null : getter, position: onDeath ? mgr.fromLol(p.world || p.spawnPos) : undefined, rotLol: this.rot, meshOwner: this.opts.meshOwner, attachModel: this.opts.attachModel, scale: this.scale, flex: [0, 0, 0], boundObject: this.opts.boundObject }); // 자식은 flex 값을 받지 않는다(문서)
       if (!onDeath) p.child = child;
     }
   }
