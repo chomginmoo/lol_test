@@ -8624,6 +8624,27 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   gwen_base_ba_atkswipe02_a: () => _vexPre(lolMeshBand(25, 80, 85, -85, 24, 12), [0, 180, 0]),
   gwen_base_ba_atkswipe03_a: () => _vexPre(lolMeshBand(20, 85, -110, 110, 28, 12), [0, 180, 0]),
 });
+// 163차: 모데카이저(원작 정의 + 손으로 쓴 정의 - tools/mordekaiser_vfx_authored.py). .scb는 공개되지 않아 근사 모양.
+// 크기: 패시브 오라 반경 325(위키) - 공식 P1 영상의 반투명 초록 돔이 반경 약 340, 높이는 낮다(위에서 보면 타원 띠).
+// 돔(위가 뚫린 그릇을 엎은 모양): 아래 반지름 R(y 0) → 위 0.35R(y H), u = 둘레, v = 위 0 → 아래 1, 위로 갈수록 투명
+const _mordeDome = (R, H) => _lolMeshGrid(6, 64, (a, b) => {
+  const ang = a * Math.PI * 2, r = R * (0.35 + 0.65 * Math.sin(b * Math.PI * 0.5)), y = H * Math.cos(b * Math.PI * 0.5);
+  return { p: [Math.sin(ang) * r, y, Math.cos(ang) * r], uv: [a, b], a: Math.pow(b, 4) }; // 위에서 보면 가운데가 비치고 테두리가 진하다(공식 P1 영상)
+});
+Object.assign(LOL_VFX_MESH_SHAPES, {
+  mordekaiser_passive_cyclone: () => _mordeDome(360, 150), // ×0.95·1.5(CycloneDark) → 반경 340, 높이 225
+  mordekaiser_passive_cyclone_b: () => _mordeDome(370, 70), // 가장자리 가시 소용돌이(×1.1)
+  mordekaiser_passive_ring: () => lolMeshRing(320, 370, 64), // 바닥 테두리
+  mordekaiser_passive_rippleedge: () => lolMeshFrustum(355, 372, 60, 64), // ×1.15 바깥 물결 벽
+  // 오라 안 바닥 구덩이(Passive_Pit_B·Pit_A_Cap)는 원작이 스텐실로 바닥을 파내 그린다 - 이 엔진은 스텐실을 못 그려 불투명한 원판만 남아서 모양을 두지 않는다(그리지 않음)
+  // 흩날리는 쇳조각(공식 P1 영상의 푸른 삼각 조각, ×0.5 → 약 25)
+  mordekaiser_base_w_active_piece1: () => _lolMeshGrid(1, 1, (a, b) => ({ p: [(a - 0.5) * 50 * (1 - b), 0, (b - 0.5) * 50], uv: [a, b] })),
+  mordekaiser_base_w_aura_ring_mesh: () => lolMeshFrustum(60, 64, 24, 40), // 몸 둘레 쇠 고리(×2.5)
+  mordekaiser_base_r_smoke_a: () => lolMeshFrustum(250, 120, 700, 32), // W 불기둥(×0.22·0.32 → 반경 55, 높이 225 - 공식 W1 영상)
+  // 평타 휘두름(손으로 쓴 정의): 앞 반원 띠, 몸 높이 100, 반경 40 → 230(평타 사거리 175 + 몸)
+  mordekaiser_ha_swipe_l2r: () => lolMeshBand(40, 230, -100, 100, 24, 100),
+  mordekaiser_ha_swipe_r2l: () => lolMeshBand(40, 230, 100, -100, 24, 100),
+});
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
   if (!path) return null;
@@ -14767,6 +14788,7 @@ class CharacterController {
       if (this._sett.rSeq) this._settEndR(this._sett.rSeq, true);
     }
     if (this._morde?.isInDeathRealm) this._mordeEndDeathRealm('champion-switch');
+    if (typeof this._mordeLolStopAll === 'function') this._mordeLolStopAll(); // 163차: 패시브 오라·W 보호막 이펙트
     // 죽음의 세계 크기 변화(0.25초)가 진행 중이면 즉시 원래 크기로 맞춘다.
     if (this._morde?.rSize && typeof this._mordeTickSizeAnim === 'function') { this._morde.rSize.selfTo = 1; this._morde.rSize.targetTo = 1; this._morde.rSize.start = -1e9; this._mordeTickSizeAnim(); }
     // 버그 수정(위와 동일 - "챔피언 교체 후 이전 챔피언 투사체" 문제):
@@ -15869,6 +15891,7 @@ class CharacterController {
     // R(죽음의 세계) 상태 머신 tick - 세트 R(_settUpdateR)과 동일한 패턴으로
     // 매 프레임 지속시간 만료/대상 사망을 감지한다(위 _mordeUpdateR 정의 참고).
     if (this.championId === 'mordekaiser') this._mordeUpdateR();
+    if (this.championId === 'mordekaiser' && typeof mordeLolVfxTick === 'function') mordeLolVfxTick(this); // 163차: 원작 이펙트 읽기·애니메이션 이벤트(평타 휘두름·철퇴 빛·발자국)
     // Alpha Strike(마스터 이 Q) 상태 머신 - setTimeout이 아니라 매 프레임
     // dt로 진행한다(요청 문서 1 섹션 5). masteryi가 아니거나 Q가 진행 중이
     // 아니면 내부에서 즉시 return.
@@ -16964,6 +16987,7 @@ CharacterController.prototype._onBasicAttackHit = function(target, overrideId, w
       let bonusDealt = 0;
       if (bonus > 0 && !target.isTurret) bonusDealt = applyDamage(target, { rawDamage: bonus, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, magicPenPercent: this.magicPenPercent, isBasicAttack: true, isOnHitBonus: true, isAbility: false, source: this }) || 0; // 91차: 평타 추가 피해로 분류
       this._mordeOnDealtHit(target, aaDealt + bonusDealt); // 실제 입힌 피해 기준
+      if (typeof _mordeLolPlay === 'function') { this._mordeLolBaN = (this._mordeLolBaN || 0) + 1; _mordeLolPlay(this, this._mordeLolBaN % 2 ? 'Mordekaiser_Base_BA_tar_L2R' : 'Mordekaiser_Base_BA_tar_R2L', 'unit', { unit: target }); } // 163차: 평타 적중
     }
     if (this.championId === 'chogath') {
       this._chogathEOnHit(target); // E 활성화 중이면 이 평타에 가시 피해 추가
@@ -18975,10 +18999,11 @@ CharacterController.prototype._castQ = function(mouseWorldPoint, free = false) {
     else key = localDir.z > 0 ? 'qForward' : 'qBack';
 
     const castPos = this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0));
+    if (this.championId === 'mordekaiser' && typeof this._mordeQTelegraph === 'function') this._mordeQTelegraph(dir); // 163차: 철퇴가 떨어질 자리 예고(원작 Q_IndicatorTrap)
     this.runAction(key, STATE.Q_CAST, {
       faceDir: dir,
       onFire: () => {
-        vfx.spawn('q', castPos.clone().addScaledVector(dir, 1.2), dir);
+        if (!(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('q', castPos.clone().addScaledVector(dir, 1.2), dir); // 163차: 모데카이저는 _mordeQOnCast의 원작 형식 이펙트
         if (this.championId === 'mordekaiser') {
           // 모데카이저 Q(말살)는 스킬샷이 아니라 "지정한 지점"에 내리찍는
           // 지역 판정(Point-target Area)이다 - 직선이 아니라 사거리 안에서
@@ -19113,7 +19138,7 @@ CharacterController.prototype._castW = function(mouseWorldPoint, free = false) {
       // (mordekaiser.js)가 구현 완료했다(과거 "TODO - 애니메이션만 재생"
       // 문서화가 실제 구현 뒤 갱신되지 않고 남아 있었음) - 회복 이벤트는
       // vfx.spawn과 같은 프레임(클립 종료를 기다리지 않음)에서 즉시 발동된다.
-      vfx.spawn('w', this.root.position.clone());
+      if (!(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('w', this.root.position.clone()); // 163차: 모데카이저는 _mordeWOnRecast의 원작 W_Shield_Consume
       if (this.championId === 'mordekaiser') this._mordeWOnRecast();
       const moving = !!this.targetPos;
       const clipName = moving ? (recastClips.move || recastClips.idle) : (recastClips.idle || recastClips.move);
@@ -19571,7 +19596,7 @@ CharacterController.prototype._castE = function(mouseWorldPoint, free = false) {
       faceDir: facing,
       dataOverride: clipsOverride ? { ...data, clips: clipsOverride } : undefined,
       onFire: () => {
-        if (this.championId !== 'darius') vfx.spawn('e', this.root.position.clone().addScaledVector(facing || new THREE.Vector3(0,0,1), 1.5)); // 114차: 다리우스는 끌려오는 적마다 원작 이펙트(_dariusEOnCast)
+        if (this.championId !== 'darius' && !(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('e', this.root.position.clone().addScaledVector(facing || new THREE.Vector3(0,0,1), 1.5)); // 163차: 모데카이저는 아래 원작 형식 이펙트 // 114차: 다리우스는 끌려오는 적마다 원작 이펙트(_dariusEOnCast)
         // 버그 수정(논타겟 스킬 Hit Detection): 다리우스 E(포획)는 직선
         // 스킬샷이라 "지금 currentTarget이 잠겨있는가"가 아니라 실제
         // 조준 방향(마우스 방향, 없으면 현재 정면)에 실제로 걸리는 첫 대상을
@@ -19600,7 +19625,20 @@ CharacterController.prototype._castE = function(mouseWorldPoint, free = false) {
           const origin = mordeEOrigin || this.root.position.clone();
           // 손아귀 예고: 판정 직사각형(지정 지점에서 모데카이저 쪽으로 길이 800·폭 200)을 판정까지 표시한다.
           // PC 위키: 손아귀는 적 시야 안으로 300 이상 들어와야 적에게 보인다(visibility insetLol 300).
-          if (typeof skillTelegraphs !== 'undefined') {
+          // 163차: 원작 형식 이펙트 - 손 빛(E_HandGlow)·발밑(E_Cast_Ground)·구덩이(E_aoe, 판정 직사각형 가운데), 판정 때 끝 폭발(E_aoe_Splash)과
+          //   모데카이저 쪽으로 날아오는 혼(E_Spirit). 나오면 예전 직사각형 예고는 그리지 않는다.
+          const lolE = typeof _mordeLolPlay === 'function' && _mordeLolPlay(this, 'Mordekaiser_Base_E_HandGlow', 'bone', { bone: 'L_Buffbone_Glb_Hand_Loc' });
+          if (lolE) {
+            const lenW = lolRangeToWorld(cd.E.areaLength || 800), far = dist + lolRangeToWorld(cd.E.areaFarExtra || 0);
+            const back = dir.clone().negate(), farPt = origin.clone().addScaledVector(dir, far);
+            _mordeLolPlay(this, 'Mordekaiser_Base_E_Cast_Ground', 'fixed', { position: origin, dir });
+            _mordeLolPlay(this, 'Mordekaiser_Base_E_aoe', 'fixed', { position: origin.clone().addScaledVector(dir, far - lenW * 0.5), dir: back });
+            this._champTimeout(() => {
+              _mordeLolPlay(this, 'Mordekaiser_Base_E_aoe_Splash', 'fixed', { position: farPt, dir: back });
+              _mordeLolPlay(this, 'Mordekaiser_Base_E_Spirit', 'path', { position: farPt, to: origin.clone().addScaledVector(dir, far - lenW), speed: lolRangeToWorld(3200), stopAfter: 0.3 });
+            }, (cd.E.effectDelaySec ?? 0.5) * 1000);
+          }
+          if (!lolE && typeof skillTelegraphs !== 'undefined') {
             const lenW = lolRangeToWorld(cd.E.areaLength || 800);
             const start = origin.clone().addScaledVector(dir, dist - lenW);
             skillTelegraphs.spawn({ shape: 'rect', center: start, dir: dir.clone(), length: cd.E.areaLength || 800, width: cd.E.areaWidth || 200, duration: cd.E.effectDelaySec ?? 0.5, color: 0x5dff7a, team: this.team, owner: this, visibility: { insetLol: 300 }, opacity: 0.55, pulse: true });
@@ -19871,7 +19909,7 @@ CharacterController.prototype._castR = function(free = false) {
       if (this.championId === 'garen' && typeof this._garenFxPlay === 'function') this._garenFxPlay('rCast'); // 115차: 손 금빛 섬광
       this.runAction('rCast', STATE.R_CAST, {
         onFire: () => {
-          if (this.championId !== 'darius' && this.championId !== 'garen') vfx.spawn('r', this.root.position.clone()); // 114차: 다리우스는 _dariusROnHit에서 원작 이펙트(115차: 가렌도 _garenROnHit)
+          if (this.championId !== 'darius' && this.championId !== 'garen' && !(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('r', this.root.position.clone()); // 163차: 모데카이저는 _mordeROnHit // 114차: 다리우스는 _dariusROnHit에서 원작 이펙트(115차: 가렌도 _garenROnHit)
           if (lockedRTarget && lockedRTarget.hp > 0) {
             if (this.championId === 'garen') { this._garenROnHit(lockedRTarget); debugSkillHit('Garen R', lockedRTarget); }
             else if (this.championId === 'darius') { this._dariusROnHit(lockedRTarget); debugSkillHit('Darius R', lockedRTarget); this._dariusRQeLockUntil = performance.now() + 250; }
@@ -20062,6 +20100,7 @@ CharacterController.prototype._die = function() {
     if (this.championId === 'mordekaiser' && this._morde && this._morde.isInDeathRealm) {
       this._mordeEndDeathRealm('self-death');
     }
+    if (this.championId === 'mordekaiser' && typeof this._mordeLolStopAll === 'function') this._mordeLolStopAll(); // 163차
     if (this.championId === 'yone' && this._yone && this._yone.eSpirit) {
       this._yoneCleanupSpiritVisuals();
       this._yone.eSpirit = null;
@@ -27386,6 +27425,15 @@ function leesinOmnivampOnDamage(source, target, dealt, result) {
 }
 
 /* ===== src/champions/mordekaiser.js ===== */
+// 163차: 원작 형식 이펙트(mordekaiser_lol_vfx.js) - 읽혔으면 true, 못 읽었으면 예전 단순 이펙트를 그린다
+function _mordeLolPlay(c, name, at, opts) { return typeof mordeLolPlay === 'function' && mordeLolPlay(c, name, at, opts); }
+function _mordeLolOn() { return typeof mordeLolVfxActive === 'function' && mordeLolVfxActive(); }
+function _mordeLolStop(c, key, hard) { if (typeof mordeLolStop === 'function') mordeLolStop(c, key, hard); }
+// 사망·챔피언 교체: 오래 가는 이펙트(패시브 오라·W 보호막·R 세계 빛)를 끈다
+CharacterController.prototype._mordeLolStopAll = function() {
+  for (const k of ['pAura', 'wShield', 'rAuraSelf', 'rAuraVictim']) _mordeLolStop(this, k, true); // 수명이 끝없는 입자가 있어 바로 지운다
+};
+
 // Extracted from CharacterController: _mordeOnDealtHit
 // 패시브(암흑 탄생) 중첩 + W(불멸) 잠재 보호막 저장. dealt는 실제로 입힌 피해(방어 적용 후).
 // PC 위키: 중첩은 "적 챔피언/대형 몬스터를 평타·기본 스킬로 맞힐 때마다" 1, 4초 지속(적중 시 갱신), 최대 3.
@@ -27402,6 +27450,8 @@ CharacterController.prototype._mordeOnDealtHit = function(target, dealt, opts = 
       this._morde.hitStacks = Math.min(p.hitsForAura, (this._morde.hitStacks || 0) + 1);
       this._morde.stacksExpireAt = now + (p.stackDuration || 4) * 1000;
       if (this._morde.hitStacks >= p.hitsForAura) {
+        // 163차: 오라가 새로 켜질 때 원작 오라(Passive_buf_AOE - 반투명 초록 돔·쇳조각)
+        if (!(now < (this._morde.auraExpiresAt || 0)) && _mordeLolPlay(this, 'Mordekaiser_Base_Passive_buf_AOE', 'model', { key: 'pAura' })) { /* 3번째 적중 섬광(Passive_Hit_Streak)은 원작 텍스처가 사각형으로 보여 쓰지 않는다 */ }
         this._morde.auraExpiresAt = this._morde.stacksExpireAt;
         this._morde.auraCenter = target;
       }
@@ -27417,7 +27467,12 @@ CharacterController.prototype._mordePassiveAuraTick = function(dt) {
     const cd = this._champData();
     if (!cd || this.championId !== 'mordekaiser') return;
     const p = cd.passive;
-    if (performance.now() >= this._morde.auraExpiresAt) return;
+    if (performance.now() >= this._morde.auraExpiresAt) {
+      // 163차: 오라가 꺼지면 원작 끝 이펙트(Passive_Buff_End - 돔이 줄어들며 사라짐)
+      // 오라 입자는 수명이 끝없는(-1) 것이라 바로 지운다(hard)
+      if (typeof mordeLolHasKey === 'function' && mordeLolHasKey(this, 'pAura')) { _mordeLolStop(this, 'pAura', true); _mordeLolPlay(this, 'Mordekaiser_Base_Passive_Buff_End', 'unit'); }
+      return;
+    }
     this._morde._auraAccum = (this._morde._auraAccum || 0) + dt;
     const tick = p.auraTickSec || 1;
     // 대상 최대 체력 1%→5%(레벨 비례, 선형 보간 - 곡선 미공개).
@@ -27436,6 +27491,13 @@ CharacterController.prototype._mordePassiveAuraTick = function(dt) {
   
 };
 
+// 163차: Q 이펙트 자리(LoL 단위) - 공식 Q1 영상에서 철퇴 머리가 땅에 닿는 곳(모데카이저 앞 약 430). 예고 판의 가운데는 사거리의 반.
+const MORDE_LOL_Q_IMPACT_DIST = 430;
+CharacterController.prototype._mordeQTelegraph = function(dir) {
+  const q = this._champData().Q;
+  _mordeLolPlay(this, 'Mordekaiser_Base_Q_IndicatorTrap', 'fixed', { position: this.root.position.clone().addScaledVector(dir, lolRangeToWorld(q.range * 0.5)), dir });
+};
+
 // Extracted from CharacterController: _mordeQOnCast
 CharacterController.prototype._mordeQOnCast = function(origin, dir) { 
     const cd = this._champData(); if (!cd) return;
@@ -27452,8 +27514,12 @@ CharacterController.prototype._mordeQOnCast = function(origin, dir) {
       const t = Math.max(0, Math.min(1, along / Math.max(qRange, 1e-6)));
       return lateral <= lolRangeToWorld(wStart + (wEnd - wStart) * t) * 0.5 + getCollisionRadius(unit);
     }).map((unit) => ({ unit }));
+    // 163차: 내려찍기(손으로 쓴 Q_Impact - 별 모양 청록 섬광·바닥 금). 대상이 하나면 더 큰 Q_Impact_Mega(원작 단일 대상 강화)
+    const impactAt = origin.clone().addScaledVector(dir, Math.min(qRange, lolRangeToWorld(MORDE_LOL_Q_IMPACT_DIST)));
+    _mordeLolPlay(this, hits.length === 1 ? 'Mordekaiser_Base_Q_Impact_Mega' : 'Mordekaiser_Base_Q_Impact', 'fixed', { position: impactAt, dir });
     if (!hits.length) { debugSkillMiss('Mordekaiser Q', 'no target in impact area'); return; }
     const isSingle = hits.length === 1;
+    for (const h of hits) _mordeLolPlay(this, isSingle ? 'Mordekaiser_Base_Q_Hit_Empowered' : 'Mordekaiser_Base_Q_Hit', 'unit', { unit: h.unit });
     // 챔피언 레벨(스킬 레벨과 별개) 보너스 고정 피해 - 10레벨부터 매
     // 레벨 +5, 18레벨에 45로 최대. base와 함께 더해서 단일 대상 배율에도
     // 같이 곱해지도록 한다(요청에서 준 "최대 마법피해"의 +67.5=45×1.5와
@@ -27484,7 +27550,7 @@ CharacterController.prototype._mordeCastW = function(free) {
       // 재시전(2타): 남은 보호막을 즉시 회복으로 전환.
       this._mordeWOnRecast();
       this._morde.wShieldActiveUntil = 0;
-      vfx.spawn('w', this.root.position.clone());
+      if (!_mordeLolOn()) vfx.spawn('w', this.root.position.clone()); // 163차: 원작 이펙트는 _mordeWOnRecast
       // 요청: 모데카이저 W는 모션 없이 효과만 발동한다 - 캐릭터 애니메이션을
       // 재생하지 않는다(이펙트/게임로직은 그대로 유지).
       debugSkillHit('Mordekaiser W (재시전 - 회복)', this);
@@ -27494,7 +27560,7 @@ CharacterController.prototype._mordeCastW = function(free) {
     this._mordeWOnCast();
     this._morde.wShieldActiveUntil = now + w.shieldDecayDuration * 1000;
     this._morde.wRecastReadyAt = now + (w.recastMinDelaySec ?? 0.5) * 1000;
-    vfx.spawn('w', this.root.position.clone());
+    if (!_mordeLolOn()) vfx.spawn('w', this.root.position.clone()); // 163차: 원작 이펙트는 _mordeWOnCast
     // 요청: 모데카이저 W는 모션 없이 효과만 발동한다 - 캐릭터 애니메이션을
     // 재생하지 않는다(보호막 전환 등 게임로직은 그대로 유지).
     debugSkillHit('Mordekaiser W (보호막 전환)', this);
@@ -27512,6 +27578,8 @@ CharacterController.prototype._mordeWOnCast = function() {
     addShield(this, 'mordeW', shieldAmt, w.shieldDecayDuration, { decay: true });
     this._morde.dealtBank = 0;
     this._morde.shieldStartAmount = shieldAmt;
+    // 163차: 원작 W_Shields(몸을 덮는 초록 빛·가슴 섬광·투구 불꽃) - 보호막이 줄어드는 시간 동안
+    _mordeLolPlay(this, 'Mordekaiser_Base_W_Shields', 'model', { key: 'wShield', stopAfter: w.shieldDecayDuration });
   
 };
 
@@ -27521,6 +27589,9 @@ CharacterController.prototype._mordeWOnRecast = function() {
     const w = cd.W;
     const lvl = Math.max(1, this.skillLevels.W || 1);
     const wPortion = removeShield(this, 'mordeW'); // W 보호막 남은 몫만 회복으로 전환(제거)
+    // 163차: 원작 W_Shield_Consume(몸에서 터지는 초록 빛·빛살·치유 물결)
+    _mordeLolStop(this, 'wShield', false);
+    _mordeLolPlay(this, 'Mordekaiser_Base_W_Shield_Consume', 'model');
     const heal = wPortion * (skillVal(w.recastHealPercentByLevel, lvl) / 100);
     // 공용 회복 배율(정령의형상 증폭 + 그리버스 감소) - 보호막을 체력으로
     // "전환"하는 것도 결과적으로는 체력 회복이라 적용 대상이다(보호막
@@ -27620,12 +27691,23 @@ CharacterController.prototype._mordeROnHit = function(target) {
     this.realmId = realmId;
     target.realmId = realmId;
     showDeathRealmBoundary(realm.center, realm.radius);
+    // 163차: 시전(R_Cast) → 혼령 탄(R_Wraith, 대상까지) → 적중 섬광(R_Wraith_Impact) → 두 챔피언을 비추는 청록 빛(세계가 끝날 때까지)
+    if (_mordeLolPlay(this, 'Mordekaiser_Base_R_Cast', 'unit')) {
+      const from = this.root.position.clone(), to = getWorldPosition(target) || from;
+      const travel = Math.max(0.08, Math.min(0.35, from.distanceTo(to) / lolRangeToWorld(MORDE_LOL_R_WRAITH_SPEED)));
+      _mordeLolPlay(this, 'Mordekaiser_Base_R_Wraith', 'path', { position: from, toUnit: target, speed: lolRangeToWorld(MORDE_LOL_R_WRAITH_SPEED), stopAfter: travel });
+      this._champTimeout(() => { if (this._morde.rTarget === target) _mordeLolPlay(this, 'Mordekaiser_Base_R_Wraith_Impact', 'unit', { unit: target }); }, travel * 1000);
+      _mordeLolPlay(this, 'Mordekaiser_Base_R_Morde_Aura_Self', 'unit', { key: 'rAuraSelf' });
+      _mordeLolPlay(this, 'Mordekaiser_Base_R_Victim_Aura_Enemy', 'unit', { unit: target, key: 'rAuraVictim' });
+    }
     activateDeathRealmAtmosphere();
     this._mordeGhostOutsiders();
     const szPct = (r.sizeStealPercent != null ? r.sizeStealPercent : 10) / 100; // PC 위키: 자기 크기 +10%, 대상 자기 크기 -10%
     this._mordeStartSizeAnim(target, 1 + szPct, 1 - szPct);
     console.log('[MORDE R] Death Realm 진입', { target: unitLabel(target), durationSec: r.duration, realmId, steal });
 };
+
+const MORDE_LOL_R_WRAITH_SPEED = 2500; // 163차: 혼령 탄 속도(LoL 단위/초) - 공식 R1 영상에서 약 0.1초에 대상에 닿는다 [추정]
 
 // 대상 쪽 능력치 증감(sign=-1 훔침, +1 돌려줌). 최대 체력은 호출부가 따로 다룬다.
 CharacterController.prototype._mordeApplyStealToTarget = function(target, steal, sign) {
@@ -27724,6 +27806,10 @@ CharacterController.prototype._mordeEndDeathRealm = function(reason) {
     if (target) target.realmId = 'main';
     removeDeathRealm(realmId);
     hideDeathRealmBoundary();
+    // 163차: 세계 빛을 끄고, 살아 있는 쪽은 하늘로 솟는 청록 빛줄기로 돌아온다(원작 R_Morde_Exit·R_Victim_Exit)
+    _mordeLolStop(this, 'rAuraSelf', true); _mordeLolStop(this, 'rAuraVictim', true); // 빛 입자 수명이 60초라 바로 지운다(나오는 빛줄기가 덮는다)
+    if (this.hp > 0) _mordeLolPlay(this, 'Mordekaiser_Base_R_Morde_Exit', 'unit');
+    if (target && target.hp > 0 && !target.destroyed) _mordeLolPlay(this, 'Mordekaiser_Base_R_Victim_Exit', 'unit', { unit: target });
     deactivateDeathRealmAtmosphere();
     clearDeathRealmGhosts();
     // 83차(PC 위키): 모데카이저는 효과가 끝나면 0.25초에 걸쳐 작아진다 - 대상이 안에서 죽어 능력치를 들고 있으면
@@ -27762,6 +27848,125 @@ CharacterController.prototype._mordeUpdateR = function() {
     this._mordeGhostOutsiders();
 };
 
+
+/* ===== src/champions/mordekaiser_lol_vfx.js ===== */
+/* mordekaiser_lol_vfx.js — 163차: 모데카이저 스킬 이펙트를 원작 형식(VfxSystemDefinitionData)으로 재생한다(그웬 gwen_lol_vfx.js와 같은 구조)
+ * 데이터: assets/lolvfx/data/mordekaiser_skin0.json (tools/mordekaiser_vfx_authored.py)
+ *   - 원작 정의 12개(CommunityDragon skins/skin0.bin): 패시브 오라·끝, W 보호막·회복, Q·R 철퇴 빛, 죽음.
+ *   - 손으로 쓴 정의(원작 이름·원작 텍스처, 공식 영상 보고 맞춤): Q 예고·내려찍기·적중, E 구덩이·혼, R 시전·혼령 탄·적중·세계 안 빛·나올 때, 평타.
+ *   - 메시(.scb)는 공개되지 않아 근사 모양(src/vfx/lol_vfx_meshes.js mordekaiser_*).
+ * 온라인: mordekaiserLolFxNet.play/stop을 연출 함수 복제(net_session.js NET_FX_METHODS)로 보낸다.
+ * 원작 데이터를 못 읽으면 예전 단순 이펙트가 그대로 나온다.
+ */
+const MORDE_LOL_VFX_URL = 'assets/lolvfx/data/mordekaiser_skin0.json';
+const mordeLolVfx = { state: 'idle', promise: null, events: {} };
+function mordeLolVfxActive() { return mordeLolVfx.state === 'ready' && typeof lolVfx !== 'undefined' && !!lolVfx; }
+function mordeLolVfxLoad() {
+  if (mordeLolVfx.promise) return mordeLolVfx.promise;
+  if (typeof fetch !== 'function' || typeof lolVfx === 'undefined' || !lolVfx) return Promise.resolve(false);
+  mordeLolVfx.state = 'loading';
+  mordeLolVfx.promise = fetch(MORDE_LOL_VFX_URL).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((d) => {
+    lolVfx.register(JSON.stringify(d.vfx));
+    const ev = {};
+    for (const [clip, list] of Object.entries(d.animEvents || {})) ev[clip.toLowerCase().replace(/\.anm$/, '')] = list;
+    // 평타 클립 이름이 원작 이벤트 표와 다르다(GLB: AutoAttack1.anm·Crit) - 같은 휘두름을 쓴다
+    if (ev.attack1_fast && !ev.autoattack1) ev.autoattack1 = ev.attack1_fast;
+    if (ev.attack2 && !ev.crit) ev.crit = ev.attack2;
+    mordeLolVfx.events = ev;
+    if (typeof lolVfx.preloadTextures === 'function') lolVfx.preloadTextures(Object.keys(d.vfx)); // 처음 쓸 때 텍스처를 받느라 늦게 보이지 않게
+    mordeLolVfx.state = 'ready';
+    console.log('[Mordekaiser VFX] 원작 형식 이펙트 정의를 읽었다:', Object.keys(d.vfx).length);
+    return true;
+  }).catch((err) => { mordeLolVfx.state = 'failed'; console.warn('[Mordekaiser VFX] 이펙트 정의를 못 읽어 단순 이펙트를 쓴다:', err && err.message); return false; });
+  return mordeLolVfx.promise;
+}
+function mordeLolBone(c, name) {
+  if (!c || !c.model || !name) return null;
+  const cache = c._mordeLolBones || (c._mordeLolBones = new Map()), k = String(name).toLowerCase();
+  if (cache.has(k)) return cache.get(k);
+  let hit = null; c.model.traverse((o) => { if (!hit && o.name && o.name.toLowerCase() === k) hit = o; });
+  cache.set(k, hit);
+  return hit;
+}
+const _mordeLolUp = new THREE.Vector3(0, 0, 1);
+function _mordeLolDirQuat(dir, fallback) {
+  const d = dir ? new THREE.Vector3(dir.x, 0, dir.z) : null;
+  return d && d.lengthSq() > 1e-8 ? new THREE.Quaternion().setFromUnitVectors(_mordeLolUp, d.normalize()) : (fallback ? fallback.clone() : new THREE.Quaternion());
+}
+// 이펙트 하나. at: 'unit'(opts.unit 또는 모데카이저를 따라감) | 'model'(unit + 몸에 그리는 이펙트) | 'bone'(opts.bone 뼈) | 'fixed'(opts.position·opts.dir)
+//   | 'path'(opts.position에서 opts.to 또는 opts.dir 쪽으로 opts.speed(월드/초)로 opts.length만큼, opts.toUnit이면 그 유닛을 쫓는다)
+function mordeLolFx(c, name, at = 'unit', opts = {}) {
+  if (!mordeLolVfxActive() || !c || !c.root) return null;
+  try {
+    let attach = null, position, quaternion, visible = null, attachModel = null;
+    const u = opts.unit || c;
+    if (at === 'unit' || at === 'model') {
+      attach = () => { const p = getWorldPosition(u) || c.root.position; return { position: p, quaternion: (u.root || u.mesh || c.root).quaternion }; };
+      visible = () => !(u.root && u.root.visible === false) && !(u.mesh && u.mesh.visible === false);
+      if (at === 'model') attachModel = u.model || null;
+    } else if (at === 'bone') { // 원작 애니메이션 이벤트: 뼈(철퇴·손·발)에 붙는다. 몸 기준 뼈(Layout·Root)는 발밑·몸 방향
+      const b = /root|ground_loc|layout_loc/i.test(opts.bone || '') ? null : mordeLolBone(c, opts.bone);
+      attach = b || (() => ({ position: c.root.position, quaternion: c.root.quaternion }));
+      attachModel = c.model || null;
+    } else if (at === 'path') {
+      const start = (opts.position || c.root.position).clone(), t0 = performance.now(), p = new THREE.Vector3();
+      const speed = opts.speed || lolRangeToWorld(1800), q = new THREE.Quaternion(), tu = opts.toUnit || null;
+      const goal = () => { const g = tu ? getWorldPosition(tu) : opts.to; return g ? new THREE.Vector3(g.x, start.y, g.z) : start.clone().addScaledVector(new THREE.Vector3(opts.dir.x, 0, opts.dir.z).normalize(), opts.length || lolRangeToWorld(800)); };
+      attach = () => {
+        const g = goal(), d = new THREE.Vector3().subVectors(g, start), len = d.length(), s = Math.min(len, speed * (performance.now() - t0) / 1000);
+        if (len > 1e-6) { d.multiplyScalar(1 / len); q.setFromUnitVectors(_mordeLolUp, d); }
+        return { position: p.copy(start).addScaledVector(d, s), quaternion: q };
+      };
+    } else {
+      position = (opts.position || c.root.position).clone();
+      quaternion = _mordeLolDirQuat(opts.dir, c.root.quaternion);
+    }
+    let boundObject = opts.boundObject || null;
+    if (!boundObject && (at === 'unit' || at === 'model') && !u._meshEntry) boundObject = u.isMinion ? { size: 90, height: 90 } : { size: 130, height: 130 };
+    const s = lolVfx.spawn(name, { attach, position, quaternion, visible, attachModel, groundY: c.root.position.y, scale: opts.scale, boundObject });
+    if (s && opts.stopAfter > 0) c._champTimeout(() => s.stop(false), opts.stopAfter * 1000);
+    if (s && opts.key) { const m = c._mordeLolKeyed || (c._mordeLolKeyed = {}); if (m[opts.key] && m[opts.key] !== s) m[opts.key].stop(false); m[opts.key] = s; }
+    return s;
+  } catch (err) { console.error('[Mordekaiser VFX] 이펙트 오류(무시):', name, err); return null; }
+}
+const mordekaiserLolFxNet = {
+  play(c, name, at, opts = {}) {
+    if (!c) return null;
+    if (!mordeLolVfxActive()) { mordeLolVfxLoad().then((ok) => { if (ok) mordeLolFx(c, name, at, opts); }); return null; } // 참가자 쪽은 처음 받을 때 읽는다
+    return mordeLolFx(c, name, at, opts) ? true : null;
+  },
+  stop(c, key, hard = false) { const m = c && c._mordeLolKeyed; if (!m || !m[key]) return; m[key].stop(!!hard); m[key] = null; },
+};
+// 원작 형식 이펙트를 냈으면 true(단순 이펙트는 건너뛴다)
+function mordeLolPlay(c, name, at, opts) {
+  mordeLolVfxLoad();
+  if (!mordeLolVfxActive()) return false;
+  mordekaiserLolFxNet.play(c, name, at, opts || {}); // 인자를 비워 두면 연출 복제가 보내지 않는다
+  return true;
+}
+function mordeLolStop(c, key, hard) { if (mordeLolVfxActive() && c && c._mordeLolKeyed && c._mordeLolKeyed[key]) mordekaiserLolFxNet.stop(c, key, !!hard); }
+function mordeLolHasKey(c, key) { return !!(c && c._mordeLolKeyed && c._mordeLolKeyed[key]); }
+// 애니메이션 이벤트(원작 애니메이션 bin): 클립이 새로 시작되면 그 클립의 이펙트를 그 프레임에 낸다.
+//   평타 Attack2·Attack1_Fast(AutoAttack1·Crit도): 철퇴 휘두름, Q Spell1: 철퇴 빛·충전, R Spell4: 철퇴 빛, W 걸음(Spell2_Walk): 발자국, Death: 죽음.
+//   각 화면이 자기 애니메이션으로 내므로 보내지 않는다(참가자 화면도 같은 동작을 튼다).
+function mordeLolVfxTick(c) {
+  if (!c || c.championId !== 'mordekaiser') return;
+  mordeLolVfxLoad();
+  if (!mordeLolVfxActive()) return;
+  const clip = String(c.currentClipKey || ''), act = c.currentAction || null, t = act && typeof act.time === 'number' ? act.time : 0;
+  const restarted = clip === c._mordeLolClip && act === c._mordeLolAct && t + 1e-4 < (c._mordeLolT || 0);
+  const changed = clip !== c._mordeLolClip || act !== c._mordeLolAct;
+  c._mordeLolClip = clip; c._mordeLolAct = act; c._mordeLolT = t;
+  if (!changed && !restarted) return;
+  const list = mordeLolVfx.events[clip.toLowerCase().replace(/\.anm$/, '')];
+  if (!list) return;
+  const token = (c._mordeLolClipToken = (c._mordeLolClipToken || 0) + 1);
+  for (const [name, frame, bone] of list) {
+    if (/emote_|recall|joke|dance|homeguard/i.test(name)) continue; // 스킬·평타·죽음만
+    c._champTimeout(() => { if (c._mordeLolClipToken === token) mordeLolFx(c, name, 'bone', { bone }); }, Math.max(0, (frame || 0) - 1) / 30 * 1000);
+  }
+}
+if (typeof window !== 'undefined') { window.mordeLolVfxActive = mordeLolVfxActive; window.mordeLolVfxLoad = mordeLolVfxLoad; window.mordeLolFx = mordeLolFx; } // 점검 도구용
 
 /* ===== src/champions/vex.js ===== */
 // 154차: 원작 이펙트(CommunityDragon 정의 - src/champions/vex_lol_vfx.js). 데이터가 없으면 false - 예전 단순 도형을 쓴다.
@@ -49319,8 +49524,8 @@ function _netDeser(v) {
 // 복제하는 연출 함수(객체 이름, 메서드 이름). 반환값(나중에 지울 손잡이)은 참가자 쪽에서는 쓰지 않는다 - 수명대로 사라진다.
 const NET_FX_METHODS = [['vfx', 'spawn'], ['vfx', 'groundShockwave'], ['vfx', 'groundShapeFlash'], ['skillTelegraphs', 'spawn'], ['skillTelegraphs', 'clearOwner'],
   ['nilahVfx2', 'playQ'], ['nilahVfx2', 'playW'], ['nilahVfx2', 'playE'], ['nilahVfx2', 'playR'], ['nilahVfx2', 'playWLoL'], ['nilahVfx2', 'playELoL'], ['nilahVfx2', 'playRLoL'],
-  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play'], ['chogathLolFxNet', 'stop'], ['aatroxLolFxNet', 'play'], ['aatroxLolFxNet', 'stop'], ['ornnLolFxNet', 'play'], ['ornnLolFxNet', 'stop'], ['vexLolFxNet', 'play'], ['vexLolFxNet', 'stop'], ['gwenLolFxNet', 'play'], ['gwenLolFxNet', 'stop'], ['ezrealLolFxNet', 'play'], ['ezrealLolFxNet', 'stop'], ['summonerFxNet', 'play']]; // 158차: 소환사 주문 이펙트 // 111차: 쉔, 113차: 초가스, 120차: 아트록스 원작 형식 이펙트
-function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null, aatroxLolFxNet: typeof aatroxLolFxNet !== 'undefined' ? aatroxLolFxNet : null, ornnLolFxNet: typeof ornnLolFxNet !== 'undefined' ? ornnLolFxNet : null, vexLolFxNet: typeof vexLolFxNet !== 'undefined' ? vexLolFxNet : null, gwenLolFxNet: typeof gwenLolFxNet !== 'undefined' ? gwenLolFxNet : null, ezrealLolFxNet: typeof ezrealLolFxNet !== 'undefined' ? ezrealLolFxNet : null, summonerFxNet: typeof summonerFxNet !== 'undefined' ? summonerFxNet : null }; }
+  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play'], ['chogathLolFxNet', 'stop'], ['aatroxLolFxNet', 'play'], ['aatroxLolFxNet', 'stop'], ['ornnLolFxNet', 'play'], ['ornnLolFxNet', 'stop'], ['vexLolFxNet', 'play'], ['vexLolFxNet', 'stop'], ['gwenLolFxNet', 'play'], ['gwenLolFxNet', 'stop'], ['ezrealLolFxNet', 'play'], ['ezrealLolFxNet', 'stop'], ['mordekaiserLolFxNet', 'play'], ['mordekaiserLolFxNet', 'stop'], ['summonerFxNet', 'play']]; // 158차: 소환사 주문 이펙트 // 111차: 쉔, 113차: 초가스, 120차: 아트록스 원작 형식 이펙트
+function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null, aatroxLolFxNet: typeof aatroxLolFxNet !== 'undefined' ? aatroxLolFxNet : null, ornnLolFxNet: typeof ornnLolFxNet !== 'undefined' ? ornnLolFxNet : null, vexLolFxNet: typeof vexLolFxNet !== 'undefined' ? vexLolFxNet : null, gwenLolFxNet: typeof gwenLolFxNet !== 'undefined' ? gwenLolFxNet : null, ezrealLolFxNet: typeof ezrealLolFxNet !== 'undefined' ? ezrealLolFxNet : null, mordekaiserLolFxNet: typeof mordekaiserLolFxNet !== 'undefined' ? mordekaiserLolFxNet : null, summonerFxNet: typeof summonerFxNet !== 'undefined' ? summonerFxNet : null }; }
 function _netFxInstall(st) {
   if (st.fxRestore) return;
   const objs = _netFxTargets();
