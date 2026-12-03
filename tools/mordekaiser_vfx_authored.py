@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""163차: 모데카이저 이펙트 데이터 만들기 - 원작 정의 12개 + 원작 텍스처로 손으로 쓴 정의.
+"""164차: 모데카이저 이펙트 데이터 만들기 - 원작 정의 12개 + 원작 텍스처로 손으로 쓴 정의.
 
 모데카이저 skin0.bin에 들어 있는 원작 정의(VfxSystemDefinitionData)는 12개뿐이다:
   패시브 오라(Passive_buf_AOE·_Ally)·끝(Passive_Buff_End)·적중(Passive_Hit_Streak·_Linger), W 보호막(W_Shields)·회복(W_Shield_Consume),

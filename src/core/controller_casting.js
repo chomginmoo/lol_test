@@ -1082,11 +1082,11 @@ CharacterController.prototype._castQ = function(mouseWorldPoint, free = false) {
     else key = localDir.z > 0 ? 'qForward' : 'qBack';
 
     const castPos = this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0));
-    if (this.championId === 'mordekaiser' && typeof this._mordeQTelegraph === 'function') this._mordeQTelegraph(dir); // 163차: 철퇴가 떨어질 자리 예고(원작 Q_IndicatorTrap)
+    if (this.championId === 'mordekaiser' && typeof this._mordeQTelegraph === 'function') this._mordeQTelegraph(dir); // 164차: 철퇴가 떨어질 자리 예고(원작 Q_IndicatorTrap)
     this.runAction(key, STATE.Q_CAST, {
       faceDir: dir,
       onFire: () => {
-        if (!(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('q', castPos.clone().addScaledVector(dir, 1.2), dir); // 163차: 모데카이저는 _mordeQOnCast의 원작 형식 이펙트
+        if (!(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('q', castPos.clone().addScaledVector(dir, 1.2), dir); // 164차: 모데카이저는 _mordeQOnCast의 원작 형식 이펙트
         if (this.championId === 'mordekaiser') {
           // 모데카이저 Q(말살)는 스킬샷이 아니라 "지정한 지점"에 내리찍는
           // 지역 판정(Point-target Area)이다 - 직선이 아니라 사거리 안에서
@@ -1221,7 +1221,7 @@ CharacterController.prototype._castW = function(mouseWorldPoint, free = false) {
       // (mordekaiser.js)가 구현 완료했다(과거 "TODO - 애니메이션만 재생"
       // 문서화가 실제 구현 뒤 갱신되지 않고 남아 있었음) - 회복 이벤트는
       // vfx.spawn과 같은 프레임(클립 종료를 기다리지 않음)에서 즉시 발동된다.
-      if (!(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('w', this.root.position.clone()); // 163차: 모데카이저는 _mordeWOnRecast의 원작 W_Shield_Consume
+      if (!(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('w', this.root.position.clone()); // 164차: 모데카이저는 _mordeWOnRecast의 원작 W_Shield_Consume
       if (this.championId === 'mordekaiser') this._mordeWOnRecast();
       const moving = !!this.targetPos;
       const clipName = moving ? (recastClips.move || recastClips.idle) : (recastClips.idle || recastClips.move);
@@ -1679,7 +1679,7 @@ CharacterController.prototype._castE = function(mouseWorldPoint, free = false) {
       faceDir: facing,
       dataOverride: clipsOverride ? { ...data, clips: clipsOverride } : undefined,
       onFire: () => {
-        if (this.championId !== 'darius' && !(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('e', this.root.position.clone().addScaledVector(facing || new THREE.Vector3(0,0,1), 1.5)); // 163차: 모데카이저는 아래 원작 형식 이펙트 // 114차: 다리우스는 끌려오는 적마다 원작 이펙트(_dariusEOnCast)
+        if (this.championId !== 'darius' && !(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('e', this.root.position.clone().addScaledVector(facing || new THREE.Vector3(0,0,1), 1.5)); // 164차: 모데카이저는 아래 원작 형식 이펙트 // 114차: 다리우스는 끌려오는 적마다 원작 이펙트(_dariusEOnCast)
         // 버그 수정(논타겟 스킬 Hit Detection): 다리우스 E(포획)는 직선
         // 스킬샷이라 "지금 currentTarget이 잠겨있는가"가 아니라 실제
         // 조준 방향(마우스 방향, 없으면 현재 정면)에 실제로 걸리는 첫 대상을
@@ -1708,7 +1708,7 @@ CharacterController.prototype._castE = function(mouseWorldPoint, free = false) {
           const origin = mordeEOrigin || this.root.position.clone();
           // 손아귀 예고: 판정 직사각형(지정 지점에서 모데카이저 쪽으로 길이 800·폭 200)을 판정까지 표시한다.
           // PC 위키: 손아귀는 적 시야 안으로 300 이상 들어와야 적에게 보인다(visibility insetLol 300).
-          // 163차: 원작 형식 이펙트 - 손 빛(E_HandGlow)·발밑(E_Cast_Ground)·구덩이(E_aoe, 판정 직사각형 가운데), 판정 때 끝 폭발(E_aoe_Splash)과
+          // 164차: 원작 형식 이펙트 - 손 빛(E_HandGlow)·발밑(E_Cast_Ground)·구덩이(E_aoe, 판정 직사각형 가운데), 판정 때 끝 폭발(E_aoe_Splash)과
           //   모데카이저 쪽으로 날아오는 혼(E_Spirit). 나오면 예전 직사각형 예고는 그리지 않는다.
           const lolE = typeof _mordeLolPlay === 'function' && _mordeLolPlay(this, 'Mordekaiser_Base_E_HandGlow', 'bone', { bone: 'L_Buffbone_Glb_Hand_Loc' });
           if (lolE) {
@@ -1992,7 +1992,7 @@ CharacterController.prototype._castR = function(free = false) {
       if (this.championId === 'garen' && typeof this._garenFxPlay === 'function') this._garenFxPlay('rCast'); // 115차: 손 금빛 섬광
       this.runAction('rCast', STATE.R_CAST, {
         onFire: () => {
-          if (this.championId !== 'darius' && this.championId !== 'garen' && !(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('r', this.root.position.clone()); // 163차: 모데카이저는 _mordeROnHit // 114차: 다리우스는 _dariusROnHit에서 원작 이펙트(115차: 가렌도 _garenROnHit)
+          if (this.championId !== 'darius' && this.championId !== 'garen' && !(this.championId === 'mordekaiser' && typeof mordeLolVfxActive === 'function' && mordeLolVfxActive())) vfx.spawn('r', this.root.position.clone()); // 164차: 모데카이저는 _mordeROnHit // 114차: 다리우스는 _dariusROnHit에서 원작 이펙트(115차: 가렌도 _garenROnHit)
           if (lockedRTarget && lockedRTarget.hp > 0) {
             if (this.championId === 'garen') { this._garenROnHit(lockedRTarget); debugSkillHit('Garen R', lockedRTarget); }
             else if (this.championId === 'darius') { this._dariusROnHit(lockedRTarget); debugSkillHit('Darius R', lockedRTarget); this._dariusRQeLockUntil = performance.now() + 250; }

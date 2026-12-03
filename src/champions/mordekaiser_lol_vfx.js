@@ -1,4 +1,4 @@
-/* mordekaiser_lol_vfx.js — 163차: 모데카이저 스킬 이펙트를 원작 형식(VfxSystemDefinitionData)으로 재생한다(그웬 gwen_lol_vfx.js와 같은 구조)
+/* mordekaiser_lol_vfx.js — 164차: 모데카이저 스킬 이펙트를 원작 형식(VfxSystemDefinitionData)으로 재생한다(그웬 gwen_lol_vfx.js와 같은 구조)
  * 데이터: assets/lolvfx/data/mordekaiser_skin0.json (tools/mordekaiser_vfx_authored.py)
  *   - 원작 정의 12개(CommunityDragon skins/skin0.bin): 패시브 오라·끝, W 보호막·회복, Q·R 철퇴 빛, 죽음.
  *   - 손으로 쓴 정의(원작 이름·원작 텍스처, 공식 영상 보고 맞춤): Q 예고·내려찍기·적중, E 구덩이·혼, R 시전·혼령 탄·적중·세계 안 빛·나올 때, 평타.

@@ -948,7 +948,7 @@ function killMinion(minion) {
   const killerChamp = lh && typeof lh._asActor === 'function' ? lh : null;
   if (killerChamp) killerChamp._asActor(() => {
     // 아리 패시브(정기 흡수) - 아리가 마지막으로 때린 미니언이 죽으면 스택 1개.
-    if (killerChamp.championId === 'ahri' && typeof killerChamp._ahriOnMinionKill === 'function') killerChamp._ahriOnMinionKill();
+    if (killerChamp.championId === 'ahri' && typeof killerChamp._ahriOnMinionKill === 'function') killerChamp._ahriOnMinionKill(minion);
     // 아이템 패시브 "수확"(수확의 낫) - 마지막으로 때린 미니언이 죽으면 골드 누적(챔피언 종류와 무관한 범용 아이템 훅).
     if (typeof itemOnMinionKillByPlayer === 'function') itemOnMinionKillByPlayer(killerChamp);
     // 바루스 패시브(살아있는 복수) - 유닛 처치 시 공격 속도.

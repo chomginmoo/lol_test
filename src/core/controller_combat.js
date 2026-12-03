@@ -225,7 +225,7 @@ CharacterController.prototype._onBasicAttackHit = function(target, overrideId, w
       let bonusDealt = 0;
       if (bonus > 0 && !target.isTurret) bonusDealt = applyDamage(target, { rawDamage: bonus, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, magicPenPercent: this.magicPenPercent, isBasicAttack: true, isOnHitBonus: true, isAbility: false, source: this }) || 0; // 91차: 평타 추가 피해로 분류
       this._mordeOnDealtHit(target, aaDealt + bonusDealt); // 실제 입힌 피해 기준
-      if (typeof _mordeLolPlay === 'function') { this._mordeLolBaN = (this._mordeLolBaN || 0) + 1; _mordeLolPlay(this, this._mordeLolBaN % 2 ? 'Mordekaiser_Base_BA_tar_L2R' : 'Mordekaiser_Base_BA_tar_R2L', 'unit', { unit: target }); } // 163차: 평타 적중
+      if (typeof _mordeLolPlay === 'function') { this._mordeLolBaN = (this._mordeLolBaN || 0) + 1; _mordeLolPlay(this, this._mordeLolBaN % 2 ? 'Mordekaiser_Base_BA_tar_L2R' : 'Mordekaiser_Base_BA_tar_R2L', 'unit', { unit: target }); } // 164차: 평타 적중
     }
     if (this.championId === 'chogath') {
       this._chogathEOnHit(target); // E 활성화 중이면 이 평타에 가시 피해 추가
@@ -1074,6 +1074,7 @@ CharacterController.prototype._beginAttackSwing = function() {
           });
           if (this.championId === 'vex') this._vexBasicAttackFx(baProj); // 154차: 원작 평타 이펙트
           if (this.championId === 'ezreal' && typeof this._ezrealBasicAttackFx === 'function') this._ezrealBasicAttackFx(baProj, !!willCrit); // 162차
+          if (this.championId === 'ahri' && typeof this._ahriBasicAttackFx === 'function') this._ahriBasicAttackFx(baProj); // 163차
         } else if (target.hp > 0) {
           this._applyMeleeBasicAttackHit(target, attackResult, overrideId, attackHand, willCrit);
         }

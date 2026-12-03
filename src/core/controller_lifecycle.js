@@ -136,7 +136,7 @@ CharacterController.prototype._die = function() {
     if (this.championId === 'mordekaiser' && this._morde && this._morde.isInDeathRealm) {
       this._mordeEndDeathRealm('self-death');
     }
-    if (this.championId === 'mordekaiser' && typeof this._mordeLolStopAll === 'function') this._mordeLolStopAll(); // 163차
+    if (this.championId === 'mordekaiser' && typeof this._mordeLolStopAll === 'function') this._mordeLolStopAll(); // 164차
     if (this.championId === 'yone' && this._yone && this._yone.eSpirit) {
       this._yoneCleanupSpiritVisuals();
       this._yone.eSpirit = null;

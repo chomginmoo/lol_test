@@ -472,7 +472,7 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   gwen_base_ba_atkswipe02_a: () => _vexPre(lolMeshBand(25, 80, 85, -85, 24, 12), [0, 180, 0]),
   gwen_base_ba_atkswipe03_a: () => _vexPre(lolMeshBand(20, 85, -110, 110, 28, 12), [0, 180, 0]),
 });
-// 163차: 모데카이저(원작 정의 + 손으로 쓴 정의 - tools/mordekaiser_vfx_authored.py). .scb는 공개되지 않아 근사 모양.
+// 164차: 모데카이저(원작 정의 + 손으로 쓴 정의 - tools/mordekaiser_vfx_authored.py). .scb는 공개되지 않아 근사 모양.
 // 크기: 패시브 오라 반경 325(위키) - 공식 P1 영상의 반투명 초록 돔이 반경 약 340, 높이는 낮다(위에서 보면 타원 띠).
 // 돔(위가 뚫린 그릇을 엎은 모양): 아래 반지름 R(y 0) → 위 0.35R(y H), u = 둘레, v = 위 0 → 아래 1, 위로 갈수록 투명
 const _mordeDome = (R, H) => _lolMeshGrid(6, 64, (a, b) => {

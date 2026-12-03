@@ -1,4 +1,4 @@
-// 163차: 모데카이저 이펙트를 실제 속도로 녹화(gwen_vfx_video.js와 같은 방식) - 공식 스킬 영상(ability_0082_*.webm)과 같은 크기(1056×720).
+// 164차: 모데카이저 이펙트를 실제 속도로 녹화(gwen_vfx_video.js와 같은 방식) - 공식 스킬 영상(ability_0082_*.webm)과 같은 크기(1056×720).
 // 모데카이저는 원점, 대상은 앞(+z). 사용법: THREE_DIR=<three package> node tools/e2e_glb/mordekaiser_vfx_video.js <폴더> [BA,Q,W,E,R]
 //   BA는 평타 세 번 → 세 번째에 패시브 오라가 켜진다. W는 시전 2초 뒤 재시전(회복). R은 대상과 함께 죽음의 세계 7초.
 //   결과: <폴더>/mordekaiser.webm 과 <폴더>/marks.json(스킬마다 녹화 시작부터의 시전 시각, 초).
