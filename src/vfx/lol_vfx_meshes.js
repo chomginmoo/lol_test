@@ -391,6 +391,87 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   shyvana_skin08_r_dash_half_sphere: () => _ornnMeshDome(100, 1), // 눈덩이 폭발 반구
   shyvana_skin08_dash_half_sphere: () => _ornnMeshDome(100, 1),
 });
+// 161차: 그웬(원작 정의 - tools/gwen_vfx_authored.py). .scb는 공개되지 않아 근사 모양 - 크기는 원작 birthScale과 공식 영상(Q·W·E·R)에 맞춤.
+// 팔각형(W 안개 - 공식 W1 영상: 안개 테두리가 팔각형) 둘레의 점: a 0 → 1 한 바퀴, R = 꼭짓점까지 반지름
+function _gwenOct(a, R) {
+  const t = a * 8, k = Math.min(7, Math.floor(t)), f = t - k, a0 = (k * 45 + 22.5) * _lolDeg, a1 = ((k + 1) * 45 + 22.5) * _lolDeg;
+  return [Math.sin(a0) * R * (1 - f) + Math.sin(a1) * R * f, Math.cos(a0) * R * (1 - f) + Math.cos(a1) * R * f];
+}
+// 팔각 벽: 아래 반지름 r0(y 0) → 위 r1(y h), u = 둘레(segU번 반복), v = 위 0 → 아래 1, 위아래 끝은 투명
+const _gwenOctWall = (r0, r1, h, segU = 1, fadeTop = true) => _lolMeshGrid(3, 64, (a, b) => {
+  const r = r1 + (r0 - r1) * b, [x, z] = _gwenOct(a, r);
+  return { p: [x, h * (1 - b), z], uv: [a * segU, b], a: fadeTop ? Math.sin(Math.min(1, b * 1.15) * Math.PI * 0.5 + 0.0001) : 1 };
+});
+// 팔각 돔(안개 덮개): 반지름 R, 높이 H - 가운데가 낮게 보이게 위는 거의 투명(공식 영상: 테두리 쪽이 진한 푸른 막)
+const _gwenOctDome = (R, H) => _lolMeshGrid(8, 64, (a, b) => {
+  const [x, z] = _gwenOct(a, R * b), y = H * Math.cos(b * Math.PI * 0.5);
+  return { p: [x, y, z], uv: [x / (2 * R) + 0.5, z / (2 * R) + 0.5], a: 0.25 + 0.75 * b * b };
+});
+// 가위 날 부채꼴 한 쌍(Q): u = 그웬 0 → 날끝 1(원작 UV 흐름이 텍스처를 바깥으로 밀어 날끝 호가 밝다 - 공식 Q1 영상의 초승달),
+//   v = 각도 edge0(v 0, 텍스처 위쪽 밝은 줄) → edge1. 왼날은 거울.
+const _gwenBlades = (R, edge0, edge1, y) => ({ parts: [1, -1].map((sd) => _lolMeshGrid(4, 16, (a, b) => {
+  const ang = sd * (edge0 + (edge1 - edge0) * b) * _lolDeg, r = R * (0.06 + 0.94 * a);
+  return { p: [Math.sin(ang) * r, y * a, Math.cos(ang) * r], uv: [a, b], a: Math.min(1, a * 4) };
+})) });
+// 끈 고리(가로 고리, 높이 h의 띠): u = 둘레, v = 위 0 → 아래 1
+const _gwenRingWall = (R, h, y0 = 0, rep = 1) => _lolMeshGrid(1, 48, (a, b) => {
+  const ang = a * Math.PI * 2;
+  return { p: [Math.sin(ang) * R, y0 + h * (0.5 - b), Math.cos(ang) * R], uv: [a * rep, b], a: 1 };
+});
+// 바늘(R): +Z로 뾰족한 가는 방추(길이 L, 굵기 w) - 세로 판 두 장을 엇갈려 어느 방향에서나 보이게
+const _gwenNeedle = (L, w) => ({ parts: [0, 1].map((k) => _lolMeshGrid(1, 8, (a, b) => {
+  const z = -L * 0.5 + L * a, wid = w * Math.sin(Math.min(1, a * 1.15) * Math.PI) * (b - 0.5) * 2;
+  return { p: k ? [wid, 0, z] : [0, wid, z], uv: [a, b] };
+})) });
+// 긴 끈(E 돌진·평타 적중·R 탄 꼬리): +Z 뒤로 길게(앞 0 → 뒤 -L), 가로 판
+const _gwenStrand = (L, w) => _lolMeshGrid(1, 12, (a, b) => ({ p: [w * (b - 0.5) * 2, 0, -L * a], uv: [a, b], a: Math.sin(Math.max(0.03, a) * Math.PI) ** 0.6 }));
+Object.assign(LOL_VFX_MESH_SHAPES, {
+  // Q 가위(×1.5·3·2.7 → 길이 약 510, 끝 폭 약 ±280): 원점은 그웬 뒤 50(원작 생성 위치 z -50 - 판정 사다리꼴도 뒤 50 ~ 앞 465, 끝 폭 360).
+  //   OPEN은 벌어진 날(바깥 날 끝이 밝다), CLOSE는 닫히는 날(가운데 줄이 밝다)
+  gwen_base_q_atk01_open: () => _gwenBlades(190, 40, 4, 12),
+  gwen_base_q_atk01_close: () => _gwenBlades(190, 2, 40, 4),
+  gwen_base_q_boxthread: () => _lolMeshGrid(1, 32, (a, b) => { // 가위질 자리 둘레의 사각 실(×2·3·1.5)
+    const t = a * 4, k = Math.min(3, Math.floor(t)), f = t - k, c = [[-1, 1], [1, 1], [1, -1], [-1, -1], [-1, 1]];
+    const x = (c[k][0] + (c[k + 1][0] - c[k][0]) * f) * 75, z = (c[k][1] + (c[k + 1][1] - c[k][1]) * f) * 75 + 75, w = 4 * (b - 0.5);
+    return { p: [x * (1 + w / 75), 2, z + w], uv: [a * 4, b] };
+  }),
+  gwen_base_r_strandring: () => _gwenRingWall(110, 24, 0, 2), // Q 가위질 위아래로 감기는 실 고리(원작 90° 돌림 - 세로 고리)
+  // 요네 W 휘두름(그웬 Q가 빌려 씀): 띠 Glow(×3·0·7 → 앞 약 450), Core(×0.4·0·0.6 → 반지름 약 360)
+  gwen_borrow_yone_base_w_swipe_mesh_glow: () => lolMeshBand(45, 66, -55, 55, 24),
+  gwen_borrow_yone_base_w_swipe_mesh_core: () => lolMeshBand(150, 600, -45, 45, 20),
+  // W 안개: 원작 게임 데이터 ZoneRadius 370(gwen.bin GwenW) - 공식 W1 영상의 팔각 테두리도 반경 약 350~370.
+  //   팀 고리 벽(×4.45 → 370), 처음 실(×2), 덮개(×2.2), 엮인 실(×2), 바깥 벽(×1.8), 모서리 고리(×3.15), 전체 막(×1)
+  gwen_borrow_common_global_teamring_mesh: () => lolMeshFrustum(83, 83, 10, 64),
+  gwen_base_w_birthstrandsmesh: () => _gwenOctWall(185, 185, 30, 4),
+  gwen_base_w_birthcastmesh02: () => _gwenOctDome(168, 40),
+  gwen_base_w_birthcastmeshweaving01: () => _gwenOctWall(185, 182, 25, 8),
+  gwen_base_w_outeredgemesh001: () => _gwenOctWall(206, 202, 55, 3),
+  gwen_base_w_wraparound_strands: () => _gwenOctWall(206, 202, 120, 4),
+  gwen_base_w_ringmesh01: () => _lolMeshGrid(2, 64, (a, b) => { // 팔각 테두리 띠(면마다 u 0 → 1 - 모서리 무늬 텍스처)
+    const [x, z] = _gwenOct(a, 118 - 8 * b);
+    return { p: [x, 1, z], uv: [(a * 8) % 1 || (a > 0 ? 1 : 0), b] };
+  }),
+  gwen_w_fullmesh: () => _gwenOctDome(370, 90),
+  gwen_base_w_castspiral: () => lolMeshDisc(132, 48, 6, 'polar', 0, 0.5),
+  gwen_borrow_vladimir_skin21_e_disc_2: () => lolMeshRing(17, 23, 48),
+  gwen_borrow_kayn_base_q_spikes: () => lolMeshFrustum(185, 215, 80, 40),
+  gwen_borrow_kayn_base_q_weaponswipe_edge: () => lolMeshBand(230, 260, -180, 180, 48),
+  gwen_borrow_kassadin_skin14_common_vlad_bloodking_torus: () => lolMeshTorus(260, 45, 40, 8),
+  // E·R·평타 끈(긴 실), R 바늘, R 시전 실 감기, 적중 충격파
+  gwen_base_e_energyrush: () => _gwenStrand(100, 12),
+  gwen_base_r_needlemesh: () => _vexPre(_gwenNeedle(90, 7), [-90, 90, 0]), // 원작 돌림(-90·90·0)을 미리 되돌려 바늘이 날아가는 쪽(+Z)을 향하게
+  gwen_base_r_windupmesh01: () => _vexRibbon(Array.from({ length: 9 }, (_, i) => { const t = (-120 + 240 * i / 8) * _lolDeg; return [Math.sin(t) * 60, 30 + 10 * Math.sin(t * 2), Math.cos(t) * 60]; }), 14, 4),
+  gwen_base_r_windupmesh02: () => _vexRibbon(Array.from({ length: 9 }, (_, i) => { const t = (120 - 240 * i / 8) * _lolDeg; return [Math.sin(t) * 50, 45, Math.cos(t) * 50]; }), 10, 3),
+  gwen_base_r_windupmesh03: () => _vexRibbon(Array.from({ length: 9 }, (_, i) => { const t = (-160 + 320 * i / 8) * _lolDeg; return [Math.sin(t) * 70, 20 + 30 * i / 8, Math.cos(t) * 70]; }), 12, 3),
+  gwen_borrow_irelia_skin18_vfx_cone_md: () => lolMeshFrustum(0, 120, 160, 24),
+  gwen_borrow_irelia_skin18_sk: () => lolMeshRing(20, 32, 40),
+  gwen_base_r_billmesh: () => lolMeshRing(60, 100, 40),
+  // 평타 휘두름(×1·3·2.7 → 앞 약 220, 원작 평타 사거리 150 + 몸)
+  //   원작 돌림(0·180·0)을 미리 되돌려 앞(대상 쪽)을 향하게
+  gwen_base_ba_atkswipe01_b: () => _vexPre(lolMeshBand(25, 80, -85, 85, 24, 12), [0, 180, 0]),
+  gwen_base_ba_atkswipe02_a: () => _vexPre(lolMeshBand(25, 80, 85, -85, 24, 12), [0, 180, 0]),
+  gwen_base_ba_atkswipe03_a: () => _vexPre(lolMeshBand(20, 85, -110, 110, 28, 12), [0, 180, 0]),
+});
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
   if (!path) return null;

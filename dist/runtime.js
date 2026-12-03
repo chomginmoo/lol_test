@@ -8543,6 +8543,87 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   shyvana_skin08_r_dash_half_sphere: () => _ornnMeshDome(100, 1), // 눈덩이 폭발 반구
   shyvana_skin08_dash_half_sphere: () => _ornnMeshDome(100, 1),
 });
+// 161차: 그웬(원작 정의 - tools/gwen_vfx_authored.py). .scb는 공개되지 않아 근사 모양 - 크기는 원작 birthScale과 공식 영상(Q·W·E·R)에 맞춤.
+// 팔각형(W 안개 - 공식 W1 영상: 안개 테두리가 팔각형) 둘레의 점: a 0 → 1 한 바퀴, R = 꼭짓점까지 반지름
+function _gwenOct(a, R) {
+  const t = a * 8, k = Math.min(7, Math.floor(t)), f = t - k, a0 = (k * 45 + 22.5) * _lolDeg, a1 = ((k + 1) * 45 + 22.5) * _lolDeg;
+  return [Math.sin(a0) * R * (1 - f) + Math.sin(a1) * R * f, Math.cos(a0) * R * (1 - f) + Math.cos(a1) * R * f];
+}
+// 팔각 벽: 아래 반지름 r0(y 0) → 위 r1(y h), u = 둘레(segU번 반복), v = 위 0 → 아래 1, 위아래 끝은 투명
+const _gwenOctWall = (r0, r1, h, segU = 1, fadeTop = true) => _lolMeshGrid(3, 64, (a, b) => {
+  const r = r1 + (r0 - r1) * b, [x, z] = _gwenOct(a, r);
+  return { p: [x, h * (1 - b), z], uv: [a * segU, b], a: fadeTop ? Math.sin(Math.min(1, b * 1.15) * Math.PI * 0.5 + 0.0001) : 1 };
+});
+// 팔각 돔(안개 덮개): 반지름 R, 높이 H - 가운데가 낮게 보이게 위는 거의 투명(공식 영상: 테두리 쪽이 진한 푸른 막)
+const _gwenOctDome = (R, H) => _lolMeshGrid(8, 64, (a, b) => {
+  const [x, z] = _gwenOct(a, R * b), y = H * Math.cos(b * Math.PI * 0.5);
+  return { p: [x, y, z], uv: [x / (2 * R) + 0.5, z / (2 * R) + 0.5], a: 0.25 + 0.75 * b * b };
+});
+// 가위 날 부채꼴 한 쌍(Q): u = 그웬 0 → 날끝 1(원작 UV 흐름이 텍스처를 바깥으로 밀어 날끝 호가 밝다 - 공식 Q1 영상의 초승달),
+//   v = 각도 edge0(v 0, 텍스처 위쪽 밝은 줄) → edge1. 왼날은 거울.
+const _gwenBlades = (R, edge0, edge1, y) => ({ parts: [1, -1].map((sd) => _lolMeshGrid(4, 16, (a, b) => {
+  const ang = sd * (edge0 + (edge1 - edge0) * b) * _lolDeg, r = R * (0.06 + 0.94 * a);
+  return { p: [Math.sin(ang) * r, y * a, Math.cos(ang) * r], uv: [a, b], a: Math.min(1, a * 4) };
+})) });
+// 끈 고리(가로 고리, 높이 h의 띠): u = 둘레, v = 위 0 → 아래 1
+const _gwenRingWall = (R, h, y0 = 0, rep = 1) => _lolMeshGrid(1, 48, (a, b) => {
+  const ang = a * Math.PI * 2;
+  return { p: [Math.sin(ang) * R, y0 + h * (0.5 - b), Math.cos(ang) * R], uv: [a * rep, b], a: 1 };
+});
+// 바늘(R): +Z로 뾰족한 가는 방추(길이 L, 굵기 w) - 세로 판 두 장을 엇갈려 어느 방향에서나 보이게
+const _gwenNeedle = (L, w) => ({ parts: [0, 1].map((k) => _lolMeshGrid(1, 8, (a, b) => {
+  const z = -L * 0.5 + L * a, wid = w * Math.sin(Math.min(1, a * 1.15) * Math.PI) * (b - 0.5) * 2;
+  return { p: k ? [wid, 0, z] : [0, wid, z], uv: [a, b] };
+})) });
+// 긴 끈(E 돌진·평타 적중·R 탄 꼬리): +Z 뒤로 길게(앞 0 → 뒤 -L), 가로 판
+const _gwenStrand = (L, w) => _lolMeshGrid(1, 12, (a, b) => ({ p: [w * (b - 0.5) * 2, 0, -L * a], uv: [a, b], a: Math.sin(Math.max(0.03, a) * Math.PI) ** 0.6 }));
+Object.assign(LOL_VFX_MESH_SHAPES, {
+  // Q 가위(×1.5·3·2.7 → 길이 약 510, 끝 폭 약 ±280): 원점은 그웬 뒤 50(원작 생성 위치 z -50 - 판정 사다리꼴도 뒤 50 ~ 앞 465, 끝 폭 360).
+  //   OPEN은 벌어진 날(바깥 날 끝이 밝다), CLOSE는 닫히는 날(가운데 줄이 밝다)
+  gwen_base_q_atk01_open: () => _gwenBlades(190, 40, 4, 12),
+  gwen_base_q_atk01_close: () => _gwenBlades(190, 2, 40, 4),
+  gwen_base_q_boxthread: () => _lolMeshGrid(1, 32, (a, b) => { // 가위질 자리 둘레의 사각 실(×2·3·1.5)
+    const t = a * 4, k = Math.min(3, Math.floor(t)), f = t - k, c = [[-1, 1], [1, 1], [1, -1], [-1, -1], [-1, 1]];
+    const x = (c[k][0] + (c[k + 1][0] - c[k][0]) * f) * 75, z = (c[k][1] + (c[k + 1][1] - c[k][1]) * f) * 75 + 75, w = 4 * (b - 0.5);
+    return { p: [x * (1 + w / 75), 2, z + w], uv: [a * 4, b] };
+  }),
+  gwen_base_r_strandring: () => _gwenRingWall(110, 24, 0, 2), // Q 가위질 위아래로 감기는 실 고리(원작 90° 돌림 - 세로 고리)
+  // 요네 W 휘두름(그웬 Q가 빌려 씀): 띠 Glow(×3·0·7 → 앞 약 450), Core(×0.4·0·0.6 → 반지름 약 360)
+  gwen_borrow_yone_base_w_swipe_mesh_glow: () => lolMeshBand(45, 66, -55, 55, 24),
+  gwen_borrow_yone_base_w_swipe_mesh_core: () => lolMeshBand(150, 600, -45, 45, 20),
+  // W 안개: 원작 게임 데이터 ZoneRadius 370(gwen.bin GwenW) - 공식 W1 영상의 팔각 테두리도 반경 약 350~370.
+  //   팀 고리 벽(×4.45 → 370), 처음 실(×2), 덮개(×2.2), 엮인 실(×2), 바깥 벽(×1.8), 모서리 고리(×3.15), 전체 막(×1)
+  gwen_borrow_common_global_teamring_mesh: () => lolMeshFrustum(83, 83, 10, 64),
+  gwen_base_w_birthstrandsmesh: () => _gwenOctWall(185, 185, 30, 4),
+  gwen_base_w_birthcastmesh02: () => _gwenOctDome(168, 40),
+  gwen_base_w_birthcastmeshweaving01: () => _gwenOctWall(185, 182, 25, 8),
+  gwen_base_w_outeredgemesh001: () => _gwenOctWall(206, 202, 55, 3),
+  gwen_base_w_wraparound_strands: () => _gwenOctWall(206, 202, 120, 4),
+  gwen_base_w_ringmesh01: () => _lolMeshGrid(2, 64, (a, b) => { // 팔각 테두리 띠(면마다 u 0 → 1 - 모서리 무늬 텍스처)
+    const [x, z] = _gwenOct(a, 118 - 8 * b);
+    return { p: [x, 1, z], uv: [(a * 8) % 1 || (a > 0 ? 1 : 0), b] };
+  }),
+  gwen_w_fullmesh: () => _gwenOctDome(370, 90),
+  gwen_base_w_castspiral: () => lolMeshDisc(132, 48, 6, 'polar', 0, 0.5),
+  gwen_borrow_vladimir_skin21_e_disc_2: () => lolMeshRing(17, 23, 48),
+  gwen_borrow_kayn_base_q_spikes: () => lolMeshFrustum(185, 215, 80, 40),
+  gwen_borrow_kayn_base_q_weaponswipe_edge: () => lolMeshBand(230, 260, -180, 180, 48),
+  gwen_borrow_kassadin_skin14_common_vlad_bloodking_torus: () => lolMeshTorus(260, 45, 40, 8),
+  // E·R·평타 끈(긴 실), R 바늘, R 시전 실 감기, 적중 충격파
+  gwen_base_e_energyrush: () => _gwenStrand(100, 12),
+  gwen_base_r_needlemesh: () => _vexPre(_gwenNeedle(90, 7), [-90, 90, 0]), // 원작 돌림(-90·90·0)을 미리 되돌려 바늘이 날아가는 쪽(+Z)을 향하게
+  gwen_base_r_windupmesh01: () => _vexRibbon(Array.from({ length: 9 }, (_, i) => { const t = (-120 + 240 * i / 8) * _lolDeg; return [Math.sin(t) * 60, 30 + 10 * Math.sin(t * 2), Math.cos(t) * 60]; }), 14, 4),
+  gwen_base_r_windupmesh02: () => _vexRibbon(Array.from({ length: 9 }, (_, i) => { const t = (120 - 240 * i / 8) * _lolDeg; return [Math.sin(t) * 50, 45, Math.cos(t) * 50]; }), 10, 3),
+  gwen_base_r_windupmesh03: () => _vexRibbon(Array.from({ length: 9 }, (_, i) => { const t = (-160 + 320 * i / 8) * _lolDeg; return [Math.sin(t) * 70, 20 + 30 * i / 8, Math.cos(t) * 70]; }), 12, 3),
+  gwen_borrow_irelia_skin18_vfx_cone_md: () => lolMeshFrustum(0, 120, 160, 24),
+  gwen_borrow_irelia_skin18_sk: () => lolMeshRing(20, 32, 40),
+  gwen_base_r_billmesh: () => lolMeshRing(60, 100, 40),
+  // 평타 휘두름(×1·3·2.7 → 앞 약 220, 원작 평타 사거리 150 + 몸)
+  //   원작 돌림(0·180·0)을 미리 되돌려 앞(대상 쪽)을 향하게
+  gwen_base_ba_atkswipe01_b: () => _vexPre(lolMeshBand(25, 80, -85, 85, 24, 12), [0, 180, 0]),
+  gwen_base_ba_atkswipe02_a: () => _vexPre(lolMeshBand(25, 80, 85, -85, 24, 12), [0, 180, 0]),
+  gwen_base_ba_atkswipe03_a: () => _vexPre(lolMeshBand(20, 85, -110, 110, 28, 12), [0, 180, 0]),
+});
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
   if (!path) return null;
@@ -32139,6 +32220,11 @@ CharacterController.prototype._luxReset = function() {
    거리(1000)도 추정. 안개 밖에서 이미 날아오던 미니언 투사체도 막는다(원작은 미니언 투사체는 맞는다).
    ============================================================ */
 
+// 161차: 원작 형식 이펙트(gwen_lol_vfx.js) - 읽혔으면 true, 못 읽었으면 예전 단순 도형을 그린다
+function _gwenLolPlay(c, name, at, opts) { return typeof gwenLolPlay === 'function' && gwenLolPlay(c, name, at, opts); }
+function _gwenLolOn() { return typeof gwenLolVfxActive === 'function' && gwenLolVfxActive(); }
+function _gwenLolStop(c, key, hard) { if (typeof gwenLolStop === 'function') gwenLolStop(c, key, hard); }
+const GWEN_LOL_MIST_RADIUS = 370; // 161차: 원작 안개 이펙트의 반경(게임 데이터 GwenW ZoneRadius)
 const GWEN_SNIP_CLOSE_SEC = 0.165; // GLB Spell1_0·Spell1_B·Spell1_C에서 가위 날이 닫히는 시각(뼈 각도로 잰 값)
 CharacterController.prototype._gwenIsAlive = function() {
   return this.hp > 0 && this.state !== STATE.DEAD && this.state !== STATE.RESPAWN;
@@ -32187,8 +32273,12 @@ CharacterController.prototype._gwenOnBasicAttackHit = function(target) {
     s.snips = Math.min(d.Q.maxStacks, ((s.snipsUntil || 0) > now ? s.snips : 0) + 1);
     s.snipsUntil = now + d.Q.stackDurationSec * 1000;
     this._gwenPassiveProc(target, true);
+    // 161차: 평타 적중(원작 BA_Impact01~03 번갈아) - 휘두름·가위 궤적은 애니메이션 이벤트(gwenLolVfxTick)
+    const n = (this._gwenFx.baN = ((this._gwenFx.baN || 0) % 3) + 1);
+    _gwenLolPlay(this, 'Gwen_Base_BA_Impact0' + n, 'unit', { unit: target });
   }
   if ((s.eUntil || 0) > now && target.hp > 0 && !target.isStructure) {
+    _gwenLolPlay(this, 'Gwen_Base_E_Impact01', 'unit', { unit: target }); // 161차: E 강화 평타 적중
     applyDamage(target, { rawDamage: d.E.onHitDamage + d.E.onHitApRatio * (this.stats.abilityPower || 0), damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isBasicAttack: true, isOnHitBonus: true, isAbility: false, source: this });
   }
   if ((s.eUntil || 0) > now && s.eRefundPending) { // 지속 시간 안의 첫 적중이 E 재사용 대기시간을 돌려준다
@@ -32239,6 +32329,8 @@ CharacterController.prototype._gwenCastQ = function(mouseWorldPoint, free = fals
   this.targetPos = null; this.isChasing = false;
   this.currentActionKey = 'gwenQ'; this.currentPhase = 'STARTUP'; this.phaseCancelable = false;
   this.setState(STATE.Q_CAST);
+  // 161차: 첫 가위질(원작 Q_ATK_Q1 - 날이 벌어졌다가 0.12초에 닫힌다: 첫 판정 0.13초와 맞는다)
+  _gwenLolPlay(this, 'Gwen_Base_Q_ATK_Q1', 'follow', { dir });
   // 가위질 시각: 첫 0.13초, 중첩 수만큼 0.45·0.4·0.35·0.23초, 마지막(강한 가위질)은 시전 끝(위키).
   const closes = [q.firstSnipSec, ...q.bonusSnipTimesSec.slice(0, stacks).sort((a, b) => a - b), q.castTimeSec];
   // 동작: GLB의 가위질 클립은 시작 0.165초에 날이 닫힌다(Spell1_0 첫 가위질, Spell1_B 추가 가위질, Spell1_C 마지막 - 닫힌 채 마무리).
@@ -32247,7 +32339,7 @@ CharacterController.prototype._gwenCastQ = function(mouseWorldPoint, free = fals
   closes.forEach((t, idx) => {
     const final = idx === closes.length - 1;
     const timer = this._champTimeout(() => {
-      this._gwenQSnip(cast, final);
+      this._gwenQSnip(cast, final, idx);
       if (this.currentActionKey !== 'gwenQ' || this._dashState) return;
       if (!final) {
         const gap = Math.max(0.03, closes[idx + 1] - t);
@@ -32270,13 +32362,16 @@ CharacterController.prototype._gwenCastQ = function(mouseWorldPoint, free = fals
   this._actionTimers.push(done);
   debugSkillHit('Gwen Q(싹둑싹둑!)', this, { stacks, snips: closes.length });
 };
-CharacterController.prototype._gwenQSnip = function(cast, final) {
+CharacterController.prototype._gwenQSnip = function(cast, final, idx = 0) {
   if (this.championId !== 'gwen' || !this._gwenIsAlive() || !this._gwen || this._gwen.q !== cast || this.currentActionKey !== 'gwenQ') return; // 기절 등으로 끊기면 남은 가위질은 없다
   const q = this._champData().Q, ap = this.stats.abilityPower || 0;
   const raw = final ? skillVal(q.finalDamageByLevel, cast.lvl) + q.finalApRatio * ap : skillVal(q.snipDamageByLevel, cast.lvl) + q.snipApRatio * ap;
   const dir = new THREE.Vector3(cast.dirX, 0, cast.dirZ);
   const minionHit = this._gwenFx.qMinionHit || (this._gwenFx.qMinionHit = new Set());
+  // 161차: 추가 가위질은 Q_ATK_Q3_Mini(0.05초에 닫힘), 마지막 강한 가위질은 Q_ATK_Q2(바닥 자국·빛), 맞은 대상마다 Q_Impact
+  const lolFx = final ? _gwenLolPlay(this, 'Gwen_Base_Q_ATK_Q2', 'follow', { dir }) : idx > 0 ? _gwenLolPlay(this, 'Gwen_Base_Q_ATK_Q3_Mini', 'follow', { dir }) : _gwenLolOn();
   for (const { unit: u, center } of this._gwenQHits(this.root.position, dir)) {
+    if (lolFx) _gwenLolPlay(this, final || center ? 'Gwen_Base_Q_Impact02' : 'Gwen_Base_Q_Impact01', 'unit', { unit: u });
     if (u.isMinion && !minionHit.has(u)) {
       minionHit.add(u);
       if (u.hp < (u.maxHp || 0) * q.minionExecuteThreshold) { // 체력 20% 미만 미니언은 첫 피해에 처치(위키)
@@ -32292,7 +32387,7 @@ CharacterController.prototype._gwenQSnip = function(cast, final) {
       this._gwenPassiveProc(u, false);
     }
   }
-  if (typeof vfx !== 'undefined') {
+  if (!lolFx && typeof vfx !== 'undefined') {
     const at = this.root.position.clone().addScaledVector(dir, lolRangeToWorld(final ? 300 : 220)).add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0));
     vfx.spawn('hit', at, undefined, { color: final ? 0xd9f4ff : 0x9fdcff });
   }
@@ -32350,6 +32445,9 @@ CharacterController.prototype._gwenCastW = function(mouseWorldPoint, free = fals
   const p = this.root.position;
   s.mist = { x: p.x, z: p.z, lvl, activeUntil: now + w.durationSec * 1000, recastAt: now + w.recastDelaySec * 1000, recastUsed: false, moveTo: null, cdSec: free ? 0 : skillVal(w.cooldown, lvl) };
   if (!this.currentActionKey && !this._dashState) this.playFirstAvailable(['Spell2'], { loop: THREE.LoopOnce, fade: 0.06, clampWhenFinished: false });
+  // 161차: 안개(원작 W_MistArea - 팔각 안개 막·테두리 실·바닥 빛)는 안개 중심을 따라가고, 시전 소용돌이(W_GlobalVisual_01)는 그웬에
+  //   원작 안개 모양은 반경 370(게임 데이터 ZoneRadius·공식 W1 영상)으로 만들어 두고, 판정 반경(w.radius)에 맞춰 늘린다 - 보이는 안개 = 판정 범위.
+  if (_gwenLolPlay(this, 'Gwen_Base_W_MistArea', 'mist', { key: 'wMist', scale: w.radius / GWEN_LOL_MIST_RADIUS })) _gwenLolPlay(this, 'Gwen_Base_W_GlobalVisual_01', 'unit', { key: 'wCast', stopAfter: 1 });
   this._gwenTickMist(0);
   debugSkillHit('Gwen W(신성한 안개)', this, { radius: w.radius });
 };
@@ -32361,11 +32459,17 @@ CharacterController.prototype._gwenRecastW = function(point) {
   const dx = point.x - z.x, dz = point.z - z.z, d = Math.hypot(dx, dz), over = lolRangeToWorld(w.recastOvershoot);
   z.moveTo = d > 1e-6 ? { x: point.x + dx / d * over, z: point.z + dz / d * over } : { x: point.x, z: point.z };
   z.recastUsed = true;
+  _gwenLolPlay(this, 'Gwen_Base_W_Mist_MovingCast', 'mist', { key: 'wMove', stopAfter: 1.5, scale: w.radius / GWEN_LOL_MIST_RADIUS }); // 161차: 안개를 부를 때 모서리 바늘·실
   return true;
 };
 CharacterController.prototype._gwenEndMist = function() {
   const s = this._gwen; if (!s || !s.mist) return;
   const z = s.mist; s.mist = null;
+  // 161차: 안개가 걷힌다(원작 W_MistArea_DecayVis) - 지속 막은 바로 지운다(바닥 빛 입자가 9초짜리라 그냥 두면 오래 남는다)
+  if (_gwenLolOn()) {
+    _gwenLolStop(this, 'wMist', true); _gwenLolStop(this, 'wMove', true); _gwenLolStop(this, 'wUnt', false);
+    if (this._gwenIsAlive()) _gwenLolPlay(this, 'Gwen_Base_W_MistArea_DecayVis', 'fixed', { position: new THREE.Vector3(z.x, this.root.position.y, z.z), scale: this._champData().W.radius / GWEN_LOL_MIST_RADIUS });
+  }
   if (z.cdSec > 0) this.cooldowns.W = abilityHasteCooldown(this, z.cdSec, 'W');
   clearStatus(this, 'gwenW_ghost');
   if (s.wInside) { s.wInside = false; if (typeof this.recomputeStats === 'function') this.recomputeStats(); }
@@ -32405,11 +32509,15 @@ CharacterController.prototype._gwenTickMist = function(dt) {
   }
   const covered = gwenInsideMist(this);
   if (covered) applyStatus(this, { id: 'gwenW_ghost', type: 'GHOST', duration: 0.25, value: 1, source: this });
-  if (covered !== !!s.wInside) { s.wInside = covered; if (typeof this.recomputeStats === 'function') this.recomputeStats(); }
-  const mesh = this._gwenEnsureMistMesh();
+  if (covered !== !!s.wInside) {
+    s.wInside = covered; if (typeof this.recomputeStats === 'function') this.recomputeStats();
+    if (covered) _gwenLolPlay(this, 'Gwen_Base_W_Untarget_01', 'unit', { key: 'wUnt' }); else _gwenLolStop(this, 'wUnt', false); // 161차: 안개 안(대상 지정 불가) 표시
+  }
+  const lolOn = _gwenLolOn(); // 161차: 원작 안개가 나오면 예전 원판·고리는 숨긴다
+  const mesh = lolOn ? this._gwenFx.mist : this._gwenEnsureMistMesh();
   if (mesh) {
     mesh.position.set(z.x, me.y + 0.03, z.z);
-    mesh.visible = true;
+    mesh.visible = !lolOn;
     if (typeof netMirror === 'function') netMirror(mesh);
   }
 };
@@ -32455,12 +32563,15 @@ CharacterController.prototype._gwenCastE = function(mouseWorldPoint, free = fals
     const clip = this.findAnimation('Spell3_Dash');
     this.playFirstAvailable(['Spell3_Dash'], { loop: THREE.LoopOnce, fade: 0.03, clampWhenFinished: true, timeScale: clip ? clip.duration / duration : 1 });
   }
+  _gwenLolPlay(this, 'Gwen_Base_E_DashVisual', 'follow', { dir, stopAfter: duration + 0.1 }); // 161차: 돌진 끈·잔상
   this._dashState = { from, to, duration, elapsed: 0, faceDir: dir.clone(),
     onArrive: () => {
       if (this.championId !== 'gwen' || !this._gwen) return;
       const now = performance.now();
       this._gwen.eUntil = now + e.buffDurationSec * 1000; this._gwen.eLvl = lvl; this._gwen.eRefundPending = true;
       applyStatus(this, { id: 'gwenE_as', type: 'AS_BUFF', duration: e.buffDurationSec, value: skillVal(e.bonusAttackSpeedPercentByLevel, lvl) / 100, source: this });
+      // 161차: 착지(원작 E_End_Buff_Cast) + 강화 지속 동안 가위에 도는 빛(E_ATKSPD_Buff)
+      if (_gwenLolPlay(this, 'Gwen_Base_E_End_Buff_Cast', 'unit', { stopAfter: 1 })) _gwenLolPlay(this, 'Gwen_Base_E_ATKSPD_Buff', 'model', { key: 'eBuff', stopAfter: e.buffDurationSec });
       if (this.currentActionKey === 'gwenE') {
         this.currentActionKey = null; this.currentPhase = null; this.setState(STATE.IDLE);
         // 이동·공격 명령이 있으면 바로 이어 간다(평타 초기화 - 착지하자마자 강화 평타). 아무 명령도 없을 때만 착지 동작.
@@ -32497,6 +32608,11 @@ CharacterController.prototype._gwenFireR = function(idx, dir, lvl) {
   const rd = this._champData().R;
   if (!this.currentActionKey && !this._dashState && !this.targetPos) this.playFirstAvailable([idx === 0 ? 'Spell4_0' : 'Spell4.anm'], { loop: THREE.LoopOnce, fade: 0.06, clampWhenFinished: false });
   this.faceDirectionInstant(dir);
+  // 161차: 시전(원작 R_Cast01~03 - 손에서 실을 감아 뽑는다) + 남은 재시전 표시(R_BonusNeedles 버프: 1번째 뒤 3개, 2번째 뒤 5개)
+  if (_gwenLolPlay(this, 'Gwen_Base_R_Cast0' + (idx + 1), 'follow', { dir })) {
+    if (idx < 2) _gwenLolPlay(this, idx === 0 ? 'Gwen_Base_R_BonusNeedles_Buff01' : 'Gwen_Base_R_BonusNeedles02_Buff01', 'unit', { key: 'rBuff', stopAfter: rd.recastWindowSec });
+    else _gwenLolStop(this, 'rBuff', false);
+  }
   const slowed = new Set(); // 이 시전에서 이미 첫 둔화를 받은 대상
   const delays = rd.needleDelaysSec[idx] || rd.needleDelaysSec[0];
   let origin = null;
@@ -32521,6 +32637,7 @@ CharacterController.prototype._gwenSpawnNeedle = function(origin, dir, lvl, slow
       if (this.championId !== 'gwen' || !u || !(u.hp > 0)) return;
       const raw = skillVal(rd.damageByLevel, lvl) + rd.apRatio * (this.stats.abilityPower || 0);
       applyDamage(u, { rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, isAbility: true, isUltimate: true, source: this });
+      _gwenLolPlay(this, 'Gwen_Base_R_Impact_Target_Generic', 'unit', { unit: u }); // 161차
       if (u.hp > 0) this._gwenPassiveProc(u, false);
       if (u.hp > 0) {
         if (!slowed.has(u)) { slowed.add(u); applyStatus(u, { id: 'gwenR_slow', type: 'SLOW', duration: rd.slowDurationSec, value: skillVal(rd.slowPercentByLevel, lvl) / 100, source: this }); }
@@ -32529,12 +32646,16 @@ CharacterController.prototype._gwenSpawnNeedle = function(origin, dir, lvl, slow
     },
   });
   this._gwenFx.needles.push(proj);
+  // 161차: 원작 바늘(R_Missile - 가운데, R_Missile02 - 옆 바늘). 보이는 출발점만 옆으로 벌린 같은 직선을 같은 속도로 난다.
+  const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize().multiplyScalar(lolRangeToWorld(visualOffsetLol));
+  const flySec = rd.range / rd.missileSpeed;
+  if (_gwenLolPlay(this, visualOffsetLol ? 'Gwen_Base_R_Missile02' : 'Gwen_Base_R_Missile', 'path', { position: origin.clone().add(side), dir: dir.clone(), speed: lolRangeToWorld(rd.missileSpeed), length: lolRangeToWorld(rd.range), stopAfter: flySec })) return;
   if (typeof scene !== 'undefined') {
     const len = lolRangeToWorld(70), mesh = new THREE.Mesh(new THREE.CylinderGeometry(lolRangeToWorld(2), lolRangeToWorld(4), len, 6), new THREE.MeshBasicMaterial({ color: 0xdff4ff, transparent: true, opacity: 0.95, depthWrite: false }));
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
     mesh.name = 'gwenNeedle';
     scene.add(mesh);
-    this._gwenFx.needleViz.push({ proj, mesh, side: new THREE.Vector3(-dir.z, 0, dir.x).normalize().multiplyScalar(lolRangeToWorld(visualOffsetLol)) });
+    this._gwenFx.needleViz.push({ proj, mesh, side });
   }
 };
 // 바늘 폭은 0.5초 날아갈 때마다 140씩 준다(240 → 30, 위키) - 매 프레임 투사체 판정 폭을 줄인다.
@@ -32567,7 +32688,8 @@ CharacterController.prototype._gwenUpdate = function(dt) {
   const s = this._gwen, now = performance.now();
   if (s.snips > 0 && (s.snipsUntil || 0) <= now) { s.snips = 0; s.snipsUntil = 0; }
   if (s.eUntil && s.eUntil <= now) { s.eUntil = 0; s.eRefundPending = false; }
-  if (s.r && now >= (s.r.windowUntil || 0)) s.r = null;
+  if (s.r && now >= (s.r.windowUntil || 0)) { s.r = null; _gwenLolStop(this, 'rBuff', false); }
+  if (typeof gwenLolVfxTick === 'function') gwenLolVfxTick(this); // 161차: 원작 이펙트 읽기·애니메이션 이벤트(평타 휘두름·가위 궤적)
   if (s.q && this.currentActionKey !== 'gwenQ') s.q = null; // 끊긴 Q가 다음 Q를 막지 않게
   this._gwenTickMist(dt);
   this._gwenTickNeedles();
@@ -32577,6 +32699,7 @@ CharacterController.prototype._gwenOnDeath = function() {
   this._gwenEndMist();
   const s = this._gwen;
   s.q = null; s.r = null; s.snips = 0; s.snipsUntil = 0; s.eUntil = 0; s.eRefundPending = false;
+  _gwenLolStop(this, 'eBuff', false); _gwenLolStop(this, 'rBuff', false); // 161차
   if (this._gwenFx.mist) this._gwenFx.mist.visible = false;
 };
 CharacterController.prototype._gwenReset = function() {
@@ -32589,6 +32712,132 @@ CharacterController.prototype._gwenReset = function() {
   this._gwenFx = { mist: null, needles: [], needleViz: [], qMinionHit: null, eCdTotal: 0, qSerial: 0 };
   this._gwen = { snips: 0, snipsUntil: 0, q: null, mist: null, wInside: false, eUntil: 0, eLvl: 1, eRefundPending: false, r: null };
 };
+
+/* ===== src/champions/gwen_lol_vfx.js ===== */
+/* gwen_lol_vfx.js — 161차: 그웬 스킬 이펙트를 원작 형식(VfxSystemDefinitionData)으로 재생한다(벡스 vex_lol_vfx.js와 같은 구조)
+ * 데이터: assets/lolvfx/data/gwen_skin0.json (tools/gwen_vfx_authored.py)
+ *   - 원작 정의(CommunityDragon skins/skin0.bin) - Q 가위질·적중, W 안개, E 돌진·공속 강화, R 바늘 시전·탄·적중, 평타.
+ *   - 메시(.scb)는 공개되지 않아 근사 모양(src/vfx/lol_vfx_meshes.js gwen_*).
+ * 온라인: gwenLolFxNet.play/stop을 연출 함수 복제(net_session.js NET_FX_METHODS)로 보낸다.
+ * 원작 데이터를 못 읽으면 예전 단순 도형이 그대로 나온다.
+ */
+const GWEN_LOL_VFX_URL = 'assets/lolvfx/data/gwen_skin0.json';
+const gwenLolVfx = { state: 'idle', promise: null, events: {} };
+function gwenLolVfxActive() { return gwenLolVfx.state === 'ready' && typeof lolVfx !== 'undefined' && !!lolVfx; }
+function gwenLolVfxLoad() {
+  if (gwenLolVfx.promise) return gwenLolVfx.promise;
+  if (typeof fetch !== 'function' || typeof lolVfx === 'undefined' || !lolVfx) return Promise.resolve(false);
+  gwenLolVfx.state = 'loading';
+  gwenLolVfx.promise = fetch(GWEN_LOL_VFX_URL).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then((d) => {
+    lolVfx.register(JSON.stringify(d.vfx));
+    const ev = {};
+    for (const [clip, list] of Object.entries(d.animEvents || {})) ev[clip.toLowerCase().replace(/\.anm$/, '')] = list;
+    gwenLolVfx.events = ev;
+    if (typeof lolVfx.preloadTextures === 'function') lolVfx.preloadTextures(Object.keys(d.vfx)); // 처음 쓸 때 텍스처를 받느라 늦게 보이지 않게
+    gwenLolVfx.state = 'ready';
+    console.log('[Gwen VFX] 원작 형식 이펙트 정의를 읽었다:', Object.keys(d.vfx).length);
+    return true;
+  }).catch((err) => { gwenLolVfx.state = 'failed'; console.warn('[Gwen VFX] 이펙트 정의를 못 읽어 단순 이펙트를 쓴다:', err && err.message); return false; });
+  return gwenLolVfx.promise;
+}
+// 뼈 찾기(원작 이름과 모델 이름의 대소문자가 다를 수 있다)
+function gwenLolBone(c, name) {
+  if (!c || !c.model || !name) return null;
+  const cache = c._gwenLolBones || (c._gwenLolBones = new Map()), k = String(name).toLowerCase();
+  if (cache.has(k)) return cache.get(k);
+  let hit = null; c.model.traverse((o) => { if (!hit && o.name && o.name.toLowerCase() === k) hit = o; });
+  cache.set(k, hit);
+  return hit;
+}
+const _gwenLolUp = new THREE.Vector3(0, 0, 1);
+function _gwenLolDirQuat(dir, fallback) {
+  const d = dir ? new THREE.Vector3(dir.x, 0, dir.z) : null;
+  return d && d.lengthSq() > 1e-8 ? new THREE.Quaternion().setFromUnitVectors(_gwenLolUp, d.normalize()) : (fallback ? fallback.clone() : new THREE.Quaternion());
+}
+// 이펙트 하나. at: 'unit'(opts.unit 또는 그웬를 따라감) | 'model'(unit + 몸에 그리는 이펙트) | 'fixed'(opts.position·opts.dir)
+//   | 'follow'(그웬를 따라가되 방향은 opts.dir로 고정) | 'path'(opts.position에서 opts.dir로 이동: 속도 opts.speed(월드/초),
+//     가속 opts.accel(월드/초²), 최고 속도 opts.speedMax, 거리 opts.length, 바뀌는 거리 opts.switchDist·그 뒤 속도 opts.speed2 - Q 파동·E 탄·R 탄)
+function gwenLolFx(c, name, at = 'unit', opts = {}) {
+  if (!gwenLolVfxActive() || !c || !c.root) return null;
+  try {
+    let attach = null, position, quaternion, visible = null, attachModel = null;
+    const u = opts.unit || c;
+    if (at === 'unit' || at === 'model') {
+      attach = () => { const p = getWorldPosition(u) || c.root.position; return { position: p, quaternion: (u.root || u.mesh || c.root).quaternion }; };
+      visible = () => !(u.root && u.root.visible === false) && !(u.mesh && u.mesh.visible === false);
+      if (at === 'model') attachModel = u.model || null;
+    } else if (at === 'bone') { // 원작 애니메이션 이벤트: 뼈(가위 날 등)에 붙는다 - 못 찾으면 그웬 발밑
+      // 몸 기준 뼈(Doll_Root·바닥 뼈)는 그웬 발밑·몸 방향으로 붙인다 - 모델 뼈의 축이 몸 방향과 달라 평타 휘두름이 엉뚱한 쪽을 향했다
+      const b = /root|ground_loc/i.test(opts.bone || '') ? null : gwenLolBone(c, opts.bone);
+      attach = b || (() => ({ position: c.root.position, quaternion: c.root.quaternion }));
+      attachModel = c.model || null;
+    } else if (at === 'mist') { // W 안개 중심(this._gwen.mist - 참가자에게도 그대로 가는 값)을 따라간다
+      const last = new THREE.Vector3(c.root.position.x, c.root.position.y, c.root.position.z), q = new THREE.Quaternion();
+      attach = () => { const z = c._gwen && c._gwen.mist; if (z) last.set(z.x, c.root.position.y, z.z); return { position: last, quaternion: q }; };
+    } else if (at === 'follow') {
+      const q = _gwenLolDirQuat(opts.dir, c.root.quaternion);
+      attach = () => ({ position: c.root.position, quaternion: q });
+    } else if (at === 'path') {
+      const start = (opts.position || c.root.position).clone(), q = _gwenLolDirQuat(opts.dir, c.root.quaternion), d = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      const v0 = opts.speed || lolRangeToWorld(1800), acc = opts.accel || 0, vmax = opts.speedMax || v0, len = opts.length || lolRangeToWorld(750), t0 = performance.now(), p = new THREE.Vector3();
+      const tAcc = acc > 0 ? Math.max(0, (vmax - v0) / acc) : 0;
+      // opts.switchDist·opts.speed2 - 그 거리까지 speed, 그 뒤 speed2
+      const sw = opts.switchDist || 0, v2 = opts.speed2 || v0, tSw = sw > 0 ? sw / v0 : 0;
+      const dist = sw > 0 ? ((t) => (t <= tSw ? v0 * t : sw + v2 * (t - tSw)))
+        : ((t) => (t <= tAcc ? v0 * t + 0.5 * acc * t * t : v0 * tAcc + 0.5 * acc * tAcc * tAcc + vmax * (t - tAcc)));
+      attach = () => ({ position: p.copy(start).addScaledVector(d, Math.min(len, dist((performance.now() - t0) / 1000))), quaternion: q });
+    } else {
+      position = (opts.position || c.root.position).clone();
+      quaternion = _gwenLolDirQuat(opts.dir, c.root.quaternion);
+    }
+    const tgt = opts.target;
+    const target = tgt ? () => { const p = tgt.isVector3 ? tgt : getWorldPosition(tgt); return p ? p.clone() : null; } : undefined;
+    // 154차: 붙은 대상 크기(원작 FlexShapeDefinition) - 챔피언 130·미니언 90(LoL 단위, 공식 영상과 맞춘 [추정]). 투사체·고정 위치는 없음(1배).
+    let boundObject = opts.boundObject || null;
+    if (!boundObject && (at === 'unit' || at === 'model') && !u._meshEntry) boundObject = u.isMinion ? { size: 90, height: 90 } : { size: 130, height: 130 };
+    const s = lolVfx.spawn(name, { attach, position, quaternion, target, visible, attachModel, groundY: c.root.position.y, scale: opts.scale, boundObject });
+    if (s && opts.stopAfter > 0) c._champTimeout(() => s.stop(false), opts.stopAfter * 1000);
+    if (s && opts.key) { const m = c._gwenLolKeyed || (c._gwenLolKeyed = {}); if (m[opts.key] && m[opts.key] !== s) m[opts.key].stop(false); m[opts.key] = s; }
+    return s;
+  } catch (err) { console.error('[Gwen VFX] 이펙트 오류(무시):', name, err); return null; }
+}
+const gwenLolFxNet = {
+  play(c, name, at, opts = {}) {
+    if (!c) return null;
+    if (!gwenLolVfxActive()) { gwenLolVfxLoad().then((ok) => { if (ok) gwenLolFx(c, name, at, opts); }); return null; } // 참가자 쪽은 처음 받을 때 읽는다
+    return gwenLolFx(c, name, at, opts) ? true : null;
+  },
+  stop(c, key, hard = false) { const m = c && c._gwenLolKeyed; if (!m || !m[key]) return; m[key].stop(!!hard); m[key] = null; },
+};
+// 원작 형식 이펙트를 냈으면 true(단순 도형은 건너뛴다)
+function gwenLolPlay(c, name, at, opts) {
+  gwenLolVfxLoad();
+  if (!gwenLolVfxActive()) return false;
+  gwenLolFxNet.play(c, name, at, opts || {}); // 인자를 비워 두면 연출 복제가 보내지 않는다
+  return true;
+}
+function gwenLolStop(c, key, hard) { if (gwenLolVfxActive() && c && c._gwenLolKeyed && c._gwenLolKeyed[key]) gwenLolFxNet.stop(c, key, !!hard); }
+// 애니메이션 이벤트(원작 애니메이션 bin): 클립이 새로 시작되면(같은 클립을 다시 틀어도) 그 클립의 이펙트를 시작 프레임에 낸다.
+//   평타 Attack1~3: 가위 궤적 + 휘두름, Q Spell1_0·Spell1_B: 가위 날 궤적·손 궤적, W Spell2: 가위 끝 궤적, R Spell4_0: 손 궤적.
+//   각 화면이 자기 애니메이션으로 내므로 보내지 않는다(참가자 화면도 같은 동작을 튼다).
+function gwenLolVfxTick(c) {
+  if (!c || c.championId !== 'gwen') return;
+  gwenLolVfxLoad();
+  if (!gwenLolVfxActive()) return;
+  const clip = String(c.currentClipKey || ''), act = c.currentAction || null, t = act && typeof act.time === 'number' ? act.time : 0;
+  const restarted = clip === c._gwenLolClip && act === c._gwenLolAct && t + 1e-4 < (c._gwenLolT || 0);
+  const changed = clip !== c._gwenLolClip || act !== c._gwenLolAct;
+  c._gwenLolClip = clip; c._gwenLolAct = act; c._gwenLolT = t;
+  if (!changed && !restarted) return;
+  const list = gwenLolVfx.events[clip.toLowerCase().replace(/\.anm$/, '')];
+  if (!list) return;
+  const token = (c._gwenLolClipToken = (c._gwenLolClipToken || 0) + 1);
+  for (const [name, frame, bone] of list) {
+    if (/emote_|recall|joke|death|respawn|homeguard/i.test(name)) continue; // 스킬·평타만
+    c._champTimeout(() => { if (c._gwenLolClipToken === token) gwenLolFx(c, name, 'bone', { bone }); }, Math.max(0, (frame || 0) - 1) / 30 * 1000);
+  }
+}
+if (typeof window !== 'undefined') { window.gwenLolVfxActive = gwenLolVfxActive; window.gwenLolVfxLoad = gwenLolVfxLoad; window.gwenLolFx = gwenLolFx; window.gwenLolBone = gwenLolBone; } // 점검 도구용
 
 /* ===== src/champions/aatrox.js ===== */
 /* ============================================================
@@ -48910,8 +49159,8 @@ function _netDeser(v) {
 // 복제하는 연출 함수(객체 이름, 메서드 이름). 반환값(나중에 지울 손잡이)은 참가자 쪽에서는 쓰지 않는다 - 수명대로 사라진다.
 const NET_FX_METHODS = [['vfx', 'spawn'], ['vfx', 'groundShockwave'], ['vfx', 'groundShapeFlash'], ['skillTelegraphs', 'spawn'], ['skillTelegraphs', 'clearOwner'],
   ['nilahVfx2', 'playQ'], ['nilahVfx2', 'playW'], ['nilahVfx2', 'playE'], ['nilahVfx2', 'playR'], ['nilahVfx2', 'playWLoL'], ['nilahVfx2', 'playELoL'], ['nilahVfx2', 'playRLoL'],
-  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play'], ['chogathLolFxNet', 'stop'], ['aatroxLolFxNet', 'play'], ['aatroxLolFxNet', 'stop'], ['ornnLolFxNet', 'play'], ['ornnLolFxNet', 'stop'], ['vexLolFxNet', 'play'], ['vexLolFxNet', 'stop'], ['summonerFxNet', 'play']]; // 158차: 소환사 주문 이펙트 // 111차: 쉔, 113차: 초가스, 120차: 아트록스 원작 형식 이펙트
-function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null, aatroxLolFxNet: typeof aatroxLolFxNet !== 'undefined' ? aatroxLolFxNet : null, ornnLolFxNet: typeof ornnLolFxNet !== 'undefined' ? ornnLolFxNet : null, vexLolFxNet: typeof vexLolFxNet !== 'undefined' ? vexLolFxNet : null, summonerFxNet: typeof summonerFxNet !== 'undefined' ? summonerFxNet : null }; }
+  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play'], ['chogathLolFxNet', 'stop'], ['aatroxLolFxNet', 'play'], ['aatroxLolFxNet', 'stop'], ['ornnLolFxNet', 'play'], ['ornnLolFxNet', 'stop'], ['vexLolFxNet', 'play'], ['vexLolFxNet', 'stop'], ['gwenLolFxNet', 'play'], ['gwenLolFxNet', 'stop'], ['summonerFxNet', 'play']]; // 158차: 소환사 주문 이펙트 // 111차: 쉔, 113차: 초가스, 120차: 아트록스 원작 형식 이펙트
+function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null, aatroxLolFxNet: typeof aatroxLolFxNet !== 'undefined' ? aatroxLolFxNet : null, ornnLolFxNet: typeof ornnLolFxNet !== 'undefined' ? ornnLolFxNet : null, vexLolFxNet: typeof vexLolFxNet !== 'undefined' ? vexLolFxNet : null, gwenLolFxNet: typeof gwenLolFxNet !== 'undefined' ? gwenLolFxNet : null, summonerFxNet: typeof summonerFxNet !== 'undefined' ? summonerFxNet : null }; }
 function _netFxInstall(st) {
   if (st.fxRestore) return;
   const objs = _netFxTargets();
