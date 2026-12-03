@@ -72,6 +72,7 @@
     "src/champions/mordekaiser.js",
     "src/champions/vex.js",
     "src/champions/ezreal.js",
+    "src/champions/ezreal_lol_vfx.js",
     "src/champions/ahri.js",
     "src/champions/varus.js",
     "src/champions/ashe.js",
