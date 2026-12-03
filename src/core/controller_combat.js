@@ -1073,6 +1073,7 @@ CharacterController.prototype._beginAttackSwing = function() {
           });
           if (this.championId === 'vex') this._vexBasicAttackFx(baProj); // 154차: 원작 평타 이펙트
           if (this.championId === 'ezreal' && typeof this._ezrealBasicAttackFx === 'function') this._ezrealBasicAttackFx(baProj, !!willCrit); // 162차
+          if (this.championId === 'ahri' && typeof this._ahriBasicAttackFx === 'function') this._ahriBasicAttackFx(baProj); // 163차
         } else if (target.hp > 0) {
           this._applyMeleeBasicAttackHit(target, attackResult, overrideId, attackHand, willCrit);
         }

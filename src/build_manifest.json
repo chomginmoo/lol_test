@@ -74,6 +74,7 @@
     "src/champions/ezreal.js",
     "src/champions/ezreal_lol_vfx.js",
     "src/champions/ahri.js",
+    "src/champions/ahri_lol_vfx.js",
     "src/champions/varus.js",
     "src/champions/ashe.js",
     "src/champions/nautilus.js",
