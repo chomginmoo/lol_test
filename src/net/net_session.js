@@ -1019,6 +1019,7 @@ function _netGuestConnect(st, first) {
     else if (d.k === 'roster') { _netGuestRoster(st, d); }
     else if (d.k === 'pick') { if (st.pick && st.pick.phase === 'pick') { st.pick.opp = _netPickSanitize(d); _netPickRefresh(); } }
     else if (d.k === 'go') { _netPickGo(st); }
+    else if (d.k === 'grab') { if (typeof grabModeOnNet === 'function') grabModeOnNet(d); } // 171차: 그랩 대결 판 상태(src/modes/grab_mode.js)
     else if (d.k === 'chat') { if (d.from && d.from === st.pid) return; _netChatShow(d.name || st.hostName || '방장', String(d.text || '').slice(0, 200), d.team || 'BLUE'); } // 104차: 전용 서버는 보낸 사람 이름·팀이 온다
   });
   return client.connect().then(() => {
