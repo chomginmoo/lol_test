@@ -197,9 +197,13 @@ def build():
            sphere=20, frames=(2, 2, 4, 0), rand_frame=True, scale=[(0, [0.8] * 3), (1, [1.6] * 3)], rot=[0, 0, 0], rot_rnd=[[0, 360], None, None],
            color=COL([(0, PLUM + [0.0]), (0.15, PLUM + [0.55]), (1, PLUM + [0])])),
         em('Glow', 'Ahri_Base_Glow2', life=5, size=[170] * 3, bind=1, linger=0.05, color=hold(MAGENTA, 0.95)),
-        em('Heart', 'Ahri_Base_E_Heart_01', life=5, size=[80] * 3, bind=1, linger=0.05, color=hold(WHITE)),
-        trail('Trail', 'Ahri_Base_E_Trail_01', MAGENTA, 95, 420, life=0.38),
-        trail('Trail2', 'Ahri_Base_GlowTrail', PINK, 45, 320, life=0.3, a=0.9),
+        em('Heart', 'Ahri_Base_E_Heart_01', life=5, size=[80] * 3, bind=1, linger=0.05, color=hold([1.0, 0.62, 0.93])),  # 166차: 공식은 흰빛이 아니라 분홍 하트
+        # 166차: 공식 꼬리는 탄만큼 넓게 흩날리는 자홍 띠다. E_Trail_01은 가는 곡선 한 줄 텍스처라 넓혀도 가늘어서
+        #        넓은 몸통(GlowTrail)과 흩날리는 결(Trail_01)을 깔고 E_Trail_01은 위에 얹는 곡선으로 쓴다
+        trail('Body', 'Ahri_Base_GlowTrail', MAGENTA, 62, 380, life=0.42, a=0.75),
+        trail('Wisp', 'Ahri_Base_Trail_01', MAGENTA, 90, 520, life=0.6, a=0.85, tile=260),
+        trail('Trail', 'Ahri_Base_E_Trail_01', PINK, 95, 420, life=0.38),
+        trail('Trail2', 'Ahri_Base_GlowTrail', PINK, 30, 300, life=0.3, a=0.9),
         em('Hearts', 'Ahri_E_Heart', single=False, rate=14, life=0.6, size=[9] * 3, sphere=30, vel=[0, 50, 0], color=fade(PINK, 1, 0.1, 0.5)),
     ])
     # 적중: 공식 E1 영상 - 큰 분홍 섬광, 바닥에 자홍 원(반지름 약 90), 주황 불티

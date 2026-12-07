@@ -63,4 +63,8 @@ assert(/!this\._ahri\.rAuraOn && _ahLolOn\(\)\) \{ this\._ahri\.rAuraOn = true;/
 assert(emOf('Ahri_Base_Q_mis', 'Disc').isLocalOrientation === 1 && emOf('Ahri_Base_Q_mis', 'Disc').birthScale0.constantValue[1] > emOf('Ahri_Base_Q_mis', 'Disc').birthScale0.constantValue[0], 'Q 나가는 구슬은 진행 방향으로 늘어진 판(공식 Q1 - 둥근 방울이 아니다)');
 const names2 = (n) => d.vfx['Characters/Ahri/Skins/Skin0/Particles/' + n].complexEmitterDefinitionData.map((e) => e.emitterName);
 assert(sys.every((v) => new Set(v.complexEmitterDefinitionData.map((e) => e.emitterName)).size === v.complexEmitterDefinitionData.length), '한 이펙트 안의 에미터 이름이 겹치지 않는다');
+// 166차: E 꼬리는 공식처럼 탄만큼 넓은 띠(가는 곡선 텍스처 E_Trail_01만으로는 가늘다)
+const eWisp = emOf('Ahri_Base_E_mis', 'Wisp'), eBody = emOf('Ahri_Base_E_mis', 'Body');
+assert(eWisp && /Ahri_Base_Trail_01\.tex$/.test(eWisp.texture) && eWisp.birthScale0.constantValue[0] >= 80, 'E 꼬리: 넓게 흩날리는 결(Trail_01, 반폭 80 이상)');
+assert(eBody && /GlowTrail/.test(eBody.texture) && eBody.birthScale0.constantValue[0] >= 55, 'E 꼬리: 넓은 몸통 띠(GlowTrail, 반폭 55 이상)');
 console.log(`\n${pass} passed`);
