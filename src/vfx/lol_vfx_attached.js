@@ -4,6 +4,9 @@
  *  - 텍스처(모델 UV × uvScale + birthUVOffset + birthUvScrollRate×나이) × 입자 색(Color × birthColor)
  *  - reflectionDefinition: 가장자리 빛(프레넬) - 정면 reflectionOpacityDirect(음수 = 없음) → 가장자리 reflectionOpacityGlancing,
  *    reflectionFresnel(지수), reflectionFresnelColor. 큐브맵은 흰색(Generic_White_Cubemap)이라 색만 쓴다.
+ *  - 168차: reflectionDefinition.fresnel(지수)이 있으면 입자 색(몸 덮개 색)을 가장자리 쪽으로만 보이게 한다: 색 × (1 - |N·V|)^fresnel.
+ *    없으면 몸 전체가 단색 덩어리가 됐다(요네 E 표식·오른 W 취약). 원작 셰이더 코드는 공개되지 않아 공식 영상과 맞는 식을 골랐다
+ *    (요네 E 표식 fresnel 10 = 어두운 몸에 가는 빨간 테두리). 값이 없으면 예전처럼 색을 몸 전체에 쓴다.
  * 블렌드는 에미터의 blendMode(1 알파, 4 더하기 등)를 그대로 쓴다. 겹 메시는 입자가 있는 동안만 보인다.
  * 쓰는 쪽: lolVfx.spawn(이름, { attach, attachModel: 챔피언 model(Object3D) })
  */
@@ -26,10 +29,12 @@ void main(){
 const LOL_VFX_ATTACHED_FRAG = `
 uniform sampler2D map; uniform float useMap; uniform vec4 color; uniform vec2 uvScale; uniform vec2 uvOff;
 uniform vec3 rimColor; uniform float rimDirect; uniform float rimGlance; uniform float rimPow; uniform float useRim;
+uniform float useFres; uniform float fresPow;
 varying vec2 vUv; varying vec3 vN; varying vec3 vV;
 void main(){
   vec4 c = color;
   if (useMap > 0.5) c *= texture2D(map, fract(vUv * uvScale + uvOff));
+  if (useFres > 0.5) { float g = pow(clamp(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), fresPow); c.rgb *= g; c.a *= g; }
   if (useRim > 0.5) {
     float f = pow(clamp(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), max(0.01, rimPow));
     float o = mix(max(0.0, rimDirect), rimGlance, f);
@@ -50,6 +55,7 @@ class LolVfxAttachedOverlay {
         uvScale: { value: new THREE.Vector2(1, 1) }, uvOff: { value: new THREE.Vector2(0, 0) },
         rimColor: { value: new THREE.Vector3(fc[0], fc[1], fc[2]) }, rimDirect: { value: rd ? (rd.reflectionOpacityDirect ?? 0) : 0 },
         rimGlance: { value: rd ? (rd.reflectionOpacityGlancing ?? 1) : 0 }, rimPow: { value: rd ? 1 / Math.max(0.05, rd.reflectionFresnel ?? 1) : 1 }, useRim: { value: rd ? 1 : 0 },
+        useFres: { value: rd && typeof rd.fresnel === 'number' ? 1 : 0 }, fresPow: { value: rd && typeof rd.fresnel === 'number' ? Math.max(0.01, rd.fresnel) : 1 },
       },
       vertexShader: LOL_VFX_ATTACHED_VERT, fragmentShader: LOL_VFX_ATTACHED_FRAG, transparent: true, depthWrite: false, toneMapped: false,
     });

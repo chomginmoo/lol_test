@@ -40,7 +40,7 @@ assert(!/Passive_Hit_Streak/.test(read('src/champions/mordekaiser.js').replace(/
 // 167차: 공식 영상 재비교로 고친 점
 const wsh = sys.find((v) => /W_Shields$/.test(v.particleName));
 const fes = wsh && wsh.complexEmitterDefinitionData.find((e) => e.emitterName === 'fesnelAdd');
-assert(fes && Math.max(...fes.Color.constantValue.slice(0, 3)) <= 0.11 && fes.reflectionDefinition, 'W 몸 덮개(fesnelAdd)는 색을 1/10로 줄이고 가장자리 빛만 남긴다(몸 전체가 연두색 실루엣이 됐다)');
+assert(fes && Math.max(...fes.Color.constantValue.slice(0, 3)) <= 0.41 && fes.reflectionDefinition && fes.reflectionDefinition.fresnel === 0.25, 'W 몸 덮개(fesnelAdd)는 색을 0.4배로 줄인다(168차 엔진 가장자리 감쇠와 함께 옅은 청록 윤기)');
 assert(!/E_Ground_Shockwave/.test(JSON.stringify(sys.filter((v) => v.handAuthored === 1))), '고리 메시용 띠 텍스처(E_Ground_Shockwave)를 판에 깔지 않는다(줄무늬 네모)');
 const eaoe = sys.find((v) => v.particleName === 'Mordekaiser_Base_E_aoe');
 assert(eaoe && eaoe.complexEmitterDefinitionData.some((e) => e.emitterName === 'Claws') && !eaoe.complexEmitterDefinitionData.some((e) => e.emitterName === 'Web'), 'E 구덩이: 먼 끝 손 있음, 네모 판이 보이던 어두운 그물 없음');

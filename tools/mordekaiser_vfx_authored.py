@@ -263,13 +263,13 @@ def main(skin_path, anim_path, out_path):
     for p in hand:
         assert p not in data['vfx'], '원작 정의와 이름이 겹친다: ' + p
     data['vfx'].update(hand)
-    # 167차: 원작 W_Shields의 fesnelAdd는 가장자리 빛(반사)이 있는 몸 덮개다. 이 엔진은 반사가 있으면 몸 텍스처를 쓰지 않고 색을 그대로 더해
-    #   몸 전체가 불투명한 연두색이 됐다(공식은 옅은 청록 윤기). 몸에 더하는 색을 1/10로 줄이고 가장자리 빛은 그대로 둔다.
+    # 167차: 원작 W_Shields의 fesnelAdd는 가장자리 빛(반사)이 있는 몸 덮개다. 몸 전체가 불투명한 연두색이 됐다(공식은 옅은 청록 윤기).
+    #   168차: 엔진이 fresnel 값으로 색을 가장자리 쪽으로 줄이게 됐지만, 이 값(0.25)은 완만해 여전히 몸 대부분이 진한 연두색이라 색을 0.4배로 줄인다.
     for v in data['vfx'].values():
         if v.get('__type') == 'VfxSystemDefinitionData' and (v.get('particleName') or '').endswith('W_Shields'):
             for e in v.get('complexEmitterDefinitionData', []):
-                # 시작·끝 섬광(startFlash2·endflash)도 같은 몸 덮개라 잠깐 몸 전체가 청록 실루엣이 됐다 - 짧은 섬광이라 덜 줄인다
-                k = {'fesnelAdd': 0.1, 'startFlash2': 0.3, 'endflash': 0.3}.get(e.get('emitterName'))
+                # 시작·끝 섬광(startFlash2·endflash)도 같은 몸 덮개 - 짧은 섬광이라 덜 줄인다(0.5배)
+                k = {'fesnelAdd': 0.4, 'startFlash2': 0.5, 'endflash': 0.5}.get(e.get('emitterName'))
                 if k:
                     col = e['Color']
                     if 'constantValue' in col:
