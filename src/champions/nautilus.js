@@ -243,6 +243,9 @@ CharacterController.prototype._nautilusQHitUnit = function(unit) {
   const pullSpeed = maxHalfGap / (q.pullDurationSec != null ? q.pullDurationSec : 0.9);
   const pullSec = Math.max(0.05, (gap * 0.5) / pullSpeed);
   const duration = this._nautilusStartPull(selfTo, unit, pullSec);
+  // 172차(그랩 대결): 제자리 '돌진'을 걸면 그동안 돌진이 위치를 붙잡아 상대 닻에 끌려가지 않았다(동시에 맞히면 둘 다 꿈쩍 안 함).
+  // 그랩 대결에서는 돌진 없이 행동 잠금(qPull)만 둔다.
+  if (grabPull) this._dashState = null;
   if (unit.mesh && !unit.isStructure) {
     unitTo.y = unit.mesh.position.y;
     unit._pullState = { from: unit.mesh.position.clone(), to: unitTo, duration, elapsed: 0, grabPull: grabPull ? this : null };

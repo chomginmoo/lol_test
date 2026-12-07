@@ -205,7 +205,7 @@ function pullOnce(grab) {
   stubs.placedDummies = [e];
   c._nautilusCastQ(new Vector3(0, 0, dist), false);
   step(c, D.Q.castTimeSec + dist / lolRangeToWorld(D.Q.missileSpeed) + 0.05);
-  const st = e._pullState ? { dur: e._pullState.duration, grabPull: e._pullState.grabPull, to: e._pullState.to.clone() } : null;
+  const st = e._pullState ? { dur: e._pullState.duration, grabPull: e._pullState.grabPull, to: e._pullState.to.clone(), dash: !!c._dashState } : null;
   step(c, 1.2);
   return { c, e, st, dist };
 }
@@ -218,6 +218,7 @@ function pullOnce(grab) {
   assert(n.st && !n.st.grabPull, '사이트 본편: 끌림 표시 없음(원작대로 가운데서 만난다)');
   assert(n.c.root.position.z > n.dist * 0.3, '사이트 본편: 노틸러스도 다가간다');
   assert(g.st && g.st.grabPull === g.c, '그랩 모드: 대상의 끌림에 시전자 표시');
+  assert(g.st && !g.st.dash, '그랩 모드: 시전자에게 제자리 돌진을 걸지 않는다(동시에 맞으면 상대 닻에 끌려가야 한다)');
   assert(Math.abs(g.c.root.position.z) < 1e-6, `그랩 모드: 노틸러스는 제자리(z=${g.c.root.position.z.toFixed(3)})`);
   const contact = g.c.collisionRadius + getCollisionRadius(g.e);
   assert(Math.abs(g.e.mesh.position.z - contact) < 0.05, `그랩 모드: 대상은 노틸러스 바로 앞까지 끌려온다(z=${g.e.mesh.position.z.toFixed(2)})`);

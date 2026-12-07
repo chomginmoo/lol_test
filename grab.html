@@ -32829,6 +32829,9 @@ CharacterController.prototype._nautilusQHitUnit = function(unit) {
   const pullSpeed = maxHalfGap / (q.pullDurationSec != null ? q.pullDurationSec : 0.9);
   const pullSec = Math.max(0.05, (gap * 0.5) / pullSpeed);
   const duration = this._nautilusStartPull(selfTo, unit, pullSec);
+  // 172차(그랩 대결): 제자리 '돌진'을 걸면 그동안 돌진이 위치를 붙잡아 상대 닻에 끌려가지 않았다(동시에 맞히면 둘 다 꿈쩍 안 함).
+  // 그랩 대결에서는 돌진 없이 행동 잠금(qPull)만 둔다.
+  if (grabPull) this._dashState = null;
   if (unit.mesh && !unit.isStructure) {
     unitTo.y = unit.mesh.position.y;
     unit._pullState = { from: unit.mesh.position.clone(), to: unitTo, duration, elapsed: 0, grabPull: grabPull ? this : null };
@@ -55430,6 +55433,10 @@ function grabStartFall(u, cause) {
   withCombatActor(u, () => {
     try { u._clearPending(); u._clearActionTimers(); } catch (e) { /* 없음 */ }
     u._pullState = null; u._dashState = null; u.targetPos = null; u.currentTarget = null; u.attackOrderActive = false;
+    // 172차: 떨어지는 노틸러스가 던지던 닻·궁은 끝낸다(예전엔 떨어지는 중에 날아가던 닻이 살아남은 쪽을 맞혀 구덩이 위로 끌어갔다)
+    const n = u._nautilus;
+    if (n) { n.qPending = null; n.qTravel = null; n.qPull = null; n.rPending = null; n.rTravel = null; }
+    if (typeof u._nautilusLolStopAll === 'function') u._nautilusLolStopAll();
     if (typeof applyStatus === 'function') applyStatus(u, { id: 'grabFall', type: 'STUN', duration: 30, value: 1, source: u });
   });
   if (u._hpLabel3d) u._hpLabel3d.visible = false; // 머리 위 바(CSS2D)는 visible로 감춘다 - 떨어지는 동안 앞 갑판 위에 떠 보였다
@@ -55465,6 +55472,18 @@ function grabApplyPositionRule(u, team, shrink) {
   grabStartFall(u, grabInPit(p) ? 'pit' : 'edge');
   return u._grabFall ? u._grabFall.cause : null;
 }
+// 172차: 떨어진 노틸러스의 닻줄은 끊긴다 - 그 닻에 끌려오던 상대는 그 자리에서 멈춘다(구덩이 위였다면 같은 단계의 규칙이 이미 떨어뜨렸다).
+// 두 챔피언의 규칙을 다 적용한 뒤에 부른다(파랑을 먼저 보고 바로 끊으면, 같은 단계에 구덩이에 들어선 빨강이 되돌려져 살았다).
+function _grabCutRopes(m) {
+  for (const t of GRAB_TEAMS) {
+    const u = m.players[t], p = u && u._pullState;
+    if (!p || !p.grabPull || !p.grabPull._grabFall || u._grabFall) continue;
+    u._pullState = null;
+    const rect = grabSideRect(t, m.shrink);
+    if (!grabRectContains(rect, u.root.position)) grabClampToRect(rect, u.root.position, _gW(2));
+    u._grabLastPos = u.root.position.clone();
+  }
+}
 // 규칙 한 단계(혼자 하기·방장). 시뮬레이션 단계 끝에서 부른다.
 function grabRulesStep(dt) {
   const m = grabMatch; if (!m) return;
@@ -55483,11 +55502,13 @@ function grabRulesStep(dt) {
   if (m.phase === 'play') {
     m.playT += dt; m.shrink = grabShrinkAt(m.playT);
     for (const t of GRAB_TEAMS) grabApplyPositionRule(m.players[t], t, m.shrink);
+    _grabCutRopes(m);
     return;
   }
   if (m.phase === 'fall') {
     // 같은 순간(떨어지는 장면 0.15초 안)에 상대도 떨어지면 비김
     if (m.phaseT < 0.15) for (const t of GRAB_TEAMS) grabApplyPositionRule(m.players[t], t, m.shrink);
+    _grabCutRopes(m);
     if (m.phaseT >= GRAB_CFG.fallSec) {
       const w = grabRoundWinner(m.losers);
       m.lastRoundWinner = w;
@@ -55711,7 +55732,7 @@ body.grab-mode #lobbyOverlay, body.grab-mode #glbEntry, body.grab-mode #stateLab
 body.grab-mode #helpBox, body.grab-mode #rangeIndicatorToggle, body.grab-mode #shopOverlay, body.grab-mode #scoreboardOverlay, body.grab-mode #championPanel,
 body.grab-mode #hudInv, body.grab-mode #gameStats, body.grab-mode #minimap, body.grab-mode #practiceToolsBtn, body.grab-mode #killFeed, body.grab-mode #deathTimer,
 body.grab-mode #deathBanner, body.grab-mode .xp-bar, body.grab-mode #levelUpFx, body.grab-mode #skillPointText, body.grab-mode #hudStats, body.grab-mode #hudTabs,
-body.grab-mode #optionsBtn, body.grab-mode #netLobbyBtn, body.grab-mode #hud.clarity #hudInv, body.grab-mode .goldText, body.grab-mode #netEndScreen table, body.grab-mode .rewardText { display: none !important; }
+body.grab-mode #optionsBtn, body.grab-mode #optRestartBtn, body.grab-mode #hudRecallBtn, body.grab-mode #netLobbyBtn, body.grab-mode #hud.clarity #hudInv, body.grab-mode .goldText, body.grab-mode #netEndScreen table, body.grab-mode .rewardText { display: none !important; }
 body.grab-mode .skill-levelup, body.grab-mode [id^="levelUpBtn"] { display: none !important; }
 #grabHud { position: fixed; top: 10px; left: 12px; z-index: 900; pointer-events: none; font-family: sans-serif; color: #e8e2d0; text-align: center; display: none; }
 #grabHud .score { display: flex; align-items: center; gap: 14px; background: rgba(6,12,20,.78); border: 1px solid #785a28; padding: 6px 18px; font-size: 15px; }
@@ -55927,6 +55948,13 @@ function grabEnsureSetup() {
     if (typeof clearPlacedDummies === 'function') clearPlacedDummies();
     grabPrepUnit(c);
     _grabCameraSetup();
+    // 172차: 판 도중에 내 챔피언이 다시 불러와지면(설정 창 "게임 다시 시작" 등) 판이 옛 챔피언을 붙잡고 새 챔피언은 구덩이 한가운데
+    // (0,0,0)에 서 있었다. 봇 대전은 새 챔피언으로 새 판을 시작하고, 판이 없으면 자기 갑판으로 보낸다(온라인은 방장 흐름이 새로 시작한다).
+    if (grabMatch && grabMatch.mode === 'bot' && grabMatch.players.BLUE !== c) {
+      const bot = grabMatch.players.RED, diff = grabMatch.difficulty;
+      if (bot && !bot._removed) { c.team = 'BLUE'; grabNewMatch(c, bot, 'bot'); grabMatch.difficulty = diff; _grabCloseEndOverlay(); }
+      else grabMatch = null;
+    }
     if (!grabMatch) { const team = c.team || 'BLUE'; grabResetUnitForRound(c, team); }
   }
 }
@@ -55974,6 +56002,8 @@ if (GRAB_MODE) {
     if (!grabCanAct(this)) return false;
     return grabWithSide(this.team, () => _cast.call(this, slot, p));
   };
+  // 172차: 귀환은 이 대결에 없다(B 키·HUD 버튼·명령 어디로 와도 무시)
+  if (typeof CharacterController.prototype.startRecall === 'function') CharacterController.prototype.startRecall = function() { return false; };
   const _selectTarget = CharacterController.prototype.selectTarget;
   if (typeof _selectTarget === 'function') CharacterController.prototype.selectTarget = function(t) { if (!grabCanAct(this)) return false; return _selectTarget.call(this, t); };
   const _castSummoner = castSummonerSpell;
@@ -56005,6 +56035,13 @@ if (GRAB_MODE) {
       }
     };
   }
+  // 172차: 이 대결에 없는 연습장·원작 키를 막는다 - F6~F8(허수아비·아군·부쉬 놓기: 놓은 허수아비가 닻을 막았다), B(귀환),
+  // 4(와드: 와드도 닻을 막는다), P(상점), Tab·O(전적표). 게임 키 처리(global_system_instances.js)보다 먼저 받는다.
+  const GRAB_BLOCKED_KEYS = new Set(['F6', 'F7', 'F8', 'KeyB', 'Digit4', 'Numpad4', 'KeyP', 'Tab', 'KeyO']);
+  if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => {
+    const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    if (GRAB_BLOCKED_KEYS.has(e.code) && !e.ctrlKey) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
   // 챔피언 모델을 미리 불러 둔다(메뉴를 보는 동안)
   if (typeof document !== 'undefined') setTimeout(() => { try { grabEnsureSetup(); if (typeof loadChampionFromLibrary === 'function' && !(typeof controller !== 'undefined' && controller)) loadChampionFromLibrary('nautilus'); } catch (e) { console.error('[GRAB] 준비 실패', e); } }, 0);
 }
