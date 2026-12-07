@@ -16461,6 +16461,8 @@ class CharacterController {
       if (this._ahri.foxfires && this._ahri.foxfires.length && typeof this._ahriClearFoxfires === 'function') this._ahriClearFoxfires();
       if (this._ahri.qTravel && typeof this._ahriEndQTravel === 'function') this._ahriEndQTravel();
       if (this._ahri.eTravel && typeof this._ahriEndETravel === 'function') this._ahriEndETravel();
+      // 164차: 원작 형식 이펙트 중 끌 때까지 남는 것(R 재사용 대기·돌진 꼬리·매혹 표시) - 교체하면 아리 매 프레임 처리가 멈춰 영원히 남았다
+      if (typeof ahriLolStop === 'function') for (const k of ['rAura', 'rDash', 'eBuf']) ahriLolStop(this, k, true);
     }
     if (this._morde && this._morde.shieldDecayTimer) clearInterval(this._morde.shieldDecayTimer);
     if (this._masteryi?.alpha && typeof this._masteryiCancelAlphaStrike === 'function') this._masteryiCancelAlphaStrike();
@@ -31090,7 +31092,7 @@ CharacterController.prototype._ahriTickETravel = function(dt) {
       hitUnit._clearActionTimers();
       hitUnit.currentActionKey = null; hitUnit.currentPhase = null;
     }
-    if (_ahLolPlay(this, 'Ahri_Base_E_tar', 'fixed', { position: _ahHitPos(hitUnit), dir: travel.dir })) _ahLolPlay(this, 'Ahri_Base_E_buf', 'unit', { unit: hitUnit, stopAfter: charmDuration, key: 'eBuf' }); // 163차: 매혹 중 표시
+    if (_ahLolPlay(this, 'Ahri_Base_E_tar', 'fixed', { position: _ahHitPos(hitUnit), dir: travel.dir })) { _ahLolPlay(this, 'Ahri_Base_E_buf', 'unit', { unit: hitUnit, stopAfter: charmDuration, key: 'eBuf' }); this._ahri.eBufTarget = hitUnit; } // 163차: 매혹 중 표시
     else vfx.spawn('ahriOrbHit', getWorldPosition(hitUnit)?.clone() || hitUnit.mesh.position.clone(), undefined, { color: 0xff5fc9 });
     debugSkillHit('Ahri E (매혹)', hitUnit);
     this._ahriEndETravel();
@@ -31245,8 +31247,11 @@ CharacterController.prototype._ahriUpdate = function(dt) {
   }
   // 163차: R 재사용 대기(돌진 횟수가 남아 있는 동안) 발밑 소용돌이 - 횟수가 끝나거나(시간·사망) 다시 돌진하면 끈다
   const rReady = this._ahri.rCharges > 0 && performance.now() < this._ahri.rReadyUntil && !this._ahri.rDash && this.hp > 0;
-  if (rReady && !this._ahri.rAuraOn) this._ahri.rAuraOn = _ahLolPlay(this, 'Ahri_Base_R_Ready_Aura', 'unit', { key: 'rAura' });
+  if (rReady && !this._ahri.rAuraOn && _ahLolOn()) { this._ahri.rAuraOn = true; _ahLolPlay(this, 'Ahri_Base_R_Ready_Aura', 'unit', { key: 'rAura' }); }
   else if (!rReady && this._ahri.rAuraOn) { this._ahri.rAuraOn = false; _ahLolStop(this, 'rAura'); }
+  // 164차: 매혹이 일찍 풀리면(정화·대상 죽음) 매혹 중 표시도 끈다 - 예전엔 원래 매혹 시간까지 남았다
+  const eb = this._ahri.eBufTarget;
+  if (eb && (eb.hp <= 0 || !getStatus(eb, 'ahriCharm'))) { this._ahri.eBufTarget = null; _ahLolStop(this, 'eBuf'); }
   if (typeof ahriLolVfxTick === 'function') ahriLolVfxTick(this); // 163차: 원작 애니메이션 이벤트(평타 손끝·Q 시전·E 시전)
 };
 
@@ -31373,8 +31378,7 @@ const ahriLolFxNet = {
 function ahriLolPlay(c, name, at, opts) {
   ahriLolVfxLoad();
   if (!ahriLolVfxActive()) return false;
-  ahriLolFxNet.play(c, name, at, opts || {});
-  return true;
+  return !!ahriLolFxNet.play(c, name, at, opts || {}); // 164차: 만들지 못했으면 false(숨긴 구슬·하트 대신 예전 이펙트가 나온다)
 }
 function ahriLolStop(c, key, hard) { if (ahriLolVfxActive() && c && c._ahriLolKeyed && c._ahriLolKeyed[key]) ahriLolFxNet.stop(c, key, !!hard); }
 // 애니메이션 이벤트(원작 애니메이션 bin): 평타 Attack*: 손끝 섬광, Q Spell1: 시전 빛·구슬 빛, E Spell3_*: 하트 빛.

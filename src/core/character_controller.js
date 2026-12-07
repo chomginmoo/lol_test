@@ -422,6 +422,8 @@ class CharacterController {
       if (this._ahri.foxfires && this._ahri.foxfires.length && typeof this._ahriClearFoxfires === 'function') this._ahriClearFoxfires();
       if (this._ahri.qTravel && typeof this._ahriEndQTravel === 'function') this._ahriEndQTravel();
       if (this._ahri.eTravel && typeof this._ahriEndETravel === 'function') this._ahriEndETravel();
+      // 164차: 원작 형식 이펙트 중 끌 때까지 남는 것(R 재사용 대기·돌진 꼬리·매혹 표시) - 교체하면 아리 매 프레임 처리가 멈춰 영원히 남았다
+      if (typeof ahriLolStop === 'function') for (const k of ['rAura', 'rDash', 'eBuf']) ahriLolStop(this, k, true);
     }
     if (this._morde && this._morde.shieldDecayTimer) clearInterval(this._morde.shieldDecayTimer);
     if (this._masteryi?.alpha && typeof this._masteryiCancelAlphaStrike === 'function') this._masteryiCancelAlphaStrike();

@@ -113,8 +113,7 @@ const ahriLolFxNet = {
 function ahriLolPlay(c, name, at, opts) {
   ahriLolVfxLoad();
   if (!ahriLolVfxActive()) return false;
-  ahriLolFxNet.play(c, name, at, opts || {});
-  return true;
+  return !!ahriLolFxNet.play(c, name, at, opts || {}); // 164차: 만들지 못했으면 false(숨긴 구슬·하트 대신 예전 이펙트가 나온다)
 }
 function ahriLolStop(c, key, hard) { if (ahriLolVfxActive() && c && c._ahriLolKeyed && c._ahriLolKeyed[key]) ahriLolFxNet.stop(c, key, !!hard); }
 // 애니메이션 이벤트(원작 애니메이션 bin): 평타 Attack*: 손끝 섬광, Q Spell1: 시전 빛·구슬 빛, E Spell3_*: 하트 빛.

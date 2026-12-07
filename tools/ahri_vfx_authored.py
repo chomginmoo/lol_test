@@ -126,21 +126,22 @@ def build():
     # 나가는 구슬: 공식 Q1 영상 - 짙은 파랑 원반(지름 약 180)과 밝은 하늘색 테, 뒤로 휘감기는 하늘색 물결 꼬리
     add('Ahri_Base_Q_mis', [
         em('Back', 'Ahri_Base_Glow2', life=5, size=[125] * 3, bind=1, linger=0.08, color=hold(DEEP, 0.7)),
-        em('Disc', 'Ahri_Base_Q_OrbBackground', life=5, size=[80] * 3, bind=1, linger=0.08, color=hold([0.15, 0.35, 1.0], 0.75)),
-        em('Edge', 'Ahri_Base_Q_OrbEdge', life=5, size=[92] * 3, bind=1, linger=0.08, spin=[-420, 0, 0], color=hold(CYAN_W)),
-        em('Edge2', 'Ahri_Base_Q_OrbEdge_3', life=5, size=[86] * 3, bind=1, linger=0.08, spin=[300, 0, 0], color=hold(BLUE, 0.8)),
-        trail('Wisp', 'Ahri_Base_Q_Trail_01', CYAN, 85, 420, life=0.35, a=1.0),
-        trail('Wisp2', 'Ahri_Base_Q_Trail_02', BLUE, 45, 300, life=0.26, a=0.8),
+        em('Disc', 'Ahri_Base_Q_OrbBackground', prim='quad', life=5, size=[75, 135, 75], nonuniform=True, rot=[90, 0, 0], local=True, bind=1, linger=0.08, color=hold([0.15, 0.35, 1.0], 0.85)),
+        em('Streak', 'Ahri_Base_GlowTrail', prim='quad', life=5, size=[55, 190, 55], nonuniform=True, rot=[90, 0, 0], local=True, pos=[0, 0, -90], bind=1, linger=0.08, color=hold(BLUE, 0.6)),
+        em('Edge', 'Ahri_Base_Q_OrbEdge', life=5, size=[88] * 3, bind=1, linger=0.08, spin=[-420, 0, 0], color=hold(CYAN, 0.55)),
+        em('Edge2', 'Ahri_Base_Q_OrbEdge_3', life=5, size=[82] * 3, bind=1, linger=0.08, spin=[300, 0, 0], color=hold(BLUE, 0.5)),
+        trail('Wisp', 'Ahri_Base_Q_Trail_01', CYAN, 120, 480, life=0.4, a=1.0),
+        trail('Wisp2', 'Ahri_Base_Q_Trail_02', BLUE, 80, 380, life=0.32, a=0.9),
         em('Motes', 'Ahri_Base_Sparkle', single=False, rate=40, life=0.5, life_rnd=[0.5, 1], size=[12] * 3, size_rnd=[[0.5, 1.2], None, None], sphere=80,
            color=fade(CYAN_W, 1, 0.1, 0.4)),
     ])
     # 돌아오는 구슬: 공식 Q1 영상 - 더 밝고 하얀 하늘색 공(지름 약 170)과 굵은 빛 꼬리(고정 피해)
     add('Ahri_Base_Q_mis_02', [
-        em('Glow', 'Ahri_Base_Glow2', life=5, size=[130] * 3, bind=1, linger=0.08, color=hold(BLUE, 0.7)),
-        em('Ball', 'Ahri_Base_Q_OrbBackground', life=5, size=[82] * 3, bind=1, linger=0.08, color=hold(CYAN_W, 0.95)),
-        em('Edge', 'Ahri_Base_Q_OrbEdge', life=5, size=[88] * 3, bind=1, linger=0.08, spin=[480, 0, 0], color=hold(WHITE)),
-        trail('Wisp', 'Ahri_Base_Q_Trail_01', CYAN_W, 85, 450, life=0.32),
-        trail('Glow', 'Ahri_Base_GlowTrail', BLUE, 60, 360, life=0.28, a=0.7),
+        em('Glow', 'Ahri_Base_Glow2', life=5, size=[150] * 3, bind=1, linger=0.08, color=hold(BLUE, 0.85)),
+        em('Ball', 'Ahri_Base_Q_OrbBackground', life=5, size=[80] * 3, bind=1, linger=0.08, color=hold(CYAN, 0.9)),
+        em('Edge', 'Ahri_Base_Q_OrbEdge', life=5, size=[86] * 3, bind=1, linger=0.08, spin=[480, 0, 0], color=hold(CYAN_W, 0.6)),
+        trail('Wisp', 'Ahri_Base_Q_Trail_01', CYAN, 110, 480, life=0.36),
+        trail('GlowTrail', 'Ahri_Base_GlowTrail', BLUE, 60, 360, life=0.28, a=0.7),
         em('Motes', 'Ahri_Base_Sparkle', single=False, rate=40, life=0.5, life_rnd=[0.5, 1], size=[12] * 3, sphere=80, color=fade(CYAN_W, 1, 0.1, 0.4)),
     ])
     # 적중(나갈 때 - 마법 피해): 푸른 섬광과 반짝이
@@ -160,9 +161,11 @@ def build():
     add('Ahri_Base_W_cas', [
         em('Swirl', 'Ahri_Base_Orb_Fox_01', prim='quad', life=0.6, size=[175] * 3, bind=1, rot=[90, 0, 0], pos=[0, 20, 0], ground=True, spin=[0, -360, 0],
            scale=[(0, [0.6] * 3), (0.3, [1] * 3), (1, [1.15] * 3)], color=fade(BLUE, 1, 0.1, 0.5)),
-        em('Ring', 'Ahri_Base_Glow_02', prim='quad', life=0.5, size=[140] * 3, bind=1, rot=[90, 0, 0], pos=[0, 15, 0], ground=True,
-           scale=[(0, [0.5] * 3), (1, [1.3] * 3)], color=flash(CYAN, 0.8)),
-        em('Glow', 'Ahri_Base_Glow2', life=0.6, size=[200] * 3, pos=[0, 70, 0], bind=1, color=fade(DEEP, 0.8, 0.1, 0.4)),
+        em('Ring', 'Ahri_Base_Glow_02', prim='quad', life=0.5, size=[140] * 3, bind=1, blend=0, rot=[90, 0, 0], pos=[0, 15, 0], ground=True,
+           scale=[(0, [0.5] * 3), (1, [1.3] * 3)], color=flash(BLUE, 0.45)),
+        em('Glow', 'Ahri_Base_Glow2', life=0.7, size=[230] * 3, pos=[0, 60, 0], bind=1, color=fade(DEEP, 1.0, 0.1, 0.45)),
+        em('Haze', 'Ahri_Base_W_Smoke_2x2', single=True, rate=5, life=0.7, size=[90] * 3, sphere=90, pos=[0, 40, 0], frames=(2, 2, 4, 0), rand_frame=True, bind=1,
+           scale=[(0, [0.7] * 3), (1, [1.3] * 3)], color=fade(DEEP, 0.8, 0.15, 0.4)),
     ])
     # 여우불(아리 둘레를 돈다): 공식 W1 영상 - 하늘색 불꽃(원작 FireShapes_00, 4장) + 푸른 빛
     fox = [
@@ -174,7 +177,7 @@ def build():
     # 날아가는 여우불: 같은 불꽃 + 긴 불꽃 꼬리(원작 FireTrail)
     add('Ahri_Base_W_mis_02', fox[:2] + [
         trail('Trail', 'Ahri_Base_FireTrail', CYAN, 20, 240, life=0.22),
-        trail('Glow', 'Ahri_Base_GlowTrail', DEEP, 18, 200, life=0.2, a=0.7),
+        trail('GlowTrail', 'Ahri_Base_GlowTrail', DEEP, 18, 200, life=0.2, a=0.7),
     ])
     add('Ahri_Base_W_tar', [
         em('Flash', 'Ahri_Base_Flash_01', life=0.25, size=[65] * 3, color=flash(WHITE)),
@@ -193,16 +196,17 @@ def build():
         em('Smoke', 'Ahri_Base_E_Smoke_2x2', blend=1, single=False, rate=40, life=0.5, life_rnd=[0.7, 1], size=[50] * 3, size_rnd=[[0.7, 1.3], None, None],
            sphere=20, frames=(2, 2, 4, 0), rand_frame=True, scale=[(0, [0.8] * 3), (1, [1.6] * 3)], rot=[0, 0, 0], rot_rnd=[[0, 360], None, None],
            color=COL([(0, PLUM + [0.0]), (0.15, PLUM + [0.55]), (1, PLUM + [0])])),
-        em('Glow', 'Ahri_Base_Glow2', life=5, size=[120] * 3, bind=1, linger=0.05, color=hold(MAGENTA, 0.85)),
-        em('Heart', 'Ahri_Base_E_Heart_01', life=5, size=[55] * 3, bind=1, linger=0.05, color=hold(WHITE)),
-        trail('Trail', 'Ahri_Base_E_Trail_01', MAGENTA, 55, 360, life=0.32),
-        trail('Trail2', 'Ahri_Base_GlowTrail', PINK, 20, 260, life=0.25, a=0.8),
+        em('Glow', 'Ahri_Base_Glow2', life=5, size=[170] * 3, bind=1, linger=0.05, color=hold(MAGENTA, 0.95)),
+        em('Heart', 'Ahri_Base_E_Heart_01', life=5, size=[80] * 3, bind=1, linger=0.05, color=hold(WHITE)),
+        trail('Trail', 'Ahri_Base_E_Trail_01', MAGENTA, 95, 420, life=0.38),
+        trail('Trail2', 'Ahri_Base_GlowTrail', PINK, 45, 320, life=0.3, a=0.9),
         em('Hearts', 'Ahri_E_Heart', single=False, rate=14, life=0.6, size=[9] * 3, sphere=30, vel=[0, 50, 0], color=fade(PINK, 1, 0.1, 0.5)),
     ])
     # 적중: 공식 E1 영상 - 큰 분홍 섬광, 바닥에 자홍 원(반지름 약 90), 주황 불티
     add('Ahri_Base_E_tar', [
         em('Heart', 'Ahri_Base_E_Heart_02', life=0.45, size=[80] * 3, pos=[0, 60, 0], scale=[(0, [0.6] * 3), (0.25, [1.2] * 3), (1, [1.5] * 3)], color=flash(PINK)),
-        em('Glow', 'Ahri_Base_Glow2', life=0.5, size=[150] * 3, pos=[0, 60, 0], color=flash(MAGENTA, 0.9)),
+        em('Glow', 'Ahri_Base_Glow2', life=0.55, size=[210] * 3, pos=[0, 60, 0], color=flash(MAGENTA, 1.0)),
+        em('Core', 'Ahri_Base_Flash_01', life=0.3, size=[110] * 3, pos=[0, 60, 0], color=flash(WHITE, 0.9)),
         em('Ground', 'Ahri_Base_Glow_02', prim='quad', life=0.5, size=[60] * 3, rot=[90, 0, 0], pos=[0, 10, 0], ground=True,
            scale=[(0, [0.6] * 3), (1, [1.6] * 3)], color=flash(MAGENTA, 0.9)),
         sparks('Embers', ORANGE, 10, 260, 6, life=0.5),
@@ -221,12 +225,13 @@ def build():
         em('Flash', 'Ahri_Base_Flash_01', life=0.4, size=[130] * 3, pos=[0, 70, 0], scale=[(0, [0.6] * 3), (0.25, [1] * 3), (1, [0.8] * 3)], color=flash(WHITE)),
         em('Glow', 'Ahri_Base_Glow2', life=0.5, size=[150] * 3, pos=[0, 70, 0], color=flash(CYAN, 0.8)),
         em('Wisp', 'Ahri_Base_W_Smoke_2x2', single=True, rate=6, life=0.7, size=[60] * 3, sphere=40, pos=[0, 60, 0], frames=(2, 2, 4, 0), rand_frame=True,
-           vel=[0, 40, 0], scale=[(0, [0.7] * 3), (1, [1.5] * 3)], color=fade(TEAL, 0.6, 0.1, 0.4)),
+           vel=[0, 40, 0], scale=[(0, [0.7] * 3), (1, [1.6] * 3)], color=fade([0.35, 0.8, 1.0], 0.35, 0.1, 0.35)),
         sparks('Sparks', CYAN_W, 12, 200, 7, life=0.6, up=60),
     ])
     # 돌진하는 동안 아리를 따라오는 푸른 빛 꼬리 [추정: 원작 이름 R_mis_02]
     add('Ahri_Base_R_mis_02', [
-        trail('Trail', 'Ahri_Base_R_Trail2', BLUE, 60, 380, life=0.3),
+        trail('Trail', 'Ahri_Base_R_Trail2', CYAN, 110, 450, life=0.4, a=1.0),
+        trail('GlowTrail', 'Ahri_Base_GlowTrail', BLUE, 70, 400, life=0.35, a=0.8),
         em('Glow', 'Ahri_Base_Glow2', life=-1, size=[90] * 3, pos=[0, 70, 0], bind=1, linger=0.1, color=hold(BLUE, 0.6)),
         em('Motes', 'Ahri_Base_Sparkle', single=False, rate=40, life=0.5, size=[10] * 3, sphere=50, pos=[0, 70, 0], color=fade(CYAN_W, 1, 0.1, 0.4)),
     ])
@@ -269,7 +274,7 @@ def build():
            scale=[(0, [0.7] * 3), (0.3, [1] * 3), (1, [1.1] * 3)], color=fade(GREEN, 1, 0.1, 0.5)),
         em('Wisps', 'Ahri_Global_SS_Heal_Wisps_2x2', single=True, rate=8, life=0.9, size=[36] * 3, bind=1, cyl=[55, 40], pos=[0, 40, 0], vel=[0, 90, 0],
            frames=(2, 2, 4, 0), rand_frame=True, color=fade(WHITE, 1, 0.1, 0.5)),
-        em('Glow', 'Ahri_Base_Glow2', life=0.6, size=[90] * 3, pos=[0, 70, 0], bind=1, color=flash(GREEN, 0.6)),
+        em('Glow', 'Ahri_Base_Glow2', life=0.7, size=[140] * 3, pos=[0, 70, 0], bind=1, color=fade(GREEN, 0.9, 0.1, 0.5)),
     ]
     add('Ahri_Base_P_Heal_minion', heal)
     add('Ahri_Base_P_Heal_champion', heal + [sparks('Sparks', GREEN, 10, 140, 6, life=0.7, up=80)])

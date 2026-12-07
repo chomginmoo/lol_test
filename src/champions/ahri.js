@@ -571,7 +571,7 @@ CharacterController.prototype._ahriTickETravel = function(dt) {
       hitUnit._clearActionTimers();
       hitUnit.currentActionKey = null; hitUnit.currentPhase = null;
     }
-    if (_ahLolPlay(this, 'Ahri_Base_E_tar', 'fixed', { position: _ahHitPos(hitUnit), dir: travel.dir })) _ahLolPlay(this, 'Ahri_Base_E_buf', 'unit', { unit: hitUnit, stopAfter: charmDuration, key: 'eBuf' }); // 163차: 매혹 중 표시
+    if (_ahLolPlay(this, 'Ahri_Base_E_tar', 'fixed', { position: _ahHitPos(hitUnit), dir: travel.dir })) { _ahLolPlay(this, 'Ahri_Base_E_buf', 'unit', { unit: hitUnit, stopAfter: charmDuration, key: 'eBuf' }); this._ahri.eBufTarget = hitUnit; } // 163차: 매혹 중 표시
     else vfx.spawn('ahriOrbHit', getWorldPosition(hitUnit)?.clone() || hitUnit.mesh.position.clone(), undefined, { color: 0xff5fc9 });
     debugSkillHit('Ahri E (매혹)', hitUnit);
     this._ahriEndETravel();
@@ -726,8 +726,11 @@ CharacterController.prototype._ahriUpdate = function(dt) {
   }
   // 163차: R 재사용 대기(돌진 횟수가 남아 있는 동안) 발밑 소용돌이 - 횟수가 끝나거나(시간·사망) 다시 돌진하면 끈다
   const rReady = this._ahri.rCharges > 0 && performance.now() < this._ahri.rReadyUntil && !this._ahri.rDash && this.hp > 0;
-  if (rReady && !this._ahri.rAuraOn) this._ahri.rAuraOn = _ahLolPlay(this, 'Ahri_Base_R_Ready_Aura', 'unit', { key: 'rAura' });
+  if (rReady && !this._ahri.rAuraOn && _ahLolOn()) { this._ahri.rAuraOn = true; _ahLolPlay(this, 'Ahri_Base_R_Ready_Aura', 'unit', { key: 'rAura' }); }
   else if (!rReady && this._ahri.rAuraOn) { this._ahri.rAuraOn = false; _ahLolStop(this, 'rAura'); }
+  // 164차: 매혹이 일찍 풀리면(정화·대상 죽음) 매혹 중 표시도 끈다 - 예전엔 원래 매혹 시간까지 남았다
+  const eb = this._ahri.eBufTarget;
+  if (eb && (eb.hp <= 0 || !getStatus(eb, 'ahriCharm'))) { this._ahri.eBufTarget = null; _ahLolStop(this, 'eBuf'); }
   if (typeof ahriLolVfxTick === 'function') ahriLolVfxTick(this); // 163차: 원작 애니메이션 이벤트(평타 손끝·Q 시전·E 시전)
 };
 

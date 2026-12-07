@@ -54,4 +54,13 @@ const man = read('src/build_manifest.json');
 assert(man.indexOf('src/champions/ahri_lol_vfx.js') > man.indexOf('src/champions/ahri.js'), '빌드 목록에 ahri_lol_vfx.js(ahri.js 뒤)');
 const net = read('src/net/net_session.js');
 assert(/\['ahriLolFxNet', 'play'\], \['ahriLolFxNet', 'stop'\]/.test(net) && /ahriLolFxNet: typeof ahriLolFxNet/.test(net), '온라인 복제(ahriLolFxNet.play/stop)');
+// 164차 검토: 챔피언 교체 때 끌 때까지 남는 이펙트를 끈다(예전엔 R 재사용 대기 소용돌이가 가렌 발밑에 영원히 남았다)
+const cc = read('src/core/character_controller.js');
+assert(/for \(const k of \['rAura', 'rDash', 'eBuf'\]\) ahriLolStop\(this, k, true\)/.test(cc), '챔피언 교체 때 R 대기·돌진 꼬리·매혹 표시를 끈다');
+assert(/!getStatus\(eb, 'ahriCharm'\)/.test(src) && /_ahLolStop\(this, 'eBuf'\)/.test(src), '매혹이 일찍 풀리면(정화·대상 죽음) 매혹 표시도 끈다');
+assert(/return !!ahriLolFxNet\.play\(/.test(rt), '이펙트를 실제로 만들었을 때만 성공(실패하면 숨긴 구슬 대신 예전 이펙트)');
+assert(/!this\._ahri\.rAuraOn && _ahLolOn\(\)\) \{ this\._ahri\.rAuraOn = true;/.test(src), 'R 대기 소용돌이는 한 번만 켠다(실패해도 매 프레임 온라인으로 다시 보내지 않는다)');
+assert(emOf('Ahri_Base_Q_mis', 'Disc').isLocalOrientation === 1 && emOf('Ahri_Base_Q_mis', 'Disc').birthScale0.constantValue[1] > emOf('Ahri_Base_Q_mis', 'Disc').birthScale0.constantValue[0], 'Q 나가는 구슬은 진행 방향으로 늘어진 판(공식 Q1 - 둥근 방울이 아니다)');
+const names2 = (n) => d.vfx['Characters/Ahri/Skins/Skin0/Particles/' + n].complexEmitterDefinitionData.map((e) => e.emitterName);
+assert(sys.every((v) => new Set(v.complexEmitterDefinitionData.map((e) => e.emitterName)).size === v.complexEmitterDefinitionData.length), '한 이펙트 안의 에미터 이름이 겹치지 않는다');
 console.log(`\n${pass} passed`);
