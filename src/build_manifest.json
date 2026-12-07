@@ -70,6 +70,7 @@
     "src/champions/chogath_lol_vfx.js",
     "src/champions/leesin.js",
     "src/champions/mordekaiser.js",
+    "src/champions/mordekaiser_lol_vfx.js",
     "src/champions/vex.js",
     "src/champions/ezreal.js",
     "src/champions/ezreal_lol_vfx.js",

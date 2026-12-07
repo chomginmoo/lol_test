@@ -54,7 +54,7 @@ const man = read('src/build_manifest.json');
 assert(man.indexOf('src/champions/ahri_lol_vfx.js') > man.indexOf('src/champions/ahri.js'), '빌드 목록에 ahri_lol_vfx.js(ahri.js 뒤)');
 const net = read('src/net/net_session.js');
 assert(/\['ahriLolFxNet', 'play'\], \['ahriLolFxNet', 'stop'\]/.test(net) && /ahriLolFxNet: typeof ahriLolFxNet/.test(net), '온라인 복제(ahriLolFxNet.play/stop)');
-// 164차 검토: 챔피언 교체 때 끌 때까지 남는 이펙트를 끈다(예전엔 R 재사용 대기 소용돌이가 가렌 발밑에 영원히 남았다)
+// 165차 검토: 챔피언 교체 때 끌 때까지 남는 이펙트를 끈다(예전엔 R 재사용 대기 소용돌이가 가렌 발밑에 영원히 남았다)
 const cc = read('src/core/character_controller.js');
 assert(/for \(const k of \['rAura', 'rDash', 'eBuf'\]\) ahriLolStop\(this, k, true\)/.test(cc), '챔피언 교체 때 R 대기·돌진 꼬리·매혹 표시를 끈다');
 assert(/!getStatus\(eb, 'ahriCharm'\)/.test(src) && /_ahLolStop\(this, 'eBuf'\)/.test(src), '매혹이 일찍 풀리면(정화·대상 죽음) 매혹 표시도 끈다');

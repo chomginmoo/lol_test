@@ -74,7 +74,7 @@ const SKILLS = (process.argv[3] || 'BA,Q,W,E,R,P').split(',');
       else if (s === 'Q') { d.root.position.set(0, 0, L(500)); c.castAbility('Q', at(800)); } // QQ: 같은 장면을 한 번 더(처음 쓸 때 셰이더 만드느라 멈춘 화면 없이)
       else if (s === 'W') { d.root.position.set(L(100), 0, L(450)); c.castAbility('W', at(450)); }
       else if (s === 'E') { d.root.position.set(0, 0, L(650)); c.castAbility('E', at(650)); }
-      else if (s === 'R') { d.root.position.set(0, 0, L(450)); /* 164차: 첫 돌진 뒤 사거리(600) 안 - 탄환도 녹화 */ c.castAbility('R', new T.Vector3(L(-300), 0, L(150))); setTimeout(() => c.castAbility('R', new T.Vector3(L(200), 0, L(350))), 1600); }
+      else if (s === 'R') { d.root.position.set(0, 0, L(450)); /* 165차: 첫 돌진 뒤 사거리(600) 안 - 탄환도 녹화 */ c.castAbility('R', new T.Vector3(L(-300), 0, L(150))); setTimeout(() => c.castAbility('R', new T.Vector3(L(200), 0, L(350))), 1600); }
       else if (s === 'P') { d.root.position.set(0, 0, L(450)); c.hp = c.maxHp * 0.5; c._ahriOnChampionTakedown(d); }
     }, sk);
     const waitGame = (sec) => page.waitForFunction((until) => performance.now() / 1000 >= until, games[sk] + sec, { timeout: 120000, polling: 100 });

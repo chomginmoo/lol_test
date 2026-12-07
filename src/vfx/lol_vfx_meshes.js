@@ -472,6 +472,27 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   gwen_base_ba_atkswipe02_a: () => _vexPre(lolMeshBand(25, 80, 85, -85, 24, 12), [0, 180, 0]),
   gwen_base_ba_atkswipe03_a: () => _vexPre(lolMeshBand(20, 85, -110, 110, 28, 12), [0, 180, 0]),
 });
+// 164차: 모데카이저(원작 정의 + 손으로 쓴 정의 - tools/mordekaiser_vfx_authored.py). .scb는 공개되지 않아 근사 모양.
+// 크기: 패시브 오라 반경 325(위키) - 공식 P1 영상의 반투명 초록 돔이 반경 약 340, 높이는 낮다(위에서 보면 타원 띠).
+// 돔(위가 뚫린 그릇을 엎은 모양): 아래 반지름 R(y 0) → 위 0.35R(y H), u = 둘레, v = 위 0 → 아래 1, 위로 갈수록 투명
+const _mordeDome = (R, H) => _lolMeshGrid(6, 64, (a, b) => {
+  const ang = a * Math.PI * 2, r = R * (0.35 + 0.65 * Math.sin(b * Math.PI * 0.5)), y = H * Math.cos(b * Math.PI * 0.5);
+  return { p: [Math.sin(ang) * r, y, Math.cos(ang) * r], uv: [a, b], a: Math.pow(b, 4) }; // 위에서 보면 가운데가 비치고 테두리가 진하다(공식 P1 영상)
+});
+Object.assign(LOL_VFX_MESH_SHAPES, {
+  mordekaiser_passive_cyclone: () => _mordeDome(360, 150), // ×0.95·1.5(CycloneDark) → 반경 340, 높이 225
+  mordekaiser_passive_cyclone_b: () => _mordeDome(370, 70), // 가장자리 가시 소용돌이(×1.1)
+  mordekaiser_passive_ring: () => lolMeshRing(320, 370, 64), // 바닥 테두리
+  mordekaiser_passive_rippleedge: () => lolMeshFrustum(355, 372, 60, 64), // ×1.15 바깥 물결 벽
+  // 오라 안 바닥 구덩이(Passive_Pit_B·Pit_A_Cap)는 원작이 스텐실로 바닥을 파내 그린다 - 이 엔진은 스텐실을 못 그려 불투명한 원판만 남아서 모양을 두지 않는다(그리지 않음)
+  // 흩날리는 쇳조각(공식 P1 영상의 푸른 삼각 조각, ×0.5 → 약 25)
+  mordekaiser_base_w_active_piece1: () => _lolMeshGrid(1, 1, (a, b) => ({ p: [(a - 0.5) * 50 * (1 - b), 0, (b - 0.5) * 50], uv: [a, b] })),
+  mordekaiser_base_w_aura_ring_mesh: () => lolMeshFrustum(60, 64, 24, 40), // 몸 둘레 쇠 고리(×2.5)
+  mordekaiser_base_r_smoke_a: () => lolMeshFrustum(250, 120, 700, 32), // W 불기둥(×0.22·0.32 → 반경 55, 높이 225 - 공식 W1 영상)
+  // 평타 휘두름(손으로 쓴 정의): 앞 반원 띠, 몸 높이 100, 반경 40 → 230(평타 사거리 175 + 몸)
+  mordekaiser_ha_swipe_l2r: () => lolMeshBand(40, 230, -100, 100, 24, 100),
+  mordekaiser_ha_swipe_r2l: () => lolMeshBand(40, 230, 100, -100, 24, 100),
+});
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
   if (!path) return null;

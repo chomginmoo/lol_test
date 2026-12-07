@@ -398,6 +398,7 @@ class CharacterController {
       if (this._sett.rSeq) this._settEndR(this._sett.rSeq, true);
     }
     if (this._morde?.isInDeathRealm) this._mordeEndDeathRealm('champion-switch');
+    if (typeof this._mordeLolStopAll === 'function') this._mordeLolStopAll(); // 164차: 패시브 오라·W 보호막 이펙트
     // 죽음의 세계 크기 변화(0.25초)가 진행 중이면 즉시 원래 크기로 맞춘다.
     if (this._morde?.rSize && typeof this._mordeTickSizeAnim === 'function') { this._morde.rSize.selfTo = 1; this._morde.rSize.targetTo = 1; this._morde.rSize.start = -1e9; this._mordeTickSizeAnim(); }
     // 버그 수정(위와 동일 - "챔피언 교체 후 이전 챔피언 투사체" 문제):
@@ -422,7 +423,7 @@ class CharacterController {
       if (this._ahri.foxfires && this._ahri.foxfires.length && typeof this._ahriClearFoxfires === 'function') this._ahriClearFoxfires();
       if (this._ahri.qTravel && typeof this._ahriEndQTravel === 'function') this._ahriEndQTravel();
       if (this._ahri.eTravel && typeof this._ahriEndETravel === 'function') this._ahriEndETravel();
-      // 164차: 원작 형식 이펙트 중 끌 때까지 남는 것(R 재사용 대기·돌진 꼬리·매혹 표시) - 교체하면 아리 매 프레임 처리가 멈춰 영원히 남았다
+      // 165차: 원작 형식 이펙트 중 끌 때까지 남는 것(R 재사용 대기·돌진 꼬리·매혹 표시) - 교체하면 아리 매 프레임 처리가 멈춰 영원히 남았다
       if (typeof ahriLolStop === 'function') for (const k of ['rAura', 'rDash', 'eBuf']) ahriLolStop(this, k, true);
     }
     if (this._morde && this._morde.shieldDecayTimer) clearInterval(this._morde.shieldDecayTimer);
@@ -1502,6 +1503,7 @@ class CharacterController {
     // R(죽음의 세계) 상태 머신 tick - 세트 R(_settUpdateR)과 동일한 패턴으로
     // 매 프레임 지속시간 만료/대상 사망을 감지한다(위 _mordeUpdateR 정의 참고).
     if (this.championId === 'mordekaiser') this._mordeUpdateR();
+    if (this.championId === 'mordekaiser' && typeof mordeLolVfxTick === 'function') mordeLolVfxTick(this); // 164차: 원작 이펙트 읽기·애니메이션 이벤트(평타 휘두름·철퇴 빛·발자국)
     // Alpha Strike(마스터 이 Q) 상태 머신 - setTimeout이 아니라 매 프레임
     // dt로 진행한다(요청 문서 1 섹션 5). masteryi가 아니거나 Q가 진행 중이
     // 아니면 내부에서 즉시 return.

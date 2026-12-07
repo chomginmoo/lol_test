@@ -728,7 +728,7 @@ CharacterController.prototype._ahriUpdate = function(dt) {
   const rReady = this._ahri.rCharges > 0 && performance.now() < this._ahri.rReadyUntil && !this._ahri.rDash && this.hp > 0;
   if (rReady && !this._ahri.rAuraOn && _ahLolOn()) { this._ahri.rAuraOn = true; _ahLolPlay(this, 'Ahri_Base_R_Ready_Aura', 'unit', { key: 'rAura' }); }
   else if (!rReady && this._ahri.rAuraOn) { this._ahri.rAuraOn = false; _ahLolStop(this, 'rAura'); }
-  // 164차: 매혹이 일찍 풀리면(정화·대상 죽음) 매혹 중 표시도 끈다 - 예전엔 원래 매혹 시간까지 남았다
+  // 165차: 매혹이 일찍 풀리면(정화·대상 죽음) 매혹 중 표시도 끈다 - 예전엔 원래 매혹 시간까지 남았다
   const eb = this._ahri.eBufTarget;
   if (eb && (eb.hp <= 0 || !getStatus(eb, 'ahriCharm'))) { this._ahri.eBufTarget = null; _ahLolStop(this, 'eBuf'); }
   if (typeof ahriLolVfxTick === 'function') ahriLolVfxTick(this); // 163차: 원작 애니메이션 이벤트(평타 손끝·Q 시전·E 시전)
