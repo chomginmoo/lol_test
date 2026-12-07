@@ -1,4 +1,4 @@
-"""167차: 노틸러스 W 보호막의 둥근 창(원작 common_viewport_shield_03.scb + 몸 텍스처) 대신 쓰는 손으로 만든 텍스처.
+"""170차: 노틸러스 W 보호막의 둥근 창(원작 common_viewport_shield_03.scb + 몸 텍스처) 대신 쓰는 손으로 만든 텍스처.
 공식 W1 영상: 몸 둘레를 도는 놋쇠 테두리 둥근 창, 안은 청록으로 빛난다. 128² RGBA, 섞기 1(알파)로 그린다.
 쓰기: python3 tools/nautilus_porthole_tex.py <out.png>
 """

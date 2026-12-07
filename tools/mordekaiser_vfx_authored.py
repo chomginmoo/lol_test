@@ -95,6 +95,8 @@ def build():
     # 예고(공식 Q1 영상 0.4~0.9초): 철퇴가 떨어질 자리에 들쭉날쭉한 초록 테두리(원작 Q_GroundWarning)가 깔린다. 길이 ≈ 사거리, 끝 폭 ≈ 320
     add('Mordekaiser_Base_Q_IndicatorTrap', [
         gquad('Edge', 'Mordekaiser_Q_GroundWarning_A', 165, 330, life=0.6, color=COL([(0, GREEN + [0]), (0.15, GREEN + [1]), (0.8, GREEN + [0.9]), (1, GREEN + [0])])),
+        # 167차: 공식 영상의 예고 테두리는 선명하다 - 같은 테두리를 한 겹 더 밝게 겹친다
+        gquad('EdgeBright', 'Mordekaiser_Q_GroundWarning_A', 165, 330, life=0.6, color=COL([(0, CYAN_W + [0]), (0.15, CYAN_W + [0.8]), (0.8, CYAN + [0.7]), (1, CYAN + [0])])),
         gquad('Fill', 'Mordekaiser_Q_GroundWarning_B', 160, 325, life=0.6, color=COL([(0, GREEN_D + [0]), (0.2, GREEN_D + [0.35]), (0.8, GREEN_D + [0.3]), (1, GREEN_D + [0])])),
     ])
     # 철퇴 충전(애니메이션 이벤트 Spell1 - 철퇴 뼈): 철퇴 머리에 초록 빛이 모인다
@@ -102,6 +104,14 @@ def build():
         em('Glow', 'Mordekaiser_Z_SoftSphere', life=0.5, size=[110, 110, 110], scale=[(0, [0.4] * 3), (0.7, [1] * 3), (1, [1.2] * 3)], color=fade(GREEN, 0.8, 0.3, 0.8)),
         em('Flare', 'Mordekaiser_Base_Z_Flash', life=0.5, size=[70, 70, 70], spin=[200, 0, 0], color=fade(CYAN_W, 1, 0.4, 0.8)),
         em('Wisps', 'Mordekaiser_Base_Z_wisps_blend', single=False, rate=30, life=0.4, size=[30, 30, 30], sphere=50, vel=[0, 60, 0], color=fade(GREEN, 0.8, 0.1, 0.5)),
+    ])
+    # 167차: 내려찍기 직전 몸 전체를 감싸는 큰 초록 구(공식 Q1 영상 0.5초). 원작 이름이 아닌 이 저장소의 이름(정의 공개 안 됨)
+    add('Mordekaiser_Base_Q_Charge_Body', [
+        em('Orb', 'Mordekaiser_Z_SoftSphere', life=0.55, size=[190, 210, 190], nonuniform=True, pos=[0, 120, 0],
+           scale=[(0, [0.5] * 3), (0.55, [1] * 3), (1, [1.1] * 3)], color=COL([(0, GREEN + [0]), (0.3, GREEN + [0.75]), (0.7, GREEN + [0.6]), (1, GREEN + [0])])),
+        em('Core', 'Mordekaiser_Base_Z_Flash', life=0.45, size=[120, 120, 120], pos=[0, 130, 0], spin=[150, 0, 0], color=fade(CYAN_W, 0.7, 0.4, 0.8)),
+        em('Motes', 'Mordekaiser_Base_W_Small_Mote', single=False, rate=40, lifetime=0.4, life=0.4, size=[14, 14, 14], sphere=160, pos=[0, 120, 0],
+           vel=[0, 50, 0], color=fade(GREEN, 1, 0.1, 0.5)),
     ])
     # R 시전 때 철퇴 머리 빛(원작 애니메이션 이벤트 R_Mace_Head - 정의는 공개되지 않음): Q 충전과 같은 빛을 조금 길고 크게
     add('Mordekaiser_Base_R_Mace_Head', [
@@ -111,6 +121,8 @@ def build():
     # 내려찍기(공식 Q1 영상 0.9초): 별 모양 청록 섬광(원작 Q_GroundHitGlow) + 바닥 금(Q_GroundHit, 어둡게 1초 남음) + 흙먼지·불티
     impact = [
         gquad('Crack', 'Mordekaiser_Q_GroundHit', 150, 230, blend=2, life=1.3, color=COL([(0, DARK + [0.9]), (0.6, DARK + [0.7]), (1, DARK + [0])])),
+        # 167차: 금이 0.7초쯤 또렷이 남는다(공식) - 어두운 청록 알파 층을 겹친다
+        gquad('CrackShade', 'Mordekaiser_Q_GroundHit', 150, 230, blend=1, life=1.2, color=COL([(0, [0.03, 0.1, 0.08, 0.85]), (0.6, [0.03, 0.1, 0.08, 0.7]), (1, [0.03, 0.1, 0.08, 0])])),
         gquad('Star', 'Mordekaiser_Q_GroundHitGlow', 160, 240, life=0.45, color=flash(CYAN_W)),
         em('Flash', 'Mordekaiser_Base_Z_Flash', life=0.2, size=[200, 200, 200], pos=[0, 60, 0], color=flash(CYAN_W)),
         em('Glow', 'Mordekaiser_Z_SoftSphere', life=0.4, size=[220, 220, 220], pos=[0, 40, 0], color=flash(CYAN, 0.8)),
@@ -153,14 +165,22 @@ def build():
         em('Flare', 'Mordekaiser_Base_Z_Flash', life=0.4, size=[50, 50, 50], color=fade(CYAN_W, 1, 0.2, 0.5)),
     ])
     add('Mordekaiser_Base_E_Cast_Ground', [
-        gquad('Glow', 'Mordekaiser_Base_E_Ground_Shockwave', 90, 90, life=0.4, scale=[(0, [0.6] * 3), (1, [1.2] * 3)], color=flash(GREEN, 0.7)),
+        gquad('Glow', 'Mordekaiser_R_Spotlight', 90, 90, life=0.4, scale=[(0, [0.6] * 3), (1, [1.2] * 3)], color=flash(GREEN, 0.7)),
     ])
     # 손아귀 구덩이(공식 E1 영상 0.45~1.2초): 대상 쪽 끝에서 모데카이저 쪽으로 길쭉한 초록 캡슐(원작 E_Ground_B·_Glow·_Edge),
     #   안은 밝은 초록에 어두운 그물 무늬, 테두리는 진한 초록 - 판정 직사각형(길이 800·폭 200)보다 조금 넓게 보인다
     add('Mordekaiser_Base_E_aoe', [
         gquad('Glow', 'Mordekaiser_Base_E_Ground_B_Glow', 125, 430, life=1.0, color=COL([(0, GREEN + [0]), (0.12, GREEN + [0.95]), (0.55, GREEN + [0.85]), (1, GREEN + [0])])),
-        gquad('Web', 'Mordekaiser_Base_E_Ground_B', 120, 425, blend=2, life=1.0, color=COL([(0, DARK + [0]), (0.15, DARK + [0.6]), (0.6, DARK + [0.5]), (1, DARK + [0])])),
+        # 167차: 어두운 그물(E_Ground_B 빼기)은 텍스처 바탕까지 빼서 구덩이 밖으로 네모난 어두운 판이 보였다 - 뺐다(Glow 텍스처에 어두운 무늬가 있다)
         gquad('Edge', 'Mordekaiser_Base_E_Ground_B_Glow_Edge', 128, 435, life=1.0, color=COL([(0, CYAN + [0]), (0.12, CYAN + [1]), (0.6, GREEN + [0.8]), (1, GREEN + [0])])),
+        # 167차: 공식은 테두리가 또렷한 진한 초록 - 같은 테두리를 한 겹 더, 안쪽 고른 초록 바탕
+        gquad('Edge2', 'Mordekaiser_Base_E_Ground_B_Glow_Edge', 128, 435, life=1.0, color=COL([(0, GREEN + [0]), (0.12, GREEN + [1]), (0.6, GREEN + [0.9]), (1, GREEN + [0])])),
+        gquad('Base', 'Mordekaiser_Z_SoftSphere', 120, 420, life=1.0, color=COL([(0, GREEN_D + [0]), (0.12, GREEN_D + [0.5]), (0.6, GREEN_D + [0.4]), (1, GREEN_D + [0])])),
+        # 먼 끝(시스템 앞이 모데카이저 쪽이라 -z)에서 뻗는 손톱 모양 손 - 원작 손 텍스처가 공개되지 않아 Q 바닥 금(손가락처럼 갈라진 모양)을 초록으로 쓴다
+        em('Claws', 'Mordekaiser_Q_GroundHit', prim='quad', size=[150, 160, 150], nonuniform=True, rot=[90, 0, 0], local=True, ground=True, pos=[0, 2, -320],
+           life=1.0, scale=[(0, [0.6] * 3), (0.25, [1] * 3), (1, [1] * 3)], color=COL([(0, GREEN + [0]), (0.15, GREEN + [1]), (0.6, GREEN + [0.9]), (1, GREEN + [0])])),
+        em('ClawsDark', 'Mordekaiser_Q_GroundHit', blend=1, prim='quad', size=[145, 155, 145], nonuniform=True, rot=[90, 0, 0], local=True, ground=True, pos=[0, 1, -320],
+           life=1.0, color=COL([(0, [0.02, 0.15, 0.08, 0]), (0.15, [0.02, 0.15, 0.08, 0.6]), (0.6, [0.02, 0.15, 0.08, 0.5]), (1, [0.02, 0.15, 0.08, 0])])),
         em('Souls', 'Mordekaiser_Base_Z_wisps_blend', single=False, rate=40, lifetime=0.6, life=0.6, size=[35, 35, 35], sphere=180,
            vel=[0, 90, 0], color=fade(GREEN, 0.7, 0.1, 0.4)),
     ])
@@ -215,8 +235,16 @@ def build():
     add('Mordekaiser_Base_R_Victim_Aura_Enemy', realm_aura(1.0))
     # 나올 때(공식 R1 영상 6.6~7.2초): 하늘로 솟는 청록 빛줄기(원작 R_BeamMult) + 섬광
     ex = [
-        em('Beam', 'Mordekaiser_Base_R_BeamMult', life=0.7, size=[70, 420, 70], nonuniform=True, pos=[0, 420, 0],
-           scale=[(0, [0.5, 1, 1]), (0.2, [1, 1, 1]), (1, [0.6, 1, 1])], color=fade(CYAN, 1, 0.05, 0.5)),
+        # 167차: 공식은 가늘고 아래가 밝은 기둥 + 땅의 초록 튐
+        em('Beam', 'Mordekaiser_Base_R_BeamMult', life=0.7, size=[42, 420, 42], nonuniform=True, pos=[0, 420, 0],
+           scale=[(0, [0.5, 1, 1]), (0.2, [1, 1, 1]), (1, [0.4, 1, 1])], color=fade(CYAN, 1, 0.05, 0.5)),
+        em('BeamCore', 'Mordekaiser_Base_E_Cast_Beam', life=0.6, size=[30, 200, 30], nonuniform=True, pos=[0, 200, 0],
+           color=fade(CYAN_W, 1, 0.05, 0.5)),
+        em('BaseGlow', 'Mordekaiser_Z_SoftSphere', life=0.6, size=[120, 160, 120], nonuniform=True, pos=[0, 60, 0], color=flash(CYAN_W, 0.9)),
+        # 167차: E_Ground_Shockwave는 고리 메시용 띠 텍스처라 판에 깔면 줄무늬 네모가 돼 둥근 빛(R_Spotlight)을 쓴다
+        gquad('Splash', 'Mordekaiser_R_Spotlight', 140, 140, life=0.6, scale=[(0, [0.4] * 3), (0.4, [1] * 3), (1, [1.2] * 3)], color=flash(GREEN, 1)),
+        gquad('SplashDark', 'Mordekaiser_Q_GroundHit', 120, 120, blend=1, life=0.9, color=COL([(0, [0.02, 0.15, 0.08, 0.8]), (0.5, [0.02, 0.15, 0.08, 0.6]), (1, [0.02, 0.15, 0.08, 0])])),
+        sparks('SplashBits', GREEN, 14, 380, 10, life=0.6),
         em('Flash', 'Mordekaiser_Base_Z_Flash', life=0.3, size=[180, 180, 180], pos=[0, 90, 0], color=flash(CYAN_W)),
         sparks('Bits', CYAN, 12, 200, 9, life=0.8, up=120),
     ]
@@ -235,6 +263,18 @@ def main(skin_path, anim_path, out_path):
     for p in hand:
         assert p not in data['vfx'], '원작 정의와 이름이 겹친다: ' + p
     data['vfx'].update(hand)
+    # 167차: 원작 W_Shields의 fesnelAdd는 가장자리 빛(반사)이 있는 몸 덮개다. 몸 전체가 불투명한 연두색이 됐다(공식은 옅은 청록 윤기).
+    #   168차: 엔진이 fresnel 값으로 색을 가장자리 쪽으로 줄이게 됐지만, 이 값(0.25)은 완만해 여전히 몸 대부분이 진한 연두색이라 색을 0.4배로 줄인다.
+    for v in data['vfx'].values():
+        if v.get('__type') == 'VfxSystemDefinitionData' and (v.get('particleName') or '').endswith('W_Shields'):
+            for e in v.get('complexEmitterDefinitionData', []):
+                # 시작·끝 섬광(startFlash2·endflash)도 같은 몸 덮개 - 짧은 섬광이라 덜 줄인다(0.5배)
+                k = {'fesnelAdd': 0.4, 'startFlash2': 0.5, 'endflash': 0.5}.get(e.get('emitterName'))
+                if k:
+                    col = e['Color']
+                    if 'constantValue' in col:
+                        col['constantValue'] = [c * k for c in col['constantValue'][:3]] + col['constantValue'][3:]
+                    col['dynamics']['values'] = [[c * k for c in x[:3]] + x[3:] for x in col['dynamics']['values']]
     # 원작 패시브 오라의 Reflection_Avatar(몸에 덧씌우는 반사 재질)는 이 엔진에서 돔 위를 덮는 어두운 덩어리로 그려져 뺀다
     for v in data['vfx'].values():
         if v.get('__type') == 'VfxSystemDefinitionData' and 'Passive_buf_AOE' in (v.get('particleName') or ''):

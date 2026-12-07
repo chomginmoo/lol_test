@@ -69,6 +69,7 @@ const MORDE_LOL_Q_IMPACT_DIST = 430;
 CharacterController.prototype._mordeQTelegraph = function(dir) {
   const q = this._champData().Q;
   _mordeLolPlay(this, 'Mordekaiser_Base_Q_IndicatorTrap', 'fixed', { position: this.root.position.clone().addScaledVector(dir, lolRangeToWorld(q.range * 0.5)), dir });
+  _mordeLolPlay(this, 'Mordekaiser_Base_Q_Charge_Body', 'unit', {}); // 167차: 내려찍기 직전 몸을 감싸는 큰 초록 구(공식 Q1 영상)
 };
 
 // Extracted from CharacterController: _mordeQOnCast

@@ -1,4 +1,4 @@
-// 167차: 노틸러스 이펙트를 녹화(ahri_vfx_video.js와 같은 방식) - 공식 스킬 영상(ability_0111_*.webm)과 같은 크기(1056×720).
+// 170차: 노틸러스 이펙트를 녹화(ahri_vfx_video.js와 같은 방식) - 공식 스킬 영상(ability_0111_*.webm)과 같은 크기(1056×720).
 // 노틸러스는 가운데, 대상은 아래(+z 쪽)에 둔다.
 // 사용법: THREE_DIR=<three package> node tools/e2e_glb/nautilus_vfx_video.js <폴더> [BA,P,Q,W,E,R]
 //   BA는 패시브를 막고 평타만, P는 첫 평타(강력한 일격), W는 시전 뒤 평타로 W 적중까지, R은 대상을 골라 쓴다.

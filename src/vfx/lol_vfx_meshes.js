@@ -505,7 +505,7 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   mordekaiser_ha_swipe_l2r: () => lolMeshBand(40, 230, -100, 100, 24, 100),
   mordekaiser_ha_swipe_r2l: () => lolMeshBand(40, 230, 100, -100, 24, 100),
 });
-// 167차: 노틸러스(원작 정의 4개 + 손으로 쓴 정의 - tools/nautilus_vfx_authored.py). .scb는 공개되지 않아 근사 모양.
+// 170차: 노틸러스(원작 정의 4개 + 손으로 쓴 정의 - tools/nautilus_vfx_authored.py). .scb는 공개되지 않아 근사 모양.
 //   닻(Nautilus_Base_Q_anchor*.scb)은 모양을 두지 않는다 - 게임 모델의 닻을 떼어 그린다(nautilus_lol_vfx.js).
 Object.assign(LOL_VFX_MESH_SHAPES, {
   nautilus_base_w_shield_sphere: () => lolMeshSphere(11, 32, 16), // W 보호막 공: 원작 배율 (11.5, 10, 10) → 반지름 약 125(공식 W1 영상 몸을 감싸는 청록 공)

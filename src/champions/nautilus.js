@@ -16,7 +16,7 @@
      보호막만큼을 따로 추적해 지속시간이 끝나면 그만큼만 걷어낸다.
    ============================================================ */
 
-// 167차: 원작 형식 이펙트(nautilus_lol_vfx.js) - 데이터를 읽었으면 true(예전 단순 이펙트는 건너뛴다)
+// 170차: 원작 형식 이펙트(nautilus_lol_vfx.js) - 데이터를 읽었으면 true(예전 단순 이펙트는 건너뛴다)
 const _nautLolPlay = (c, name, at, opts) => typeof nautLolPlay === 'function' && nautLolPlay(c, name, at, opts);
 const _nautLolOn = () => typeof nautLolVfxActive === 'function' && nautLolVfxActive();
 const _nautLolStop = (c, key, hard) => { if (typeof nautLolStop === 'function') nautLolStop(c, key, hard); };
@@ -63,10 +63,10 @@ CharacterController.prototype._nautilusOnBasicAttackHit = function(target) {
     applyDamage(target, { rawDamage: dmg, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, source: this, isBasicAttack: true, isOnHitBonus: true, isAbility: false }); // 91차: 같은 평타의 적중 효과를 두 번 세지 않게
     const rootSec = valueByBreakpoints(p.rootByLevel, lvl);
     applyStatus(target, { id: 'nautilusPassive_root', type: 'ROOT', duration: rootSec, value: 1, source: this });
-    // 167차: 내려찍기 적중 + 속박 중 발밑 조준경 고리(공식 P1 영상)
+    // 170차: 내려찍기 적중 + 속박 중 발밑 조준경 고리(공식 P1 영상)
     if (_nautLolPlay(this, 'Nautilus_Base_P_imp_01', 'unit', { unit: target })) _nautLolPlay(this, 'Nautilus_Base_P_root_02', 'unit', { unit: target, stopAfter: rootSec });
     debugSkillHit('Nautilus 패시브(강력한 일격)', target);
-  } else _nautLolPlay(this, 'Nautilus_Base_BA_tar_02', 'unit', { unit: target }); // 167차: 평타 적중
+  } else _nautLolPlay(this, 'Nautilus_Base_BA_tar_02', 'unit', { unit: target }); // 170차: 평타 적중
   if (this._nautilusWActive()) this._nautilusApplyWOnHit(target);
 };
 
@@ -97,7 +97,7 @@ CharacterController.prototype._nautilusApplyWOnHit = function(target) {
   }
   // 91차(PC 위키): 피해는 두 번 - 절반은 즉시(스킬 피해), 절반은 1.25초 뒤(지속 피해). 다시 걸려도 이미 걸린 뒤 절반은 그대로 들어간다.
   this._nautilus.wHitSeq = (this._nautilus.wHitSeq || 0) + 1;
-  // 167차: 대상 발밑 초록 조준경 고리와 빛(공식 W1 영상), 주변 대상은 작은 빛
+  // 170차: 대상 발밑 초록 조준경 고리와 빛(공식 W1 영상), 주변 대상은 작은 빛
   _nautLolPlay(this, 'Nautilus_Base_W_proc_01', 'fixed', { position: center.clone() });
   for (const u of units) if (u !== target) _nautLolPlay(this, 'Nautilus_Base_W_AOE_DOT_imp_01', 'unit', { unit: u });
   for (const u of units) {
@@ -134,7 +134,7 @@ CharacterController.prototype._nautilusFireQ = function(p) {
     maxDist: lolRangeToWorld(q.range), halfWidth: lolRangeToWorld(q.width) * 0.5,
     speed: lolRangeToWorld(q.missileSpeed), traveled: 0, free: p.free,
   };
-  // 167차: 원작 Q_mis(닻줄·바닥 빛·물보라 꼬리) - 같은 직선을 같은 속도로 그린다. 닻은 _nautilusUpdateChain이 모델의 닻으로 그린다
+  // 170차: 원작 Q_mis(닻줄·바닥 빛·물보라 꼬리) - 같은 직선을 같은 속도로 그린다. 닻은 _nautilusUpdateChain이 모델의 닻으로 그린다
   _nautLolPlay(this, 'Nautilus_Base_Q_mis', 'path', { position: this.root.position.clone(), dir: p.dir.clone(), speed: lolRangeToWorld(q.missileSpeed), length: lolRangeToWorld(q.range), beam: 'hand', key: 'qMis' });
 };
 
@@ -202,7 +202,7 @@ CharacterController.prototype._nautilusQHitTerrain = function(t) {
   if (map && typeof map.clampPosition === 'function') map.clampPosition(anchor);
   anchor.y = this.root.position.y;
   const dur = this._nautilusStartPull(anchor, null);
-  // 167차: 원작 Q_impact_miss(벽에 박힘 - 흙·긁힌 자국) + 박힌 닻까지 닻줄(Q_mis_tar)
+  // 170차: 원작 Q_impact_miss(벽에 박힘 - 흙·긁힌 자국) + 박힌 닻까지 닻줄(Q_mis_tar)
   _nautLolStop(this, 'qMis');
   if (_nautLolPlay(this, 'Nautilus_Base_Q_impact_miss', 'fixed', { position: t.pos.clone(), dir: t.dir.clone() })) {
     _nautLolPlay(this, 'Nautilus_Base_Q_mis_tar', 'fixed', { position: t.pos.clone(), dir: t.dir.clone(), beam: 'hand', key: 'qTar', stopAfter: dur });
@@ -245,7 +245,7 @@ CharacterController.prototype._nautilusQHitUnit = function(unit) {
     unit._pullState = { from: unit.mesh.position.clone(), to: unitTo, duration, elapsed: 0 };
   }
   applyStatus(unit, { id: 'nautilusQ_stun', type: 'STUN', duration: q.stunDurationSec != null ? q.stunDurationSec : 1, value: 1, source: this });
-  // 167차: 박힘(흙·물보라) + 대상에 박힌 닻줄(원작 Q_mis_tar) + 서로 끌려가는 동안 발밑 흙먼지
+  // 170차: 박힘(흙·물보라) + 대상에 박힌 닻줄(원작 Q_mis_tar) + 서로 끌려가는 동안 발밑 흙먼지
   _nautLolStop(this, 'qMis');
   if (_nautLolPlay(this, 'Nautilus_Base_Q_Impact', 'unit', { unit })) {
     _nautLolPlay(this, 'Nautilus_Base_Q_mis_tar', 'unit', { unit, beam: 'hand', key: 'qTar', stopAfter: duration });
@@ -297,7 +297,7 @@ CharacterController.prototype._nautilusCastW = function(free = false) {
   this._nautilus.wShieldRemaining = amount;
   this._nautilus.wUntil = performance.now() + w.durationSec * 1000;
   this._activateAttackOverrideFromDb('W', w.durationSec);
-  // 167차: 시전 물빛 + 원작 보호막(W_shield) + 붉은 눈빛
+  // 170차: 시전 물빛 + 원작 보호막(W_shield) + 붉은 눈빛
   if (_nautLolPlay(this, 'Nautilus_Base_W_cas', 'unit')) {
     _nautLolPlay(this, 'Nautilus_Base_W_shield', 'model', { key: 'wShield' });
     _nautLolPlay(this, 'Nautilus_Base_W_eyeglow', 'bone', { bone: 'Head', key: 'wEye' });
@@ -307,7 +307,7 @@ CharacterController.prototype._nautilusCastW = function(free = false) {
 };
 
 CharacterController.prototype._nautilusEndW = function(expired) {
-  // 167차: 보호막 이펙트를 바로 끈다(원작 보호막 공은 입자 수명이 6초라 부드럽게 멈추면 남는다). 깨지면 물보라
+  // 170차: 보호막 이펙트를 바로 끈다(원작 보호막 공은 입자 수명이 6초라 부드럽게 멈추면 남는다). 깨지면 물보라
   _nautLolStop(this, 'wShield', true); _nautLolStop(this, 'wEye', true);
   if (!expired && this.hp > 0) _nautLolPlay(this, 'Nautilus_Base_W_deactive', 'unit');
   removeShield(this, 'nautilusW');
@@ -341,7 +341,7 @@ CharacterController.prototype._nautilusCastE = function(free = false) {
   this.currentActionKey = 'nautilusE'; this.currentPhase = 'STARTUP'; this.phaseCancelable = false;
   this.setState(STATE.E_CAST);
   this.playFirstAvailable(['Spell3'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true });
-  _nautLolPlay(this, 'Nautilus_Base_E_cas', 'unit'); // 167차
+  _nautLolPlay(this, 'Nautilus_Base_E_cas', 'unit'); // 170차
   this._nautilus.eSeq = { remaining: e.explosionCount, elapsed: 0, fired: 0, castSec: e.castTimeSec || 0, hitCounts: new Map(), lvl: Math.max(1, this.skillLevels.E || 1) };
   this._nautilusTickE(0);
 };
@@ -351,7 +351,7 @@ CharacterController.prototype._nautilusExplodeE = function(seq) {
   const base = skillVal(e.damageByLevel, seq.lvl) + e.apRatio * (this.stats.abilityPower || 0);
   // 80차: 파동마다 고리(0~350 / 215~465 / 350~590) - 바로 옆 대상은 첫 파동만 맞는다.
   const ring = (e.waveRings && e.waveRings[Math.min(seq.fired, e.waveRings.length - 1)]) || [0, e.radius];
-  // 167차: 파동 고리 가운데 반지름에 폭발 자리(검은 구덩이·물기둥)를 고르게 늘어놓는다(공식 E1 영상 - 파동마다 7·10·13자리)
+  // 170차: 파동 고리 가운데 반지름에 폭발 자리(검은 구덩이·물기둥)를 고르게 늘어놓는다(공식 E1 영상 - 파동마다 7·10·13자리)
   if (_nautLolOn()) {
     const rMid = lolRangeToWorld((ring[0] + ring[1]) * 0.5), n = 7 + 3 * Math.min(2, seq.fired), a0 = seq.fired * 0.45;
     for (let i = 0; i < n; i++) {
@@ -367,7 +367,7 @@ CharacterController.prototype._nautilusExplodeE = function(seq) {
     const mult = n === 0 ? 1 : (e.subsequentDamagePercent / 100);
     seq.hitCounts.set(unit, n + 1);
     applyDamage(unit, { rawDamage: base * mult, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
-    if (n === 0) { _nautLolPlay(this, 'Nautilus_Base_E_impact_unit_tar', 'unit', { unit }); _nautLolPlay(this, 'Nautilus_Base_E_tar_02', 'unit', { unit, stopAfter: e.slowDecaySec }); } // 167차
+    if (n === 0) { _nautLolPlay(this, 'Nautilus_Base_E_impact_unit_tar', 'unit', { unit }); _nautLolPlay(this, 'Nautilus_Base_E_tar_02', 'unit', { unit, stopAfter: e.slowDecaySec }); } // 170차
     applyStatus(unit, { id: 'nautilusE_slow', type: 'SLOW', duration: e.slowDecaySec, value: skillVal(e.slowPercentByLevel, seq.lvl) / 100, decayLinear: true, source: this });
   }
   if (!hits.length) debugSkillMiss('Nautilus E(역류)', '범위 내 대상 없음');
@@ -406,12 +406,12 @@ CharacterController.prototype._nautilusCastR = function(free = false) {
   this.setState(STATE.R_CAST);
   this.playFirstAvailable(['Spell4'], { loop: THREE.LoopOnce, fade: 0.05, clampWhenFinished: true });
   this._nautilus.rPending = { target, remainingFireSec: r.castTimeSec, lvl: Math.max(1, this.skillLevels.R || 1) };
-  _nautLolPlay(this, 'Nautilus_Base_R_target_indicator', 'unit', { unit: target, key: 'rInd' }); // 167차: 대상 표식(시전부터 충격파가 닿을 때까지)
+  _nautLolPlay(this, 'Nautilus_Base_R_target_indicator', 'unit', { unit: target, key: 'rInd' }); // 170차: 대상 표식(시전부터 충격파가 닿을 때까지)
 };
 
 CharacterController.prototype._nautilusFireR = function(p) {
   this._nautilus.rTravel = { target: p.target, pos: this.root.position.clone(), lvl: p.lvl, pathHit: new Set() };
-  // 167차: 땅을 찍는 빛 + 땅속을 달려가는 충격파 머리(같은 속도·가속으로 대상을 쫓는다)
+  // 170차: 땅을 찍는 빛 + 땅속을 달려가는 충격파 머리(같은 속도·가속으로 대상을 쫓는다)
   const r = this._champData().R;
   if (_nautLolPlay(this, 'Nautilus_Base_R_GL_cas_01', 'unit')) {
     _nautLolPlay(this, 'Nautilus_Base_R_target_indicator_02', 'home', { position: this.root.position.clone(), unit: p.target, speed: lolRangeToWorld(r.shockwaveSpeed), accel: lolRangeToWorld(r.shockwaveAccelPerSec || 0), key: 'rHead' });
@@ -442,7 +442,7 @@ CharacterController.prototype._nautilusTickRTravel = function(dt) {
   // 경로 폭발(PC 위키): 0.264초마다 그 순간 충격파 위치에서 반경 225. 한 대상은 한 번만 맞는다.
   t.eruptAccum = (t.eruptAccum == null ? r.pathEruptionIntervalSec : t.eruptAccum) + dt;
   const erupt = t.eruptAccum >= (r.pathEruptionIntervalSec || 0.264);
-  if (erupt) { t.eruptAccum -= (r.pathEruptionIntervalSec || 0.264); if (t.lol) _nautLolPlay(this, 'Nautilus_Base_R_sequence_impact', 'fixed', { position: t.pos.clone() }); } // 167차: 지나가는 길의 폭발
+  if (erupt) { t.eruptAccum -= (r.pathEruptionIntervalSec || 0.264); if (t.lol) _nautLolPlay(this, 'Nautilus_Base_R_sequence_impact', 'fixed', { position: t.pos.clone() }); } // 170차: 지나가는 길의 폭발
   for (const u of (erupt ? getAllEnemyUnits() : [])) {
     if (!u || u === target || u.hp <= 0 || u.isStructure || t.pathHit.has(u)) continue;
     if (!isInCircle(u, t.pos, lolRangeToWorld(r.pathEruptionRadius || 225))) continue;
@@ -467,7 +467,7 @@ CharacterController.prototype._nautilusTickRTravel = function(dt) {
       debugSkillHit('Nautilus R(폭뢰 - 마지막 폭발)', u);
     }
     _nautLolStop(this, 'rInd'); _nautLolStop(this, 'rHead');
-    if (!_nautLolPlay(this, 'Nautilus_Base_R_tar_impact', 'fixed', { position: goal.clone() })) vfx.spawn('r', goal.clone()); // 167차
+    if (!_nautLolPlay(this, 'Nautilus_Base_R_tar_impact', 'fixed', { position: goal.clone() })) vfx.spawn('r', goal.clone()); // 170차
     debugSkillHit('Nautilus R(폭뢰)', target, { dmg: raw.toFixed(1) });
   }
 };
@@ -501,11 +501,11 @@ CharacterController.prototype._nautilusUpdate = function(dt) {
     n.rPending.remainingFireSec -= dt;
     if (n.rPending.remainingFireSec <= 0) {
       const p = n.rPending; n.rPending = null;
-      if (this.currentActionKey === 'nautilusR') this._nautilusFireR(p); else _nautLolStop(this, 'rInd'); // 167차: 시전이 끊기면 표식도 끈다
+      if (this.currentActionKey === 'nautilusR') this._nautilusFireR(p); else _nautLolStop(this, 'rInd'); // 170차: 시전이 끊기면 표식도 끈다
     }
   }
   this._nautilusTickRTravel(dt);
-  if (typeof nautLolVfxTick === 'function') nautLolVfxTick(this); // 167차: 애니메이션 이벤트(휘두름 궤적 등)
+  if (typeof nautLolVfxTick === 'function') nautLolVfxTick(this); // 170차: 애니메이션 이벤트(휘두름 궤적 등)
 };
 
 CharacterController.prototype._nautilusReset = function() {
@@ -518,7 +518,7 @@ CharacterController.prototype._nautilusReset = function() {
   };
 };
 
-// 167차: 날아가는 닻(게임 모델의 닻) - 참가자 화면은 netMirror via로 이 메서드를 불러 같은 닻을 만든다
+// 170차: 날아가는 닻(게임 모델의 닻) - 참가자 화면은 netMirror via로 이 메서드를 불러 같은 닻을 만든다
 CharacterController.prototype._nautilusMakeAnchorMesh = function() {
   if (typeof nautLolAnchorMesh !== 'function' || typeof scene === 'undefined' || !scene) return null;
   const g = nautLolAnchorMesh(this);
@@ -540,7 +540,7 @@ CharacterController.prototype._nautilusUpdateChain = function() {
     if (this._nautilusAnchorHidden) { this._nautilusAnchorHidden = false; if (typeof nautilusLolFxNet !== 'undefined') nautilusLolFxNet.anchor(this, false); }
     return;
   }
-  // 167차: 원작 형식이면 닻줄은 원작 빔(Q_mis·Q_mis_tar)이 그리고, 닻은 게임 모델의 닻을 떼어 그린다. 손의 닻은 숨긴다(원작과 같다)
+  // 170차: 원작 형식이면 닻줄은 원작 빔(Q_mis·Q_mis_tar)이 그리고, 닻은 게임 모델의 닻을 떼어 그린다. 손의 닻은 숨긴다(원작과 같다)
   if (_nautLolOn() && typeof nautLolAnchorMesh === 'function') {
     if (!n.qAnchorObj) {
       n.qAnchorObj = this._nautilusMakeAnchorMesh();

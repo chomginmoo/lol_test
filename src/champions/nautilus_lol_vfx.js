@@ -1,4 +1,4 @@
-/* nautilus_lol_vfx.js — 167차: 노틸러스 스킬 이펙트를 원작 형식(VfxSystemDefinitionData)으로 재생한다(모데카이저·아리와 같은 구조)
+/* nautilus_lol_vfx.js — 170차: 노틸러스 스킬 이펙트를 원작 형식(VfxSystemDefinitionData)으로 재생한다(모데카이저·아리와 같은 구조)
  * 데이터: assets/lolvfx/data/nautilus_skin0.json (tools/nautilus_vfx_authored.py)
  *   - 원작 정의 4개(CommunityDragon skins/skin0.bin): Q 닻 날아감(Q_mis)·대상에 박힌 닻줄(Q_mis_tar)·벽에 박힘(Q_impact_miss), W 보호막(W_shield).
  *   - 손으로 쓴 정의(원작 이름·원작 텍스처, 공식 영상 보고 맞춤): 평타·패시브, Q 적중·흙먼지, W 시전·눈빛·적중, E 폭발, R 표식·충격파·폭발.
