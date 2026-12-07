@@ -673,6 +673,10 @@ class LolVfxEmitter {
     // 빔: 텍스처 v가 빔 길이 방향, u가 폭 방향. 반복 수 = 폭/x, 길이/y(0 이하면 한 번). UV 변환의 첫 축이 길이 방향.
     const tl = p.tiling || [0, 0, 0];
     const ru = tl[0] > 0 ? this.beamWidth / tl[0] : 1, rv = tl[1] > 0 ? this.beamFull / tl[1] : 1;
+    // 167차: 정의가 판을 X축으로 90° 돌린 빔(노틸러스 닻줄·벡스 - 세로 텍스처)은 UV 축이 길이·폭으로 바뀐다.
+    //   예전엔 돌림을 무시해 세로 사슬이 빔을 가로질러(빗 모양) 그려졌다. 이제 길이 방향으로 이어지고 스크롤(u)도 길이를 따라 흐른다.
+    const rx = ((this.def.birthRotation0 || {}).constantValue || [0])[0] || 0;
+    if (Math.abs(Math.abs(rx) - 90) < 1) uvq = [uvq[0], uvq[3], uvq[2], uvq[1]];
     return uvq.map(([u, v]) => [v * ru, u * rv]);
   }
   drawTrail(cam, sysT) {

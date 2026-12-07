@@ -79,6 +79,7 @@
     "src/champions/varus.js",
     "src/champions/ashe.js",
     "src/champions/nautilus.js",
+    "src/champions/nautilus_lol_vfx.js",
     "src/champions/rammus.js",
     "src/champions/shen.js",
     "src/champions/shen_lol_vfx.js",

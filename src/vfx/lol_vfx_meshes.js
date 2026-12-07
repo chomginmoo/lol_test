@@ -59,6 +59,18 @@ const lolMeshTorus = (R, r, segs = 32, tube = 8) => _lolMeshGrid(tube, segs, (a,
 // 111차: 단면을 따라 늘인 기둥(검 날·손잡이처럼 위아래로 긴 조각). secs = [[y, 반폭 x, 반두께 z], ...](위 → 아래),
 // 단면은 마름모(양 날 + 앞뒤 등줄기) - u는 왼날 u0 → 등줄기 (u0+u1)/2 → 오른날 u1(앞), 뒤는 거울. v는 v0(첫 단면) → v1(끝 단면).
 // box면 단면이 직사각형(손잡이·코등이). axis 'x'면 Y 대신 X 방향으로 늘인다(가로로 누운 검).
+// 둥근 창 고리(노틸러스 W): 반지름 R 둘레에 바깥을 보는 세운 정사각 판 n장(반폭 h), 가운데 높이 0. 판마다 uv 0~1.
+function lolMeshPortholes(n, R, h) {
+  const pos = [], uv = [];
+  for (let k = 0; k < n; k++) {
+    const ang = (k / n) * Math.PI * 2, cx = Math.sin(ang) * R, cz = Math.cos(ang) * R, tx = Math.cos(ang), tz = -Math.sin(ang);
+    const L = [cx - tx * h, cz - tz * h], Rr = [cx + tx * h, cz + tz * h];
+    const cols = k === 0 ? [[L, 0], [Rr, 1]] : [[L, 1], [L, 0], [Rr, 1]];
+    for (const [[x, z], u] of cols) { pos.push([x, -h, z]); uv.push([u, 1]); }
+  }
+  const top = pos.map(([x, , z]) => [x, h, z]), utop = uv.map(([u]) => [u, 0]);
+  return { rows: 1, cols: pos.length - 1, pos: pos.concat(top), uv: uv.concat(utop), alpha: null };
+}
 function lolMeshPrism(secs, u0, u1, v0, v1, box = false, axis = 'y', flip = false) {
   const rows = secs.length - 1, cols = 4, pos = [], uv = [], um = (u0 + u1) / 2;
   const y0 = secs[0][0], y1 = secs[rows][0];
@@ -492,6 +504,19 @@ Object.assign(LOL_VFX_MESH_SHAPES, {
   // 평타 휘두름(손으로 쓴 정의): 앞 반원 띠, 몸 높이 100, 반경 40 → 230(평타 사거리 175 + 몸)
   mordekaiser_ha_swipe_l2r: () => lolMeshBand(40, 230, -100, 100, 24, 100),
   mordekaiser_ha_swipe_r2l: () => lolMeshBand(40, 230, 100, -100, 24, 100),
+});
+// 167차: 노틸러스(원작 정의 4개 + 손으로 쓴 정의 - tools/nautilus_vfx_authored.py). .scb는 공개되지 않아 근사 모양.
+//   닻(Nautilus_Base_Q_anchor*.scb)은 모양을 두지 않는다 - 게임 모델의 닻을 떼어 그린다(nautilus_lol_vfx.js).
+Object.assign(LOL_VFX_MESH_SHAPES, {
+  nautilus_base_w_shield_sphere: () => lolMeshSphere(11, 32, 16), // W 보호막 공: 원작 배율 (11.5, 10, 10) → 반지름 약 125(공식 W1 영상 몸을 감싸는 청록 공)
+  // W 보호막 둥근 창(원작 common_viewport_shield_03.scb 근사): 몸 둘레 반지름 R에 바깥을 보는 세운 판 n장(한 변 2h).
+  //   판 사이는 같은 자리 꼭짓점을 겹쳐 넓이 0으로 잇고, 틈 칸은 u = 1(텍스처 가장자리 - 투명)만 읽어 보이지 않는다.
+  nautilus_w_portholes: () => lolMeshPortholes(6, 72, 28),
+  nautilus_w_portholes_glow: () => lolMeshPortholes(6, 74, 40),
+  // 평타 휘두름(손으로 쓴 정의): 앞 반원 띠, 높이 110, 반경 50 → 220(평타 사거리 175 + 몸)
+  nautilus_ha_swing_l: () => lolMeshBand(50, 220, -100, 100, 24, 110),
+  nautilus_ha_swing_r: () => lolMeshBand(50, 220, 100, -100, 24, 110),
+  nautilus_ha_swing_down: () => lolMeshBand(40, 240, -40, 40, 16, 60), // 패시브·R 내려찍기: 앞쪽 좁은 부채꼴
 });
 const _lolMeshCache = new Map();
 function lolVfxMeshShape(path) {
