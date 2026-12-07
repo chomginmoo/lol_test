@@ -83,6 +83,7 @@
     "src/champions/shen.js",
     "src/champions/shen_lol_vfx.js",
     "src/champions/lux.js",
+    "src/champions/lux_lol_vfx.js",
     "src/champions/gwen.js",
     "src/champions/gwen_lol_vfx.js",
     "src/champions/aatrox.js",
