@@ -132,20 +132,6 @@ else:
         if f'id="{cid}"' not in html:
             fail(f"index.html에 필수 DOM 컨테이너가 없습니다: #{cid}")
 
-# 171차: grab.html(노틸러스 그랩 대결)은 embed_runtime.py가 index.html에서 만든다 - 같은 런타임 + window.GRAB_MODE 표시여야 한다.
-grab_path = ROOT / "grab.html"
-if not grab_path.exists():
-    fail("없음: grab.html - tools/embed_runtime.py를 실행했는지 확인하세요")
-elif index_path.exists():
-    grab = grab_path.read_text(encoding="utf-8")
-    if "window.GRAB_MODE = true" not in grab:
-        fail("grab.html에 window.GRAB_MODE 표시가 없습니다")
-    elif dist_code is not None:
-        st = '<script id="embedded-runtime" type="module">'
-        gi, ge = grab.find(st), grab.find("</script>\n</body>")
-        if gi == -1 or ge == -1 or grab[gi + len(st):ge].strip().replace("\r\n", "\n") != dist_code.strip().replace("\r\n", "\n"):
-            fail("grab.html의 embedded-runtime 블록이 dist/runtime.js와 다릅니다 - tools/embed_runtime.py를 다시 실행하세요")
-
 print(f"검사한 manifest 소스 파일: {len(manifest_parts)}개")
 for w in warnings:
     print(f"[경고] {w}")

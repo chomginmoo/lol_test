@@ -3999,3 +3999,11 @@ PC 위키 Minion 기준이다(검색 요약 대조).
 - 설정 창의 "게임 다시 시작"을 누르면 판이 옛 챔피언을 계속 붙잡았다. 새 챔피언은 구덩이 한가운데 서 있었다. 버튼을 숨겼다. 그래도 내 챔피언이 다시 불려오면 봇 대전은 같은 난이도로 새 판을 시작한다.
 - 연습장 키가 그대로 살아 있었다. F6·F7·F8(허수아비·아군·부쉬 놓기), B(귀환)와 HUD 귀환 버튼, 4(와드), P(상점), Tab·O(전적표)를 막았다. 허수아비와 와드는 닻을 막을 수 있었다.
 - 시험: `tests/grab_mode_test.js`에 1개를 더했다(33개). `tools/e2e_glb/grab_check.js`에 5항목을 더했다(23항목): 동시에 맞힌 닻, 닻줄 끊김, 막은 키, 숨긴 버튼, 챔피언을 다시 불러온 뒤 이어지는 판. 온라인 점검과 본편 `index.html`도 그대로 통과했다.
+
+## 173차: 그랩 대결 삭제
+
+171~172차의 노틸러스 그랩 대결을 모두 지웠다. 그 이전 상태로 되돌렸다.
+
+- 지운 파일: `grab.html`, `src/modes/grab_mode.js`, `tests/grab_mode_test.js`, `tools/e2e_glb/grab_check.js`, `tools/e2e_glb/grab_online_check.js`
+- 되돌린 곳: `src/champions/nautilus.js`(그랩 모드의 Q 끌림), `src/world/howling_abyss.js`, `src/loader/champion_glb_loader.js`, `src/core/lobby_ui.js`, `src/net/net_session.js`, `src/build_manifest.json`, `tools/embed_runtime.py`, `tools/check_build.py`, `tools/e2e_glb/server.js`
+- 본편(`index.html`)의 동작은 171차 이전과 같다. 다시 필요하면 git 기록의 171·172차 커밋에서 되살릴 수 있다.

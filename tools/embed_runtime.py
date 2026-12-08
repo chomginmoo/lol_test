@@ -34,11 +34,3 @@ new_html = html[:content_start] + "\n" + runtime_code + html[end_idx:]
 
 index_path.write_text(new_html, encoding="utf-8")
 print(f"embedded-runtime 갱신 완료: {len(runtime_code)} chars 삽입, index.html 총 {len(new_html)} chars")
-
-# 171차: 노틸러스 그랩 대결(grab.html) - index.html과 같은 런타임에 window.GRAB_MODE = true만 앞에 둔다(src/modes/grab_mode.js).
-# 손으로 고치지 않는다 - 이 스크립트가 매번 index.html에서 새로 만든다.
-GRAB_FLAG = '<script>window.GRAB_MODE = true; /* 171차: 그랩 대결 - tools/embed_runtime.py가 만든 파일 */</script>\n'
-grab_html = new_html.replace(START_TAG, GRAB_FLAG + START_TAG, 1)
-grab_html = grab_html.replace("<title>", "<title>노틸러스 그랩 대결 - ", 1) if "<title>" in grab_html else grab_html
-(ROOT / "grab.html").write_text(grab_html, encoding="utf-8")
-print(f"grab.html 갱신 완료: 총 {len(grab_html)} chars")

@@ -434,7 +434,7 @@ function createHowlingAbyssMap(scene) {
 // 칼바람 나락 맵(요청 "칼바람 나락 맵 다시 넣고"): 지형·절벽·장식·눈을 만든다. 생성에 실패하면(텍스처 서버 문제 등과 무관하게
 // 코드 오류일 때) 예전처럼 맵 없는 연습장 경계로 돌아간다. 지형 텍스처는 코드로 그리고(73차), CommunityDragon에 닿으면
 // 원작 텍스처로 바꿔 끼운다.
-const HOWLING_ABYSS_ENABLED = !(typeof window !== 'undefined' && window.GRAB_MODE); // 171차: 그랩 대결(grab.html)은 자기 경기장을 쓴다(src/modes/grab_mode.js)
+const HOWLING_ABYSS_ENABLED = true;
 let howlingAbyssMap = null;
 if (HOWLING_ABYSS_ENABLED) { try { howlingAbyssMap = createHowlingAbyssMap(scene); } catch (e) { console.warn('[MAP] 칼바람 나락 생성 실패 - 연습장으로 대체', e); howlingAbyssMap = null; } }
 if (!howlingAbyssMap) howlingAbyssMap={group:null,laneMinX:-140,laneMaxX:140,laneMinZ:-140,laneMaxZ:140,spawnBlue:new THREE.Vector3(0,0,0),spawnRed:new THREE.Vector3(0,0,0),blueNexus:null,redNexus:null,blueTurret:null,redTurret:null,pathBlueToRed:[],pathRedToBlue:[],clampPosition(p){p.x=THREE.MathUtils.clamp(p.x,-140,140);p.z=THREE.MathUtils.clamp(p.z,-140,140);return p;},isInsidePlayableArea(p){return p.x>=-140&&p.x<=140&&p.z>=-140&&p.z<=140;},updateSnow(){}};
@@ -519,8 +519,8 @@ const bushLayout = [
   [-2, 4, 0.7, 0.6, 0x3a4d34], [6, -3, 0.55, 0.5, 0x3f5238], [-8, -9, 0.65, 0.55, 0x3a4d34],
   [15, 4, 0.6, 0.5, 0x3f5238], [-12, 14, 0.7, 0.6, 0x3a4d34],
 ];
-if (!howlingAbyssMap.group && !(typeof window !== 'undefined' && window.GRAB_MODE)) smallTreeLayout.forEach(([x, z, hr, rr, c]) => addTree(x, z, hr, rr, c));
-if (!howlingAbyssMap.group && !(typeof window !== 'undefined' && window.GRAB_MODE)) bigTreeLayout.forEach(([x, z, hr, rr, c]) => addTree(x, z, hr, rr, c));
-if (!howlingAbyssMap.group && !(typeof window !== 'undefined' && window.GRAB_MODE)) rockLayout.forEach(([x, z, hr, rr, c]) => addRock(x, z, hr, rr, c));
-if (!howlingAbyssMap.group && !(typeof window !== 'undefined' && window.GRAB_MODE)) bushLayout.forEach(([x, z, hr, rr, c]) => addBush(x, z, hr, rr, c)); // 연습장 장식 - 맵의 실제 부쉬(brush_system.js)와 헷갈리지 않게 맵에서는 뺀다
+if (!howlingAbyssMap.group) smallTreeLayout.forEach(([x, z, hr, rr, c]) => addTree(x, z, hr, rr, c));
+if (!howlingAbyssMap.group) bigTreeLayout.forEach(([x, z, hr, rr, c]) => addTree(x, z, hr, rr, c));
+if (!howlingAbyssMap.group) rockLayout.forEach(([x, z, hr, rr, c]) => addRock(x, z, hr, rr, c));
+if (!howlingAbyssMap.group) bushLayout.forEach(([x, z, hr, rr, c]) => addBush(x, z, hr, rr, c)); // 연습장 장식 - 맵의 실제 부쉬(brush_system.js)와 헷갈리지 않게 맵에서는 뺀다
 

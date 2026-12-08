@@ -199,5 +199,5 @@ if (typeof document !== 'undefined') {
   const reset = _lobbyEl('lobbyResetRunes'); if (reset) reset.addEventListener('click', () => { lobbyState.page = runeDefaultPage(lobbyState.champ); _renderLobbyRunes(); });
   const open = _lobbyEl('openLobbyBtn'); if (open) open.addEventListener('click', openLobby);
   const params = new URLSearchParams(location.search);
-  if (!params.get('champ') && !params.has('nolobby') && !(typeof window !== 'undefined' && window.GRAB_MODE)) openLobby(); // 171차: 그랩 대결은 자기 메뉴
+  if (!params.get('champ') && !params.has('nolobby')) openLobby();
 }

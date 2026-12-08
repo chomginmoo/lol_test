@@ -1732,7 +1732,6 @@ function _simulateStepBody(dt) {
   projectiles.update(dt);
   if (typeof wardSystem !== 'undefined') wardSystem.update(dt); // 32차: 와드(만료·표시)
   if (typeof summonerSpellTick === 'function') summonerSpellTick(dt); // 36차: 소환사 주문(눈덩이·표식)
-  if (typeof grabModeStep === 'function') grabModeStep(dt); // 171차: 그랩 대결 규칙(낙사·라운드) - GRAB_MODE가 아니면 아무것도 안 한다
 }
 
 function animate() {
@@ -1775,7 +1774,6 @@ function animate() {
     if (typeof tickGameStartAnnouncements === 'function') tickGameStartAnnouncements(); // 117차: 게임 시작 알림
     if (typeof tickDeathScreen === 'function') tickDeathScreen(); // 117차: 죽으면 흑백 화면·부활 시간·체력 바 숨김
     if (typeof tickGameScreen === 'function') tickGameScreen(dt); // 68차: 오른쪽 위 전적 줄·미니맵
-    if (typeof grabModeFrame === 'function') grabModeFrame(dt); // 171차: 그랩 대결 경기장·점수 화면
     updateInhibitorBuildingAnim(dt);
     updateNexusBuildingAnim(dt);
     if (howlingAbyssMap) howlingAbyssMap.updateSnow(dt, controller ? controller.root.position : null); // 요청 18: 카메라(플레이어) 주변에서 자연스럽게 보이도록 재활용

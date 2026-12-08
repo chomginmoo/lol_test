@@ -227,11 +227,8 @@ CharacterController.prototype._nautilusQHitUnit = function(unit) {
   // 절반 지점에서 각자 반경만큼 물러난 곳으로 보내서, 이미 붙어 있을 때(빈 거리 ≤ 0)는 노틸러스가 뒤로 밀리고 대상이
   // 반대쪽으로 밀려났다.
   const gap = Math.max(0, dist - this.collisionRadius - getCollisionRadius(unit));
-  // 171차: 그랩 대결(grab.html)은 노틸러스는 제자리, 대상만 노틸러스 앞까지 끌려온다(가운데서 만나면 둘 다 구덩이에 빠진다).
-  // 끌려오는 시간은 원작과 같다 - 둘이 각자 다가가던 속도를 합친 속도로 대상 혼자 온다.
-  const grabPull = typeof grabActive === 'function' && grabActive();
-  const selfTo = from.clone().addScaledVector(dir, grabPull ? 0 : gap * 0.5);
-  const unitTo = unitPos.clone().addScaledVector(dir, grabPull ? -gap : -gap * 0.5);
+  const selfTo = from.clone().addScaledVector(dir, gap * 0.5);
+  const unitTo = unitPos.clone().addScaledVector(dir, -gap * 0.5);
   selfTo.y = from.y;
   // 28차(요청 "끌어갈 때 원작과 다른 느낌"): PC 위키 Template:Data Nautilus/Dredge Line - 적을 맞히면 대상을 0.9초에 걸쳐
   // 끌어오고 노틸러스도 같은 0.9초 동안 대상 쪽으로 돌진하며, 대상은 1초 기절한다. 예전엔 닻 속도(2000)로 거리에 비례해
@@ -243,12 +240,9 @@ CharacterController.prototype._nautilusQHitUnit = function(unit) {
   const pullSpeed = maxHalfGap / (q.pullDurationSec != null ? q.pullDurationSec : 0.9);
   const pullSec = Math.max(0.05, (gap * 0.5) / pullSpeed);
   const duration = this._nautilusStartPull(selfTo, unit, pullSec);
-  // 172차(그랩 대결): 제자리 '돌진'을 걸면 그동안 돌진이 위치를 붙잡아 상대 닻에 끌려가지 않았다(동시에 맞히면 둘 다 꿈쩍 안 함).
-  // 그랩 대결에서는 돌진 없이 행동 잠금(qPull)만 둔다.
-  if (grabPull) this._dashState = null;
   if (unit.mesh && !unit.isStructure) {
     unitTo.y = unit.mesh.position.y;
-    unit._pullState = { from: unit.mesh.position.clone(), to: unitTo, duration, elapsed: 0, grabPull: grabPull ? this : null };
+    unit._pullState = { from: unit.mesh.position.clone(), to: unitTo, duration, elapsed: 0 };
   }
   applyStatus(unit, { id: 'nautilusQ_stun', type: 'STUN', duration: q.stunDurationSec != null ? q.stunDurationSec : 1, value: 1, source: this });
   // 170차: 박힘(흙·물보라) + 대상에 박힌 닻줄(원작 Q_mis_tar) + 서로 끌려가는 동안 발밑 흙먼지
