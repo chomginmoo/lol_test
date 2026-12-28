@@ -1,4 +1,4 @@
-// QA(278차): 소환사의 협곡 우물·귀환 - 플레이어가 자기 우물에서 회복하고 귀환할 수 있는지, 체력이 낮은 봇이 귀환해서 회복한 뒤 라인으로 돌아가는지.
+// QA(279차): 소환사의 협곡 우물·귀환 - 플레이어가 자기 우물에서 회복하고 귀환할 수 있는지, 체력이 낮은 봇이 귀환해서 회복한 뒤 라인으로 돌아가는지.
 // 칼바람 나락은 예전처럼 우물 회복·귀환이 없는지도 본다.
 // 사용법: THREE_DIR=<three package> E2E_HIDE_MAP=1 node tools/e2e_glb/qa_sr_fountain.js  (실패하면 종료 코드 1)
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');

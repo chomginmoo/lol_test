@@ -67,7 +67,7 @@ const step = (br, ms) => { now += ms; br.think(ms / 1000); };
   bot.hp = 0; br.tick(0.25); bot.hp = 1000;
   assert(br.acceptedHp == null, '죽으면 받아들인 체력을 지운다');
 }
-// 2) 우물에서 회복하는 맵(278차: 협곡): 안전하면 귀환하고, 기지에서 거의 다 찰 때까지 있다. 상대가 가까우면 기지로 걸어간다
+// 2) 우물에서 회복하는 맵(279차: 협곡): 안전하면 귀환하고, 기지에서 거의 다 찰 때까지 있다. 상대가 가까우면 기지로 걸어간다
 {
   A.set('howlingAbyssStructuresSpawned', false); // 구조물 깃발과 상관없이 mapHasFountainHeal로 판정
   A.set('mapHasFountainHeal', () => true);

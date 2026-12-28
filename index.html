@@ -23341,7 +23341,7 @@ CharacterController.prototype._isMovementAbility = function(slot) {
 /* ---------------- recall ---------------- */
 CharacterController.prototype.startRecall = function() {
     if (this.state === STATE.DEAD || this.state === STATE.RESPAWN || this.state === STATE.RECALL) return;
-    // 83차: 칼바람 나락에는 귀환이 없다(원작). 278차: 협곡에서는 귀환한다.
+    // 83차: 칼바람 나락에는 귀환이 없다(원작). 279차: 협곡에서는 귀환한다.
     if (typeof mapHasFountainHeal === 'function' && !mapHasFountainHeal()) { if (typeof showSkillToast === 'function') showSkillToast('칼바람 나락에서는 귀환할 수 없습니다'); return; }
     // PC 위키: 귀환은 이동 스킬로 취급되어 속박 중엔 쓸 수 없고, 기절류(행동 불가) 중에도 쓸 수 없다.
     if ((typeof isRooted === 'function' && isRooted(this)) || (typeof isCrowdControlled === 'function' && isCrowdControlled(this))) { if (typeof showSkillToast === 'function') showSkillToast('귀환 - 군중 제어 중 사용 불가'); return; }
@@ -46935,7 +46935,7 @@ const WELL_HEAL_MP_PER_SEC = 300;
 // 구역을 우물 위치를 중심으로 정의한다. 회복은 이 구역 전체에서 적용되고,
 // 나중에 만들 상점도 이 구역 판정 함수를 그대로 재사용하면 된다.
 const BASE_ZONE_RADIUS = BASE_UNIT * 22;
-// 278차: 기지(우물)에서 회복하고 귀환할 수 있는 맵인가 - 칼바람 나락만 안 된다(원작). 예전엔 "구조물을 세웠는가"로 판정해서
+// 279차: 기지(우물)에서 회복하고 귀환할 수 있는 맵인가 - 칼바람 나락만 안 된다(원작). 예전엔 "구조물을 세웠는가"로 판정해서
 //   소환사의 협곡(247차, 같은 구조물 깃발을 쓴다)에서도 우물 회복·귀환이 꺼져 있었다. 구조물이 없는 연습 공간은 예전처럼 회복한다.
 function mapHasFountainHeal() {
   const aramStructures = typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned;
@@ -46983,7 +46983,7 @@ function updateNexusWell(well, dt) {
   // 안에 있으면 회복된다.
   for (const c of (typeof listChampionUnits === 'function' ? listChampionUnits() : [])) {
     if (!c || c.hp <= 0 || c.state === STATE.DEAD || well.team !== (c.team || PLAYER_TEAM) || !canRealmInteract(well, c)) continue;
-    // 83차: 칼바람 나락 우물은 회복시키지 않는다(원작 - 회복은 체력 구슬과 부활뿐). 278차: 협곡은 회복한다.
+    // 83차: 칼바람 나락 우물은 회복시키지 않는다(원작 - 회복은 체력 구슬과 부활뿐). 279차: 협곡은 회복한다.
     if (mapHasFountainHeal() && isPositionInBaseZone(c.root.position, well.team) && (c.hp < c.maxHp || c.mp < c.maxMp)) {
       c.hp = Math.min(c.maxHp, c.hp + WELL_HEAL_HP_PER_SEC * dt);
       c.mp = Math.min(c.maxMp, c.mp + WELL_HEAL_MP_PER_SEC * dt);
@@ -63139,7 +63139,7 @@ const BOT_NO_HEAL_WAIT_MS = 5000;
 const BOT_ACCEPT_HP_DROP = 0.1;
 const BOT_NO_HEAL_MAX_RETREAT_MS = 20000; // 277차: 길이 막혀 도착하지 못해도 이만큼 물러나 있었으면 라인으로
 // 277차: 기지(우물)에서 체력이 회복되는가 - turret_system.js 우물 회복과 같은 조건(구조물을 세운 맵은 회복하지 않는다)
-function botBaseHeals() { return typeof mapHasFountainHeal === 'function' ? mapHasFountainHeal() : !(typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned); } // 278차: 협곡은 회복한다
+function botBaseHeals() { return typeof mapHasFountainHeal === 'function' ? mapHasFountainHeal() : !(typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned); } // 279차: 협곡은 회복한다
 // 277차: 우리 팀의 살아 있는 포탑 중 이 위치를 사거리에 두는 것
 function botAlliedTurretCovering(bot, pos, extraLol = 0) {
   if (typeof turrets === 'undefined') return null;
@@ -63364,7 +63364,7 @@ class BotBrain {
     if (this.mode !== 'RETREAT' && (hpPct < retreatLine || (turretOnMe && (!target || hpPct < 0.6)))) { this.mode = 'RETREAT'; this.retreatSince = now; this.restSince = 0; }
     if (this.mode === 'RETREAT') {
       const safeEnough = hpPct >= BOT_SAFE_RECOVER_PCT || (!turretOnMe && hpPct >= cfg.retreatPct + 0.15 && (!target || _botDist(b, target) > _botW(1400)));
-      // 278차: 기지에서 회복 중이면 거의 다 찰 때까지 있는다(협곡 우물)
+      // 279차: 기지에서 회복 중이면 거의 다 찰 때까지 있는다(협곡 우물)
       const healingAtBase = botBaseHeals() && typeof isPositionInBaseZone === 'function' && isPositionInBaseZone(b.root.position, b.team) && hpPct < 0.95;
       if (safeEnough && !turretOnMe && !healingAtBase) { this.mode = 'LANE'; this.acceptedHp = null; }
       else if (target && !turretOnMe && this._defendUnderTower(target)) return this._fight(target); // 277차: 아군 포탑 아래로 들어온 상대와는 싸운다
@@ -63542,7 +63542,7 @@ class BotBrain {
         castSummonerSpell(b, slot, home, null);
       }
     }
-    // 278차: 우물에서 회복하는 맵(협곡): 안전하면 귀환하고, 위험하거나 귀환이 끊긴 직후면 기지로 걸어간다
+    // 279차: 우물에서 회복하는 맵(협곡): 안전하면 귀환하고, 위험하거나 귀환이 끊긴 직후면 기지로 걸어간다
     if (axis && botBaseHeals() && typeof turrets !== 'undefined' && turrets.some((t) => t && t.isStructure && !t.destroyed)) {
       const now = this._now();
       const danger = !!turretOnMe || (target && _botDist(b, target) < _botW(1200));

@@ -14,7 +14,7 @@
 /* ---------------- recall ---------------- */
 CharacterController.prototype.startRecall = function() {
     if (this.state === STATE.DEAD || this.state === STATE.RESPAWN || this.state === STATE.RECALL) return;
-    // 83차: 칼바람 나락에는 귀환이 없다(원작). 278차: 협곡에서는 귀환한다.
+    // 83차: 칼바람 나락에는 귀환이 없다(원작). 279차: 협곡에서는 귀환한다.
     if (typeof mapHasFountainHeal === 'function' && !mapHasFountainHeal()) { if (typeof showSkillToast === 'function') showSkillToast('칼바람 나락에서는 귀환할 수 없습니다'); return; }
     // PC 위키: 귀환은 이동 스킬로 취급되어 속박 중엔 쓸 수 없고, 기절류(행동 불가) 중에도 쓸 수 없다.
     if ((typeof isRooted === 'function' && isRooted(this)) || (typeof isCrowdControlled === 'function' && isCrowdControlled(this))) { if (typeof showSkillToast === 'function') showSkillToast('귀환 - 군중 제어 중 사용 불가'); return; }

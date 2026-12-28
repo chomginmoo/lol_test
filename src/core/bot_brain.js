@@ -36,7 +36,7 @@ const BOT_NO_HEAL_WAIT_MS = 5000;
 const BOT_ACCEPT_HP_DROP = 0.1;
 const BOT_NO_HEAL_MAX_RETREAT_MS = 20000; // 277차: 길이 막혀 도착하지 못해도 이만큼 물러나 있었으면 라인으로
 // 277차: 기지(우물)에서 체력이 회복되는가 - turret_system.js 우물 회복과 같은 조건(구조물을 세운 맵은 회복하지 않는다)
-function botBaseHeals() { return typeof mapHasFountainHeal === 'function' ? mapHasFountainHeal() : !(typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned); } // 278차: 협곡은 회복한다
+function botBaseHeals() { return typeof mapHasFountainHeal === 'function' ? mapHasFountainHeal() : !(typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned); } // 279차: 협곡은 회복한다
 // 277차: 우리 팀의 살아 있는 포탑 중 이 위치를 사거리에 두는 것
 function botAlliedTurretCovering(bot, pos, extraLol = 0) {
   if (typeof turrets === 'undefined') return null;
@@ -261,7 +261,7 @@ class BotBrain {
     if (this.mode !== 'RETREAT' && (hpPct < retreatLine || (turretOnMe && (!target || hpPct < 0.6)))) { this.mode = 'RETREAT'; this.retreatSince = now; this.restSince = 0; }
     if (this.mode === 'RETREAT') {
       const safeEnough = hpPct >= BOT_SAFE_RECOVER_PCT || (!turretOnMe && hpPct >= cfg.retreatPct + 0.15 && (!target || _botDist(b, target) > _botW(1400)));
-      // 278차: 기지에서 회복 중이면 거의 다 찰 때까지 있는다(협곡 우물)
+      // 279차: 기지에서 회복 중이면 거의 다 찰 때까지 있는다(협곡 우물)
       const healingAtBase = botBaseHeals() && typeof isPositionInBaseZone === 'function' && isPositionInBaseZone(b.root.position, b.team) && hpPct < 0.95;
       if (safeEnough && !turretOnMe && !healingAtBase) { this.mode = 'LANE'; this.acceptedHp = null; }
       else if (target && !turretOnMe && this._defendUnderTower(target)) return this._fight(target); // 277차: 아군 포탑 아래로 들어온 상대와는 싸운다
@@ -439,7 +439,7 @@ class BotBrain {
         castSummonerSpell(b, slot, home, null);
       }
     }
-    // 278차: 우물에서 회복하는 맵(협곡): 안전하면 귀환하고, 위험하거나 귀환이 끊긴 직후면 기지로 걸어간다
+    // 279차: 우물에서 회복하는 맵(협곡): 안전하면 귀환하고, 위험하거나 귀환이 끊긴 직후면 기지로 걸어간다
     if (axis && botBaseHeals() && typeof turrets !== 'undefined' && turrets.some((t) => t && t.isStructure && !t.destroyed)) {
       const now = this._now();
       const danger = !!turretOnMe || (target && _botDist(b, target) < _botW(1200));

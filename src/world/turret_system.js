@@ -911,7 +911,7 @@ const WELL_HEAL_MP_PER_SEC = 300;
 // 구역을 우물 위치를 중심으로 정의한다. 회복은 이 구역 전체에서 적용되고,
 // 나중에 만들 상점도 이 구역 판정 함수를 그대로 재사용하면 된다.
 const BASE_ZONE_RADIUS = BASE_UNIT * 22;
-// 278차: 기지(우물)에서 회복하고 귀환할 수 있는 맵인가 - 칼바람 나락만 안 된다(원작). 예전엔 "구조물을 세웠는가"로 판정해서
+// 279차: 기지(우물)에서 회복하고 귀환할 수 있는 맵인가 - 칼바람 나락만 안 된다(원작). 예전엔 "구조물을 세웠는가"로 판정해서
 //   소환사의 협곡(247차, 같은 구조물 깃발을 쓴다)에서도 우물 회복·귀환이 꺼져 있었다. 구조물이 없는 연습 공간은 예전처럼 회복한다.
 function mapHasFountainHeal() {
   const aramStructures = typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned;
@@ -959,7 +959,7 @@ function updateNexusWell(well, dt) {
   // 안에 있으면 회복된다.
   for (const c of (typeof listChampionUnits === 'function' ? listChampionUnits() : [])) {
     if (!c || c.hp <= 0 || c.state === STATE.DEAD || well.team !== (c.team || PLAYER_TEAM) || !canRealmInteract(well, c)) continue;
-    // 83차: 칼바람 나락 우물은 회복시키지 않는다(원작 - 회복은 체력 구슬과 부활뿐). 278차: 협곡은 회복한다.
+    // 83차: 칼바람 나락 우물은 회복시키지 않는다(원작 - 회복은 체력 구슬과 부활뿐). 279차: 협곡은 회복한다.
     if (mapHasFountainHeal() && isPositionInBaseZone(c.root.position, well.team) && (c.hp < c.maxHp || c.mp < c.maxMp)) {
       c.hp = Math.min(c.maxHp, c.hp + WELL_HEAL_HP_PER_SEC * dt);
       c.mp = Math.min(c.maxMp, c.mp + WELL_HEAL_MP_PER_SEC * dt);
