@@ -529,7 +529,10 @@ class LolVfxEmitter {
     const s = lolVfxSample(e.uvScale, t, null, [1, 1]);
     u = u * s[0] + ctr[0]; v = v * s[1] + ctr[1];
     let off = [p.buvOff[0] + p.age * p.buvScroll[0], p.buvOff[1] + p.age * p.buvScroll[1]];
-    off = e.uvScrollClamp ? off.map((x) => Math.max(-1, Math.min(1, x))) : off.map((x) => x - Math.floor(x));
+    // 276차: 텍스처 주소가 감기(0)일 때만 0~1로 접는다(같은 그림). 거울(1)은 주기 2, 고정(2)·테두리(3)는 접지 않는다 -
+    //   예전에는 늘 접어서, 고정 텍스처를 흘리는 휘두름 자국(아트록스 Q_Trail·AA_Trail 등)이 한 번 지나가지 않고 같은 자리에 되풀이해 나왔다.
+    const am = e.texAddressModeBase || 0;
+    off = e.uvScrollClamp ? off.map((x) => Math.max(-1, Math.min(1, x))) : am === 0 ? off.map((x) => x - Math.floor(x)) : am === 1 ? off.map((x) => x - 2 * Math.floor(x / 2)) : off;
     const integ = p.life > 0 ? lolVfxIntegrate(e.particleUVScrollRate, t, p.life) : [0, 0];
     u += off[0] + integ[0]; v += off[1] + integ[1];
     if (e.TextureFlipU) u = 1 - u;

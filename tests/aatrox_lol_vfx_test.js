@@ -43,7 +43,12 @@ assert(!/aatroxLol'/.test(src) && !/vfx\.spawn = function/.test(fs.readFileSync(
 // W 영역: 판정 사다리꼴(친구 112차)과 같은 가운데·방향에 원작 W_Core_Area를 낸다
 assert(/position: anchor, dir: away, key: 'warea'/.test(src) && /anchor = new THREE\.Vector3\(zw\.x/.test(src), 'W 영역 그림: 판정과 같은 가운데·방향');
 // 휘두름 자국 모양: 원작 애니메이션의 검 자취(열 17개), 원작 에미터 회전·배율의 역을 미리 건다
-assert(/_AATROX_SWING = \{/.test(meshSrc) && /aatrox_base_q_trail_02: \(\) => _aatroxSwing\('q_trail_02', \[0, 150, 0\], \[1\.2, 0\.9, 1\.2\]\)/.test(meshSrc), '휘두름 자국: 검 자취 + 원작 회전·배율의 역');
+assert(/_AATROX_SWING = \{/.test(meshSrc) && /aatrox_base_q_trail_02: \(\) => _aatroxSwing\('q_trail_02', \[0, 150, 0\], \[1\.2, 0\.9, 1\.2\], 390\)/.test(meshSrc), '휘두름 자국: 검 자취 + 원작 회전·배율의 역');
+// 276차: Q 1·2타 자국은 공식 영상처럼 강타 구간 가운데까지 수평으로 뻗는다(높이는 그대로), 3타·평타는 검 끝 그대로
+assert(/_aatroxSwing\('q_trail_01', \[0, 180, 0\], \[1\.2, 1, 1\.2\], 540\)/.test(meshSrc) && /_aatroxSwing\('q_trail_03', \[0, 180, 0\], \[1\.2, 1, 1\.2\]\)/.test(meshSrc), 'Q 자국 길이: 1타 540, 2타 390, 3타 검 끝');
+// 276차: 고정 주소 텍스처는 흘림 오프셋을 0~1로 접지 않는다(자국이 한 번만 지나간다)
+const engSrc = fs.readFileSync(path.join(__dirname, '..', 'src/vfx/lol_vfx_engine.js'), 'utf8');
+assert(/am === 0 \? off\.map\(\(x\) => x - Math\.floor\(x\)\)/.test(engSrc), 'UV 흘림: 감기 주소만 접는다');
 const lv = fs.readFileSync(path.join(ROOT, 'src/champions/aatrox_lol_vfx.js'), 'utf8');
 assert(/function aatroxLolVfxTick/.test(lv) && /aatroxLolVfxTick\(this\)/.test(src), '애니메이션 이벤트를 매 프레임 확인한다');
 assert(!/Q_Indicator_03_fill|R_Cas'/.test(src), '원작에 없는 이름(Q_Indicator_03_fill·R_Cas)은 부르지 않는다');

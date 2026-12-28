@@ -10029,16 +10029,20 @@ const _AATROX_SWING = { // 열마다 [날 끝 x, y, z, 안쪽 x, y, z] (LoL 단�
   q_trail_02: [[6,571,-42,-103,502,-78],[-23,581,-97,-115,490,-58],[-86,563,-120,-131,475,-28],[-152,524,-141,-148,461,-23],[-204,486,-117,-158,441,1],[-233,459,-59,-151,414,36],[-239,436,9,-130,389,70],[-223,410,72,-101,359,94],[-182,390,124,-70,329,106],[-122,386,165,-41,303,106],[-52,374,173,-12,278,99],[22,358,171,18,254,90],[76,307,166,36,223,81],[124,247,159,51,189,72],[161,186,137,63,156,59],[185,124,97,72,123,42],[208,61,58,81,89,25]],
   q_trail_03: [[-69,540,-204,-60,639,-113],[-55,595,-211,-45,664,-96],[-42,637,-194,-32,675,-65],[-28,653,-157,-23,645,-22],[-22,611,-117,-18,576,13],[-41,552,-135,-31,499,19],[-29,565,-88,-18,463,67],[-8,588,-20,-2,440,116],[1,560,51,-2,393,129],[9,528,120,-2,346,142],[14,467,172,-2,299,151],[20,406,224,-2,252,161],[16,333,255,-2,204,164],[9,256,280,-2,156,166],[4,177,293,-1,108,164],[1,95,291,0,60,159],[-1,14,288,1,11,154]],
 };
-function _aatroxSwing(key, rot, sc) {
-  const cols = _AATROX_SWING[key], n = cols.length - 1;
-  const g = _lolMeshGrid(2, n, (a, b) => { const c = cols[Math.round(a * n)]; return { p: [c[0] + (c[3] - c[0]) * b, c[1] + (c[4] - c[1]) * b, c[2] + (c[5] - c[2]) * b], uv: [a, b] }; });
+// 276차 reach(선택): 그려진 자국 끝(마지막 열 날 끝)의 앞 거리가 이 값이 되게 발밑 기준으로 수평(x·z)만 키운다(높이는 검이 지나간 그대로).
+//   공식 Q1 영상(ability_0266_Q1 1.0초·2.6초)에서 Q 1·2타 자국은 검 끝(앞 261·216)보다 훨씬 길어 강타 지점에 있는 대상까지 닿는다 →
+//   강타 구간 가운데에 맞춘다: 1타 (450 + 625) / 2 ≈ 540, 2타 (300 + 475) / 2 ≈ 390(champion_data.js Q.q1·q2). 3타는 검 끝(앞 288)이 이미 3타 원(가운데 200·반지름 300) 안이라 그대로.
+function _aatroxSwing(key, rot, sc, reach) {
+  const cols = _AATROX_SWING[key], n = cols.length - 1, last = cols[n];
+  const k = reach ? reach / (Math.hypot(last[0], last[2]) || 1) : 1;
+  const g = _lolMeshGrid(2, n, (a, b) => { const c = cols[Math.round(a * n)]; return { p: [(c[0] + (c[3] - c[0]) * b) * k, c[1] + (c[4] - c[1]) * b, (c[2] + (c[5] - c[2]) * b) * k], uv: [a, b] }; });
   const s = _vexPre(g, rot);
   return Object.assign({}, s, { pos: s.pos.map((p) => [p[0] / sc[0], p[1] / sc[1], p[2] / sc[2]]) });
 }
 Object.assign(LOL_VFX_MESH_SHAPES, {
   aatrox_base_ba_trail_01: () => _aatroxSwing('ba_trail_01', [0, 0, 0], [1, 1, 1]),
-  aatrox_base_q_trail_01: () => _aatroxSwing('q_trail_01', [0, 180, 0], [1.2, 1, 1.2]),
-  aatrox_base_q_trail_02: () => _aatroxSwing('q_trail_02', [0, 150, 0], [1.2, 0.9, 1.2]),
+  aatrox_base_q_trail_01: () => _aatroxSwing('q_trail_01', [0, 180, 0], [1.2, 1, 1.2], 540),
+  aatrox_base_q_trail_02: () => _aatroxSwing('q_trail_02', [0, 150, 0], [1.2, 0.9, 1.2], 390),
   aatrox_base_q_trail_03: () => _aatroxSwing('q_trail_03', [0, 180, 0], [1.2, 1, 1.2]),
   // 반구들(u = 둘레, v = 꼭대기 0 → 가장자리 1): 크기는 원작 birthScale0을 곱한 뒤 공식 영상(ability_0266_*)의 크기가 되게
   aatrox_base_q_cone_blast: () => _ornnMeshDome(165, 0.35), // Q3·R 공포 폭발 돔: ×1.8 → 반지름 약 300(공식 Q1 영상의 3타 원과 같은 크기), 높이 배율이 1 → 2 → -0.3으로 솟았다 꺼진다
@@ -10900,7 +10904,10 @@ class LolVfxEmitter {
     const s = lolVfxSample(e.uvScale, t, null, [1, 1]);
     u = u * s[0] + ctr[0]; v = v * s[1] + ctr[1];
     let off = [p.buvOff[0] + p.age * p.buvScroll[0], p.buvOff[1] + p.age * p.buvScroll[1]];
-    off = e.uvScrollClamp ? off.map((x) => Math.max(-1, Math.min(1, x))) : off.map((x) => x - Math.floor(x));
+    // 276차: 텍스처 주소가 감기(0)일 때만 0~1로 접는다(같은 그림). 거울(1)은 주기 2, 고정(2)·테두리(3)는 접지 않는다 -
+    //   예전에는 늘 접어서, 고정 텍스처를 흘리는 휘두름 자국(아트록스 Q_Trail·AA_Trail 등)이 한 번 지나가지 않고 같은 자리에 되풀이해 나왔다.
+    const am = e.texAddressModeBase || 0;
+    off = e.uvScrollClamp ? off.map((x) => Math.max(-1, Math.min(1, x))) : am === 0 ? off.map((x) => x - Math.floor(x)) : am === 1 ? off.map((x) => x - 2 * Math.floor(x / 2)) : off;
     const integ = p.life > 0 ? lolVfxIntegrate(e.particleUVScrollRate, t, p.life) : [0, 0];
     u += off[0] + integ[0]; v += off[1] + integ[1];
     if (e.TextureFlipU) u = 1 - u;
