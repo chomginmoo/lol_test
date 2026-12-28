@@ -422,7 +422,7 @@ function netHostCreateRoom(url, name) {
     cmdTimes: [], starting: false, status: '', ack: 0, sent: new Map(), fx: [], ev: [], hello: null, token: null, rematch: { host: false, guest: false }, ended: false, fxSent: 0 };
   const st = netState;
   _netStatus('서버에 연결하는 중…');
-  const waysText = (w) => w ? [w.p2p ? '직접 연결' : null, w.relays ? `우회 중계 ${w.relays}곳` : null].filter(Boolean).join(' + ') : '';
+  const waysText = (w) => w ? [w.p2p ? '직접 연결' : null, w.ws ? '웹소켓 중계' : null, w.relays ? `우회 중계 ${w.relays}곳` : null].filter(Boolean).join(' + ') : '';
   client.on('created', (m) => { st.code = m.code; st.ways = m.ways; _netStatus(`방 코드 ${m.code} - 상대를 기다리는 중${m.ways ? ' (' + waysText(m.ways) + ' 대기)' : ''}`); _netToast(`방을 만들었습니다: ${m.code}`); });
   client.on('ways', (w) => { st.ways = w; if (st.code && !st.remote && !st.pick) _netStatus(`방 코드 ${st.code} - 상대를 기다리는 중 (${waysText(w)} 대기)`); });
   client.on('peer-join', (m) => { st.peerName = m.name || '상대'; if (!st.remote) _netStatus(`${st.peerName} 참가 - 연결 확인 중`); });

@@ -39,7 +39,7 @@ function _nlEl(id) { return document.getElementById(id); }
       <div class="nl-help">
         <b>1.</b> 한 사람이 <b>방 만들기</b> → 나온 코드(또는 초대 링크)를 상대에게 보냅니다.<br>
         <b>2.</b> 상대가 이 페이지에서 코드를 넣고 <b>참가</b> → 챔피언을 고르고 확정하면 시작합니다.<br>
-        설치할 것도, 켜 둘 서버도 없습니다. 먼저 두 브라우저를 직접 잇고(WebRTC), 학교·회사 와이파이처럼 직접 연결이 막히면 자동으로 <b>우회 중계</b>로 갑니다.
+        설치할 것도, 켜 둘 서버도 없습니다. 직접 연결(WebRTC)·<b>웹소켓 중계</b>·우회 중계(MQTT)를 모두 재서 가장 빠른 길로 잇습니다(학교·회사 와이파이처럼 직접 연결이 막혀도 됩니다).
       </div>
       <div class="nl-row" id="nlRecentRow" style="display:none"><button type="button" id="nlRecent" style="flex:1"></button></div>
       <label>내 이름<input id="netName" maxlength="24" placeholder="이름"></label>
@@ -51,6 +51,7 @@ function _nlEl(id) { return document.getElementById(id); }
           <div class="nl-help" id="nlDedInfo"></div>
         </div>
       </div>
+      <label id="nlWayRow">연결 방식(참가할 때)<select id="netJoinWay"><option value="auto">자동 - 가장 빠른 길</option><option value="p2p">직접 연결(WebRTC)만</option><option value="ws">웹소켓 중계만(우리 서버)</option><option value="mqtt">우회 중계(공개 MQTT)만</option></select></label>
       <div class="nl-row"><button type="button" id="netCreateBtn" class="primary">방 만들기</button></div>
       <div class="nl-row"><input id="netJoinCode" maxlength="300" placeholder="방 코드 4자리 (초대 링크를 붙여 넣어도 됨)" style="text-transform:uppercase;letter-spacing:.2em" autocomplete="off"><button type="button" id="netJoinBtn">참가</button></div>
       <div class="nl-row"><button type="button" id="nlTestBtn">연결 테스트 (학교·회사 와이파이 확인)</button></div>
@@ -89,7 +90,10 @@ function _nlEl(id) { return document.getElementById(id); }
   dedUrlEl.value = _nlGet(_NL_STORE.ded) || NET_DEDICATED_DEFAULT_URL;
   dedEl.checked = _nlGet(_NL_STORE.useDed) === '1'; // 226차: 기본은 브라우저끼리 직접(한국끼리 보통 100ms 이하). 전용 서버(싱가포르·무료 CPU)는 직접 켤 때만
   dedSizeEl.value = _nlGet(_NL_STORE.size) || '1';
-  const dedShow = () => { _nlEl('nlDedOpts').style.display = dedEl.checked ? '' : 'none'; _nlEl('netCreateBtn').textContent = dedEl.checked ? `서버에 방 만들기 (${dedSizeEl.value}:${dedSizeEl.value})` : '방 만들기'; };
+  const wayEl = _nlEl('netJoinWay'); // 278차
+  wayEl.value = _nlGet('netJoinWay') || 'auto';
+  wayEl.addEventListener('change', () => _nlSet('netJoinWay', wayEl.value));
+  const dedShow = () => { _nlEl('nlDedOpts').style.display = dedEl.checked ? '' : 'none'; _nlEl('nlWayRow').style.display = dedEl.checked ? 'none' : ''; _nlEl('netCreateBtn').textContent = dedEl.checked ? `서버에 방 만들기 (${dedSizeEl.value}:${dedSizeEl.value})` : '방 만들기'; };
   dedEl.addEventListener('change', () => { _nlSet(_NL_STORE.useDed, dedEl.checked ? '1' : '0'); dedShow(); });
   dedSizeEl.addEventListener('change', () => { _nlSet(_NL_STORE.size, dedSizeEl.value); dedShow(); });
   dedShow();
@@ -145,9 +149,9 @@ function _nlEl(id) { return document.getElementById(id); }
     const out = _nlEl('nlTestOut'), btn = _nlEl('nlTestBtn');
     out.style.display = ''; out.textContent = '확인하는 중…'; btn.disabled = true;
     const render = (rows) => {
-      const anyRelay = rows.some((x) => x.ok && /우회/.test(x.name)), p2p = rows.find((x) => /직접/.test(x.name));
+      const anyRelay = rows.some((x) => x.ok && /우회|웹소켓/.test(x.name)), p2p = rows.find((x) => /직접/.test(x.name));
       out.innerHTML = rows.map((x) => `${x.ok ? '✅' : '❌'} ${x.name} ${x.ok ? `(${x.ms}ms)` : ''}${x.note ? `<br><span style="opacity:.7">${x.note}</span>` : ''}`).join('<br>')
-        + (rows.length >= 2 ? `<br><b>${(p2p && p2p.ok) || anyRelay ? '이 네트워크에서 온라인 대전을 할 수 있습니다' + (!(p2p && p2p.ok) ? ' (우회 중계로)' : '') : '이 네트워크에서는 연결할 수 없습니다 - 휴대폰 핫스팟 등 다른 네트워크를 써 보세요'}</b>` : '');
+        + (rows.length >= 2 ? `<br><b>${(p2p && p2p.ok) || anyRelay ? '이 네트워크에서 온라인 대전을 할 수 있습니다' + (!(p2p && p2p.ok) ? ' (중계로)' : '') : '이 네트워크에서는 연결할 수 없습니다 - 휴대폰 핫스팟 등 다른 네트워크를 써 보세요'}</b>` : '');
     };
     try { render(await netConnectionTest(render)); } catch (e) { out.textContent = '확인 실패: ' + (e.message || e); }
     btn.disabled = false;
@@ -259,7 +263,7 @@ function netLobbyRefresh() {
     const live = typeof netMatchActive === 'function' && netMatchActive();
     gb.classList.toggle('live', !!st);
     const rtt = st ? (st.role === 'host' ? st.guestRtt : st.rtt) : null;
-    const how = st && st.client ? (st.dedicated ? '전용 서버' : ({ p2p: '직접 연결', mqtt: '우회 중계', relay: '중계 서버' }[st.client.kind] || '')) : '';
+    const how = st && st.client ? (st.dedicated ? '전용 서버' : ({ p2p: '직접 연결', ws: '웹소켓 중계', mqtt: '우회 중계', relay: '중계 서버' }[st.client.kind] || '')) : '';
     gb.textContent = live ? `온라인 대전 · ${rtt != null ? Math.round(rtt) + 'ms' : '…'}${how ? ' · ' + how : ''}` : st && st.code ? `온라인 방 ${st.code}` : '온라인 대전'; // 100차: 대전 중 핑·연결 방식
   }
   if (picking) netLobbyRefreshPick();

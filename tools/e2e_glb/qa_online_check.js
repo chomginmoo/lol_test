@@ -5,13 +5,15 @@
 //       연출 복제, 와드 동기화, 처치·죽음, 끊긴 뒤 자동 재접속, 백그라운드 방장 시뮬레이션, 승패 화면·재대결.
 // 99차: NET_MODE=p2p - 브라우저끼리 직접 연결(WebRTC, PeerJS). 연결 중개 서버는 PeerJS 공식 서버 패키지를 이 컴퓨터에 띄운다(PEER_SERVER_DIR = `npm install peer@1` 한 폴더).
 //       인공 지연은 페이지 쪽(window.__netTestLagMs - 받은 메시지를 늦춘다)으로 넣는다.
+// 278차: NET_MODE=ws - 웹소켓 중계(전용 서버 server/game_server.js가 메시지만 넘긴다). 직접 연결·MQTT를 꺼서 이 길만 쓰는지 본다(PEER_SERVER_DIR 필요 없음).
 // 사용법: THREE_DIR=<three package> E2E_HIDE_MAP=1 [LAG=150] [NET_MODE=relay|p2p PEER_SERVER_DIR=<폴더>] [SHOT=<경로 접두어>] node tools/e2e_glb/qa_online_check.js  (실패 항목이 있으면 종료 코드 1)
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const path = require('path');
 const startServer = require('./server.js');
 const { createRelayServer } = require(path.resolve(__dirname, '../../server/relay.js'));
 const LAG = Number(process.env.LAG || 150);
-const MODE = ['p2p', 'mqtt'].includes(process.env.NET_MODE) ? process.env.NET_MODE : 'relay';
+const { createGameServer } = require(path.resolve(__dirname, '../../server/game_server.js'));
+const MODE = ['p2p', 'mqtt', 'ws'].includes(process.env.NET_MODE) ? process.env.NET_MODE : 'relay';
 (async () => {
   const srv = await startServer(); const port = srv.address().port;
   let relay = null, wsUrl = '', peerOpts = null, peerSrv = null;
@@ -19,7 +21,11 @@ const MODE = ['p2p', 'mqtt'].includes(process.env.NET_MODE) ? process.env.NET_MO
     relay = createRelayServer({ lagMs: LAG }); await new Promise((r) => relay.listen(0, '127.0.0.1', r));
     wsUrl = `ws://127.0.0.1:${relay.address().port}/ws`;
   }
-  let mqttUrl = null, brokerSrv = null;
+  let mqttUrl = null, brokerSrv = null, wsRelayUrl = null;
+  if (MODE === 'ws') {
+    relay = createGameServer({ lagMs: LAG, launchSim: async () => ({ close() {} }) }); await new Promise((r) => relay.listen(0, '127.0.0.1', r));
+    wsRelayUrl = `ws://127.0.0.1:${relay.address().port}/ws`;
+  }
   if (MODE === 'mqtt') { // 100차: 우회 중계 - 이 컴퓨터에 MQTT 중계소(aedes, 웹소켓)를 띄운다. 방장은 직접 연결을 끄고, 참가자는 직접 연결을 먼저 시도했다가 실패하면 중계로 간다
     const mods = path.join(process.env.PEER_SERVER_DIR || '', 'node_modules');
     const aedes = require(path.join(mods, 'aedes'))(), { createServer } = require(path.join(mods, 'aedes-server-factory'));
@@ -27,7 +33,7 @@ const MODE = ['p2p', 'mqtt'].includes(process.env.NET_MODE) ? process.env.NET_MO
     await new Promise((r) => brokerSrv.listen(0, '127.0.0.1', r));
     mqttUrl = `ws://127.0.0.1:${brokerSrv.address().port}/mqtt`;
   }
-  if (MODE !== 'relay') {
+  if (MODE === 'p2p' || MODE === 'mqtt') {
     const mods = path.join(process.env.PEER_SERVER_DIR || '', 'node_modules');
     const { ExpressPeerServer } = require(path.join(mods, 'peer')), express = require(path.join(mods, 'express'));
     const app = express();
@@ -44,7 +50,7 @@ const MODE = ['p2p', 'mqtt'].includes(process.env.NET_MODE) ? process.env.NET_MO
     page.on('pageerror', (e) => errors.push(tag + ': ' + e.message.slice(0, 200)));
     await page.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__e2e, null, { timeout: 60000 });
-    if (MODE !== 'relay') await page.evaluate(([o, lag, mq, mode, tag]) => { window.__netPeerOptions = o; window.__netTestLagMs = lag; window.__netMqttBrokers = mq ? [mq] : []; if (mode === 'mqtt' && tag === 'host') window.__netPeerDisabled = true; }, [peerOpts, LAG, mqttUrl, MODE, tag]);
+    if (MODE !== 'relay') await page.evaluate(([o, lag, mq, mode, tag, wr]) => { window.__netPeerOptions = o; window.__netTestLagMs = lag; window.__netMqttBrokers = mq ? [mq] : []; window.__netWsRelays = wr ? [wr] : []; if ((mode === 'mqtt' && tag === 'host') || mode === 'ws') window.__netPeerDisabled = true; if (mode === 'ws') window.__netTestLagMs = 0; }, [peerOpts, LAG, mqttUrl, MODE, tag, wsRelayUrl]);
     await page.evaluate((id) => { const s = document.getElementById('libraryChampSelect'); s.value = id; s.dispatchEvent(new Event('change')); }, champ);
     await page.waitForFunction((id) => window.controller && window.controller.championId === id, champ, { timeout: 60000 });
     await page.waitForTimeout(800);
@@ -83,6 +89,7 @@ const MODE = ['p2p', 'mqtt'].includes(process.env.NET_MODE) ? process.env.NET_MO
   check('lobby: room created from the online tab shows the code and waiting room', r.lobbyUi.roomShown && /^[A-Z2-9]{4}$/.test(code));
   r.transport = { host: await host.evaluate(() => window.netState.client.kind), guest: await guest.evaluate(() => window.netState && window.netState.client && window.netState.client.kind) };
   if (MODE === 'mqtt') check('transport: direct link unavailable → guest falls back to the relay broker automatically', r.transport.guest === 'mqtt' && r.transport.host === 'mqtt');
+  if (MODE === 'ws') check('transport: WebSocket relay through the game server used (direct link and MQTT off)', r.transport.guest === 'ws' && r.transport.host === 'ws');
   if (MODE === 'p2p') check('transport: direct WebRTC link used', r.transport.guest === 'p2p' && r.transport.host === 'p2p');
   check('pick: both see each other\'s live champion choice, lock-in button and timer', r.pick.hostSeesGuest === 'ashe' && r.pick.guestSeesHost === 'garen' && r.pick.btn === '확정' && r.pick.timer > 60);
   await guest.evaluate(() => document.getElementById('lobbyStartBtn').click());
@@ -251,7 +258,7 @@ const MODE = ['p2p', 'mqtt'].includes(process.env.NET_MODE) ? process.env.NET_MO
 
   // 9) 끊긴 뒤 자동 재접속: 참가자 소켓을 강제로 끊는다 - 방장은 원격 챔피언을 유지하고, 참가자가 다시 붙어 스냅샷을 이어 받는다
   const botBefore = await host.evaluate(() => window.__e2eEntityId(window.__e2e.enemyBots[0]));
-  await guest.evaluate(() => { const c = window.netState.client; if (c.ws) c.ws.close(); else if (c.conn) c.conn.close(); else if (c.kind === 'mqtt') c.guest.link.ws.close(); else if (c.peer && c.peer.conn) c.peer.conn.close(); });
+  await guest.evaluate(() => { const c = window.netState.client; if (c.ws) c.ws.close(); else if (c.conn) c.conn.close(); else if (c.kind === 'mqtt') c.guest.link.ws.close(); else if (c.kind === 'ws') c.guest.link.ws.close(); else if (c.peer && c.peer.conn) c.peer.conn.close(); });
   await host.waitForFunction(() => window.netState && window.netState.guestGoneAt, null, { timeout: 10000 }).catch(() => {});
   r.reconnect = { hostKept: await host.evaluate(() => window.__e2e.enemyBots.length === 1) };
   await host.waitForFunction(() => window.netState && window.netState.guestReady, null, { timeout: 20000 }).catch(() => {});

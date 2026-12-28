@@ -84,7 +84,7 @@ function assert(cond, msg) { if (!cond) { console.error('FAIL:', msg); process.e
     console.error('FAIL:', e.message); process.exitCode = 1;
   } finally {
     server.close();
-    setTimeout(() => Promise.all([global.__spareTest, global.__leaveTest]).then(() => process.exit(process.exitCode || 0)), 50);
+    setTimeout(() => Promise.all([global.__spareTest, global.__leaveTest, global.__relayTest]).then(() => process.exit(process.exitCode || 0)), 50);
   }
 })();
 
@@ -137,3 +137,54 @@ global.__leaveTest = (async () => {
   try { sim.close(); } catch (e) { /* 이미 닫힘 */ }
   server.close(); await wait(50);
 })().catch((e) => { console.error('FAIL: 나가면 방 닫기 테스트 오류', e); process.exitCode = 1; });
+
+// 278차: 웹소켓 중계 방 - 브라우저끼리(판정은 방장 브라우저) 서버가 메시지만 넘긴다. 시뮬레이션을 띄우지 않는다.
+global.__relayTest = (async () => {
+  if (typeof WebSocket === 'undefined') return;
+  let sims = 0;
+  const server = createGameServer({ maxRooms: 1, launchSim: async () => { sims++; return { close() {} }; } });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `ws://127.0.0.1:${server.address().port}/ws`;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const open = () => new Promise((res, rej) => { const w = new WebSocket(url); w.inbox = []; w.onmessage = (e) => w.inbox.push(JSON.parse(e.data)); w.onopen = () => res(w); w.onerror = rej; });
+  const tx = (w, o) => w.send(JSON.stringify(o));
+  const got = (w, t) => w.inbox.filter((m) => m.t === t);
+  const h = await open(), g = await open(), x = await open();
+  tx(h, { t: 'create', name: '방장', code: 'AB12' }); await wait(60);
+  assert(got(h, 'created')[0] && got(h, 'created')[0].code === 'AB12' && server.relays.has('AB12') && sims === 0, '웹소켓 중계: 방장이 정한 코드로 방을 연다(시뮬레이션은 띄우지 않는다)');
+  tx(x, { t: 'create', name: '남', code: 'AB12' }); await wait(60);
+  assert(got(x, 'error').some((m) => /이미 쓰이고/.test(m.msg)), '웹소켓 중계: 이미 쓰는 코드는 거절');
+  tx(g, { t: 'probe', code: 'ab12', cid: 'gA', at: 5 }); await wait(60);
+  const pr = got(h, 'probe')[0];
+  assert(pr && pr.pid && pr.at === 5, '웹소켓 중계: 참가자의 길 재기를 방장에게 넘긴다');
+  tx(h, { t: 'probe-ok', pid: pr.pid, at: pr.at }); await wait(60);
+  assert(got(g, 'probe-ok').some((m) => m.at === 5), '웹소켓 중계: 방장의 답을 참가자에게 돌려준다(왕복 = 참가자 → 서버 → 방장 → 서버 → 참가자)');
+  tx(x, { t: 'probe', code: 'QQQQ', at: 1 }); await wait(60);
+  assert(got(x, 'probe-none').length === 1, '웹소켓 중계: 없는 방은 probe-none');
+  tx(g, { t: 'join', code: 'AB12', name: '참가', cid: 'gA' }); await wait(60);
+  assert(got(g, 'joined')[0] && got(g, 'joined')[0].host.name === '방장' && got(h, 'peer-join')[0].name === '참가', '웹소켓 중계: 참가 → 참가자에게 joined, 방장에게 peer-join');
+  tx(h, { t: 'msg', d: { k: 'snap', n: 1 } }); tx(g, { t: 'msg', d: { k: 'cmd', n: 2 } }); await wait(60);
+  assert(got(g, 'msg').some((m) => m.d.n === 1) && got(h, 'msg').some((m) => m.d.n === 2) && !got(x, 'msg').length, '웹소켓 중계: 방장 ↔ 참가자 메시지를 그대로 넘긴다(남에게는 안 간다)');
+  tx(x, { t: 'join', code: 'AB12', name: '셋', cid: 'gB' }); await wait(60);
+  assert(got(x, 'error').some((m) => m.msg === '방이 가득 참'), '웹소켓 중계: 1:1 - 다른 사람은 가득 참');
+  // 같은 사람(cid)이 끊겼다 다시 오면 예전 연결을 바꿔 준다(방장에게 나감·참가를 다시 알리지 않는다)
+  const g2 = await open(); tx(g2, { t: 'join', code: 'AB12', name: '참가', cid: 'gA' }); await wait(100);
+  assert(got(g2, 'joined').length === 1 && got(h, 'peer-join').length === 1 && !got(h, 'peer-leave').length, '웹소켓 중계: 같은 사람이 다시 붙으면 이어 준다');
+  tx(h, { t: 'msg', d: { k: 'after' } }); await wait(60);
+  assert(got(g2, 'msg').some((m) => m.d.k === 'after'), '웹소켓 중계: 다시 붙은 연결로 메시지가 간다');
+  tx(h, { t: 'kick' }); await wait(60);
+  assert(got(g2, 'error').some((m) => /거절/.test(m.msg)), '웹소켓 중계: 방장이 참가자를 내보낸다');
+  const g3 = await open(); tx(g3, { t: 'join', code: 'AB12', name: '넷', cid: 'gC' }); await wait(60);
+  g3.close(); await wait(100);
+  assert(got(h, 'peer-leave').length === 1, '웹소켓 중계: 참가자가 끊기면 방장에게 알린다');
+  // 전용 서버 방(시뮬레이션)과 같이 돈다: 중계 방이 있어도 dcreate 한도(maxRooms)는 따로
+  const d = await open(); tx(d, { t: 'dcreate', name: 'd', size: 1 }); await wait(60);
+  assert(got(d, 'creating').length === 1 && sims === 1, '웹소켓 중계: 중계 방은 전용 서버 판 수에 들어가지 않는다');
+  const g4 = await open(); tx(g4, { t: 'join', code: 'AB12', name: '다섯', cid: 'gD' }); await wait(60);
+  h.close(); await wait(100);
+  assert(got(g4, 'room-closed').length === 1 && !server.relays.has('AB12'), '웹소켓 중계: 방장이 나가면 방이 닫힌다');
+  const st = await fetch(`http://127.0.0.1:${server.address().port}/status`).then((r) => r.json());
+  assert(st.relay === true && st.relayRooms === 0, '/status: 웹소켓 중계를 한다고 알린다');
+  for (const w of [g, g2, x, d, g4]) try { w.close(); } catch (e) { /* 무시 */ }
+  server.close(); await wait(50);
+})().catch((e) => { console.error('FAIL: 웹소켓 중계 테스트 오류', e); process.exitCode = 1; });

@@ -8,6 +8,10 @@
  *  - 참가자: ① 직접 연결을 먼저 시도하고, 안 되면(학교 와이파이는 기기끼리 직접 통신·UDP를 막는 경우가 많다) ② 중계소를
  *    차례로(웹 기본 포트 443을 쓰는 곳 먼저) 시도한다. 붙은 길로 대전한다 - 화면 왼쪽 위에 "직접 연결/우회 중계"가 보인다.
  *  - 우회 중계는 게임 메시지가 공개 중계소를 거치므로 직접 연결보다 느리다 - 방장은 스냅샷을 초당 15번으로 줄여 보낸다.
+ *  - 278차: ③ 웹소켓 중계 - 브라우저는 웹소켓 서버를 열 수 없어 두 기기 사이에 서버가 하나 있어야 한다. 이미 켜 둔 Render 서버
+ *    (server/game_server.js)가 메시지만 넘긴다(판정은 지금처럼 방장 브라우저). 공개 MQTT 중계소와 달리 우리 서버라 멈추거나 남이 엿볼 걱정이 적고,
+ *    WebRTC가 막힌 학교·회사 와이파이에서도 웹 기본 포트(443)로 붙는다. 방장은 같은 방 코드로 이 길에도 귀를 기울이고, 참가자는 다른 길과 같이 잰다.
+ *    로비 "연결 방식"으로 참가자가 쓸 길을 하나로 정할 수 있다(자동·직접 연결만·웹소켓 중계만·MQTT 우회만).
  * 연결 진단(netConnectionTest): 직접 연결 중개 서버와 각 중계소에 닿는지 재서 로비에 보여 준다.
  *
  * MQTT는 3.1.1 최소 구현(CONNECT·SUBSCRIBE·PUBLISH QoS 0·PING) - 라이브러리 없이 웹소켓(하위 프로토콜 'mqtt') 위에서 돈다.
@@ -29,6 +33,10 @@ function _netCodeHash(code) {
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
+const NET_WS_RELAYS = ['wss://lol-test-oy9o.onrender.com/ws']; // 278차: 웹소켓 중계(우리 Render 서버)
+function _netWsRelays() { return (typeof window !== 'undefined' && Array.isArray(window.__netWsRelays)) ? window.__netWsRelays : NET_WS_RELAYS; }
+// 278차: 참가자가 쓸 길(로비 "연결 방식") - auto(모두 재서 가장 빠른 길) · p2p · ws · mqtt. 방장은 늘 모든 길을 연다.
+function _netJoinWay() { try { const v = (typeof window !== 'undefined' && window.__netJoinWay) || (typeof localStorage !== 'undefined' && localStorage.getItem('netJoinWay')) || 'auto'; return ['p2p', 'ws', 'mqtt'].includes(v) ? v : 'auto'; } catch (e) { return 'auto'; } }
 function _netMqttBrokers() { return (typeof window !== 'undefined' && Array.isArray(window.__netMqttBrokers)) ? window.__netMqttBrokers : NET_MQTT_BROKERS; }
 function _netP2pDisabled() { return typeof window !== 'undefined' && !!window.__netPeerDisabled; }
 function _netRandId() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
@@ -98,9 +106,9 @@ class MqttWs {
 
 // ---------------- 자동 연결(직접 → 우회 중계) ----------------
 class AutoNetClient {
-  constructor() { this.url = ''; this.kind = 'auto'; this.handlers = new Map(); this.rtt = null; this.bytesOut = 0; this.closed = false; this.active = null; this.code = null; this.peer = null; this.mqtt = []; this.guest = null; this.myId = _netRandId(); this._timers = []; }
+  constructor() { this.url = ''; this.kind = 'auto'; this.handlers = new Map(); this.rtt = null; this.bytesOut = 0; this.closed = false; this.active = null; this.code = null; this.peer = null; this.mqtt = []; this.wsLinks = []; this.guest = null; this.myId = _netRandId(); this._timers = []; }
   get snapshotHz() { return this.kind === 'mqtt' ? 15 : undefined; }
-  get bytesIn() { return (this._bytesIn || 0) + ((this.peer && this.peer.bytesIn) || 0); } // 102차: 받은 양(직접 연결 + 중계)
+  get bytesIn() { return (this._bytesIn || 0) + ((this.peer && this.peer.bytesIn) || 0) + ((this.kind === 'ws' && this.guest && this.guest.link && this.guest.link.bytesIn) || 0); } // 102차: 받은 양(직접 연결 + 중계)
   on(type, fn) { this.handlers.set(type, fn); return this; }
   _emit(type, m) { if (this.closed && type !== 'close') return; const fn = this.handlers.get(type); if (fn) { try { fn(m); } catch (e) { console.error('[NET auto]', type, e); } } }
   _status(msg) { if (typeof _netStatus === 'function' && netState && netState.client === this) _netStatus(msg); }
@@ -113,9 +121,10 @@ class AutoNetClient {
     if (obj.t === 'kick') return this._kick();
   }
   sendMsg(d) { this._sendMsg(d); }
-  backlog() { if (this.kind === 'p2p' && this.peer) return this.peer.backlog(); if (this.kind === 'mqtt' && this.guest && this.guest.link) return this.guest.link.backlog(); return 0; }
+  backlog() { if (this.kind === 'p2p' && this.peer) return this.peer.backlog(); if (this.kind === 'ws' && this.guest && this.guest.link) return this.guest.link.backlog(); if (this.kind === 'mqtt' && this.guest && this.guest.link) return this.guest.link.backlog(); return 0; }
   _sendMsg(d) {
     if (this.kind === 'p2p' && this.peer) { this.peer.sendMsg(d); this.bytesOut = this.peer.bytesOut; return; }
+    if (this.kind === 'ws' && this.guest && this.guest.link) { const l = this.guest.link, b = l.bytesOut || 0; l.sendMsg(d); this.bytesOut += (l.bytesOut || 0) - b; return; }
     if (this.kind === 'mqtt' && this.guest && this.guest.link) { const text = JSON.stringify({ f: this.myId, to: this.role === 'host' ? this.guest.cid : undefined, t: 'msg', d }); this.bytesOut += text.length; this.guest.link.publish(this._topic(this.role === 'host' ? 'g' : 'h'), text); }
   }
   _topic(side) { return NET_MQTT_TOPIC + _netCodeHash(this.code) + '/' + side; }
@@ -133,6 +142,7 @@ class AutoNetClient {
         if (m.code !== this.code) { // 방 코드가 이미 쓰이고 있었다 - 아직 알리기 전이면 새 코드로 중계도 다시 구독, 알린 뒤면 직접 연결은 포기
           if (announced) { p.handlers.clear(); p.close(); this.peerHost = null; return; }
           this.code = m.code; for (const l of this.mqtt) l.subscribe(this._topic('h'));
+          for (const l of this.wsLinks) l.send({ t: 'create', name, code: this.code }); // 278차: 웹소켓 중계 방도 새 코드로
         }
         this.p2pReady = true; announce(); this._emit('ways', this._ways());
       });
@@ -144,6 +154,8 @@ class AutoNetClient {
     }
     // ② 우회 중계 - 연결되는 중계소마다 같은 방 코드로 기다린다. 102차: 끊기면(와이파이가 잠깐 끊김 등) 방이 열려 있는 동안 다시 붙는다.
     for (const url of _netMqttBrokers()) this._hostLink(url, 0, announce);
+    // ③ 278차: 웹소켓 중계(우리 서버) - 무료 서버가 잠들어 있으면 깨는 데 30~60초가 걸려, 방은 다른 길로 먼저 열고 이 길은 붙는 대로 더한다
+    for (const url of _netWsRelays()) this._hostWs(url, 0, announce);
     // 아무 길도 안 열리면 알린다
     this._timers.push(__hostSetTimeout(() => { if (!announced && !this.closed) this._emit('error', { msg: '방을 열지 못했습니다 - 인터넷 연결을 확인하세요 (로비의 "연결 테스트")' }); }, 15000));
     this._timers.push(__hostSetInterval(() => this._hostKeepAlive(), 2000));
@@ -167,7 +179,36 @@ class AutoNetClient {
       __hostSetTimeout(announce, this.p2pReady || _netP2pDisabled() ? 0 : 4000);
     }).catch(() => { if (tries > 0 && !this.closed) this._timers.push(__hostSetTimeout(() => this._hostLink(url, tries + 1, announce), Math.min(15000, 2000 * tries))); }); // 처음부터 안 되는 중계소는 버린다
   }
-  _ways() { return { p2p: !!this.p2pReady, relays: this.mqtt.length }; }
+  _ways() { return { p2p: !!this.p2pReady, relays: this.mqtt.length, ws: this.wsLinks.length }; }
+  // 278차: 방장 - 웹소켓 중계 서버에 같은 방 코드로 방을 연다. 끊기면 방이 열려 있는 동안 다시 붙는다.
+  _hostWs(url, tries, announce) {
+    if (this.closed) return;
+    const c = new NetClient(url);
+    let ready = false;
+    const isGuest = () => this.kind === 'ws' && this.guest && this.guest.link === c;
+    c.on('created', (m) => {
+      if (m.code !== this.code) { c.close(); return; }
+      if (!ready) { ready = true; this.wsLinks.push(c); }
+      this._emit('ways', this._ways());
+      __hostSetTimeout(announce, this.p2pReady || _netP2pDisabled() ? 0 : 4000);
+    });
+    c.on('error', (m) => { if (!ready) { c.handlers.clear(); c.close(); } else if (isGuest()) this._emit('error', m); });
+    c.on('probe', (m) => c.send({ t: 'probe-ok', pid: m.pid, at: m.at }));
+    c.on('peer-join', (m) => {
+      if (this.guest && !isGuest()) { c.send({ t: 'kick' }); return; }
+      this.kind = 'ws'; this.guest = { via: 'ws', link: c }; this._emit('peer-join', m);
+    });
+    c.on('peer-leave', () => { if (isGuest()) { this.guest = null; this.kind = 'auto'; this._emit('peer-leave', {}); } });
+    c.on('msg', (d) => { if (isGuest()) this._emit('msg', d); });
+    c.on('close', () => {
+      this.wsLinks = this.wsLinks.filter((x) => x !== c);
+      if (isGuest()) { this.guest = null; this.kind = 'auto'; this._emit('peer-leave', {}); }
+      this._emit('ways', this._ways());
+      if (!this.closed) this._timers.push(__hostSetTimeout(() => this._hostWs(url, 1, announce), 2000));
+    });
+    c.connect().then(() => { if (this.closed) { c.close(); return; } c.send({ t: 'create', name: this.name, code: this.code }); })
+      .catch(() => { if (!this.closed && tries < 6) this._timers.push(__hostSetTimeout(() => this._hostWs(url, tries + 1, announce), Math.min(15000, 3000 * (tries + 1)))); });
+  }
   _hostMqtt(link, payload) {
     let m; try { m = JSON.parse(payload); } catch (e) { return; }
     if (!m || m.f === this.myId) return;
@@ -195,6 +236,7 @@ class AutoNetClient {
   }
   _kick() {
     if (this.kind === 'p2p' && this.peer) this.peer.send({ t: 'kick' });
+    else if (this.kind === 'ws' && this.guest && this.guest.link) this.guest.link.send({ t: 'kick' });
     else if (this.kind === 'mqtt' && this.guest && this.guest.link) this.guest.link.publish(this._topic('g'), JSON.stringify({ f: this.myId, to: this.guest.cid, t: 'error', msg: '방장이 참가를 거절했습니다' }));
     this.guest = null; this.peer = null; this.kind = 'auto';
   }
@@ -208,7 +250,8 @@ class AutoNetClient {
     if (typeof netState !== 'undefined' && netState && netState.token) this.myId = 'g' + String(netState.token).slice(0, 12);
     this._status('방장을 찾는 중… (직접 연결·우회 중계를 동시에 재는 중)');
     const t0 = __gcRealNow(), cands = [], tries = [];
-    let full = false, firstAt = 0, p2pPending = !_netP2pDisabled();
+    const way = _netJoinWay(), use = (w) => way === 'auto' || way === w;
+    let full = false, firstAt = 0, p2pPending = !_netP2pDisabled() && use('p2p');
     const pick = await new Promise((resolve) => {
       let decided = false;
       const decide = () => {
@@ -225,15 +268,16 @@ class AutoNetClient {
         if (cands.length && now - firstAt >= 1200 && (!p2pPending || now - t0 >= 5000)) decide();
       };
       const add = (c) => { if (decided) { c.close(); return; } if (!firstAt) firstAt = __gcRealNow(); cands.push(c); this._status(`길 재는 중… ${cands.map((x) => x.label + ' ' + Math.round(x.rtt) + 'ms').join(' · ')}`); check(); };
-      if (!_netP2pDisabled()) { const tr = { done: false }; tries.push(tr); this._probeP2p(code, name).then((c) => { tr.done = true; p2pPending = false; if (c) add(c); check(); }); }
-      _netMqttBrokers().forEach((url) => { const tr = { done: false }; tries.push(tr); this._probeMqtt(url).then((c) => { tr.done = true; if (c === 'full') full = true; else if (c) add(c); check(); }); });
+      if (!_netP2pDisabled() && use('p2p')) { const tr = { done: false }; tries.push(tr); this._probeP2p(code, name).then((c) => { tr.done = true; p2pPending = false; if (c) add(c); check(); }); }
+      if (use('ws')) _netWsRelays().forEach((url) => { const tr = { done: false }; tries.push(tr); this._probeWs(url, code).then((c) => { tr.done = true; if (c === 'full') full = true; else if (c) add(c); check(); }); });
+      if (use('mqtt')) _netMqttBrokers().forEach((url) => { const tr = { done: false }; tries.push(tr); this._probeMqtt(url).then((c) => { tr.done = true; if (c === 'full') full = true; else if (c) add(c); check(); }); });
       const iv = __hostSetInterval(() => { check(); if (decided) __hostClearInterval(iv); }, 200);
-      this._timers.push(iv, __hostSetTimeout(decide, 12000));
+      this._timers.push(iv, __hostSetTimeout(decide, use('ws') && way === 'ws' ? 60000 : 12000)); // 웹소켓만 고르면 잠든 무료 서버가 깰 때까지(최대 1분) 기다린다
     });
     for (const c of cands) if (c !== pick) c.close(); // 안 쓰는 길은 닫는다
     if (this.closed) { if (pick) pick.close(); return; }
     if (!pick) {
-      this._emit('error', { msg: full ? '방이 가득 참' : '방을 찾지 못했습니다 - 코드를 확인하거나 로비의 "연결 테스트"를 눌러 보세요' });
+      this._emit('error', { msg: full ? '방이 가득 참' : '방을 찾지 못했습니다 - 코드를 확인하거나 로비의 "연결 테스트"를 눌러 보세요' + (way !== 'auto' ? ' ("연결 방식"을 자동으로 바꿔 보세요)' : '') });
       this._emit('close', {}); return;
     }
     this.pathRtt = Math.round(pick.rtt); this.pathLabel = pick.label;
@@ -265,6 +309,29 @@ class AutoNetClient {
     p.on('error', (m) => { if (!this.guest) { this._emit('error', m); if (m && m.msg === '방이 가득 참') this._emit('close', {}); } else this._emit('error', m); });
     p.on('close', () => { if (!this.guest || this.kind === 'p2p') this._emit('close', {}); });
     p.sendJoin();
+  }
+  // 278차: 웹소켓 중계 - 서버에 붙어 방장까지 세 번 재고(서버가 방장에게 넘긴다), 가장 빠른 값. 방이 없으면 null, 꽉 찼으면 'full'.
+  _probeWs(url, code) {
+    return new Promise((resolve) => {
+      const c = new NetClient(url);
+      let settled = false, best = Infinity, n = 0, committed = false;
+      const host = url.replace(/^wss?:\/\//, '').replace(/[:/].*$/, '');
+      const cand = () => ({ kind: 'ws', label: '웹소켓 중계(' + host + ')', rtt: best, close: () => { if (!committed) { c.handlers.clear(); c.close(); } }, commit: () => { committed = true; this._commitWs(c, code); } });
+      const fin = (v) => { if (settled) return; settled = true; if (!v || v === 'full') { c.handlers.clear(); c.close(); } resolve(v); };
+      const ask = () => c.send({ t: 'probe', code, cid: this.myId, at: __gcRealNow() });
+      c.on('probe-ok', (m) => { if (settled) return; best = Math.min(best, __gcRealNow() - m.at); n++; if (n < 3) __hostSetTimeout(ask, 120); else fin(cand()); });
+      c.on('probe-none', () => fin(null));
+      c.on('error', (m) => { if (!settled) fin(m && m.msg === '방이 가득 참' ? 'full' : null); else if (committed) { this._emit('error', m); if (!this.guest) this._emit('close', {}); } });
+      c.connect().then(() => { if (this.closed) { fin(null); return; } ask(); this._timers.push(__hostSetTimeout(() => { if (n > 0) fin(cand()); else fin(null); }, 4000)); }).catch(() => fin(null));
+    });
+  }
+  _commitWs(c, code) {
+    c.on('joined', (m) => { this.kind = 'ws'; this.guest = { via: 'ws', link: c }; this._emit('joined', m); });
+    c.on('msg', (d) => { if (this.kind === 'ws') this._emit('msg', d); });
+    c.on('room-closed', () => { if (this.kind === 'ws') { this._roomClosed = true; this._emit('room-closed', {}); } });
+    c.on('close', () => { if (!this.closed && (!this.guest || this.kind === 'ws')) this._emit('close', {}); });
+    c.on('pong', () => { this.rtt = c.rtt; });
+    c.send({ t: 'join', code, name: this.name, cid: this.myId });
   }
   // 중계소 하나: 붙고, 구독하고, 세 번 재서 가장 빠른 값. 방이 없거나(답 없음) 안 붙으면 null.
   _probeMqtt(url) {
@@ -324,6 +391,7 @@ class AutoNetClient {
     __hostSetTimeout(() => { for (const l of links) l.close(); }, 200);
     if (this.peer) this.peer.close();
     if (this.peerHost && this.peerHost !== this.peer) this.peerHost.close();
+    for (const l of [...this.wsLinks, ...(this.kind === 'ws' && this.guest && this.guest.link ? [this.guest.link] : [])]) { l.handlers.clear(); l.close(); } // 278차: 서버가 상대에게 나감·방 닫힘을 알린다
     this.handlers.clear();
   }
 }
@@ -346,7 +414,15 @@ async function netConnectionTest(onStep) {
     });
     step({ name: '직접 연결(WebRTC) 중개 서버', ok, ms: Math.round(__gcRealNow() - t0), note: ok ? '같은 와이파이라도 기기끼리 직접 통신을 막으면 실패할 수 있어요 - 그땐 자동으로 우회 중계로 갑니다' : '막혀 있음 - 우회 중계로 연결됩니다' });
   }
-  // ② 우회 중계소
+  // ② 278차: 웹소켓 중계(우리 서버) - 잠들어 있으면 깨는 데 오래 걸린다(최대 60초 기다림)
+  for (const url of _netWsRelays()) {
+    const t0 = __gcRealNow(), c = new NetClient(url);
+    const ok = await Promise.race([c.connect().then(() => true, () => false), new Promise((r) => __hostSetTimeout(() => r(false), 60000))]);
+    c.close();
+    const ms = Math.round(__gcRealNow() - t0);
+    step({ name: '웹소켓 중계 ' + url.replace(/^wss?:\/\//, '').replace(/\/.*$/, ''), ok, ms, note: ok ? (ms > 5000 ? '잠들어 있던 무료 서버를 깨웠습니다 - 이제 바로 붙습니다' : '') : '닿지 않음 - 다른 길로 연결됩니다' });
+  }
+  // ③ 우회 중계소
   for (const url of _netMqttBrokers()) {
     const t0 = __gcRealNow();
     const link = new MqttWs(url, 'lolsim-t-' + _netRandId());
