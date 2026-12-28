@@ -183,6 +183,10 @@ const MODE = ['p2p', 'mqtt', 'ws'].includes(process.env.NET_MODE) ? process.env.
   let projSeen = 0;
   for (let i = 0; i < 12; i++) { await realWait(guest, 250); projSeen = Math.max(projSeen, await guest.evaluate(() => window.netState.proj.size)); }
   const fx0 = await guest.evaluate(() => window.netState.fxPlayed);
+  // 280차: 대전은 원작처럼 스킬 0레벨로 시작한다(117차) - 참가자가 먼저 W를 배운다(스킬 레벨 명령도 방장이 판정)
+  r.wLearned = await guest.evaluate(() => window.gameSession.submit({ type: 'levelUpSkill', slot: 'W' }) && true);
+  await realWait(guest, 2 * LAG + 300);
+  r.wLevelHost = await host.evaluate(() => window.__e2e.enemyBots[0].skillLevels.W);
   await guest.evaluate(() => { const p = window.__e2e.enemyBots[0].root.position; window.gameSession.submit({ type: 'cast', slot: 'W', point: { x: p.x, y: 0, z: p.z } }); });
   for (let i = 0; i < 8; i++) { await realWait(guest, 250); projSeen = Math.max(projSeen, await guest.evaluate(() => window.netState.proj.size)); }
   await host.evaluate(() => { const c = window.controller; c.statusEffects = []; c.cooldowns = { Q: 0, W: 0, E: 0, R: 0 }; c.castAbility('E', c.root.position.clone()); }); // 방장 가렌 E(회전) - 연출이 참가자 화면에도
