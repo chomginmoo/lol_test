@@ -23,13 +23,13 @@ let now = 1e6;
 const ctx = { console, Math, Map, Set, JSON, Object, Array, Number, Infinity, THREE: { Vector3 }, performance: { now: () => now } };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/core/bot_brain.js'), 'utf8') + `
-var STATE = { MOVE: 'MOVE', IDLE: 'IDLE', DEAD: 'DEAD' }; var TURRET_ATTACK_RANGE_LOL = 750;
+var STATE = { MOVE: 'MOVE', IDLE: 'IDLE', DEAD: 'DEAD', RECALL: 'RECALL' }; var TURRET_ATTACK_RANGE_LOL = 750;
 var howlingAbyssStructuresSpawned = true; var howlingAbyssMap = {}; var turrets = []; var aramRelics = []; var minions = [];
 function lolRangeToWorld(l) { return l / 100; } function getWorldPosition(u) { return u.root ? u.root.position : u.mesh ? u.mesh.position : u.position; }
 function getHorizontalDistance(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); } function getCollisionRadius() { return 0.6; }
 function isChampionAlive(u) { return u.hp > 0; }
 function getTeamSpawnPosition(t) { return t === 'RED' ? new THREE.Vector3(0, 0, 100) : new THREE.Vector3(0, 0, 0); }
-var ENEMIES = []; botEnemyChampions = function () { return ENEMIES; };
+var ENEMIES = []; var mapHasFountainHeal; var isPositionInBaseZone; botEnemyChampions = function () { return ENEMIES; };
 this.api = { BotBrain, set: (k, v) => { eval(k + ' = v'); }, get turrets() { return turrets; }, get relics() { return aramRelics; },
   BOT_NO_HEAL_WAIT_MS, BOT_NO_HEAL_MAX_RETREAT_MS, setEnemies: (e) => { ENEMIES = e; } };`, ctx);
 const A = ctx.api;
@@ -67,12 +67,29 @@ const step = (br, ms) => { now += ms; br.think(ms / 1000); };
   bot.hp = 0; br.tick(0.25); bot.hp = 1000;
   assert(br.acceptedHp == null, '죽으면 받아들인 체력을 지운다');
 }
-// 2) 기지에서 회복하는 맵(구조물 없음)에서는 예전처럼 회복될 때까지 물러나 있는다
+// 2) 우물에서 회복하는 맵(278차: 협곡): 안전하면 귀환하고, 기지에서 거의 다 찰 때까지 있다. 상대가 가까우면 기지로 걸어간다
 {
-  A.set('howlingAbyssStructuresSpawned', false);
+  A.set('howlingAbyssStructuresSpawned', false); // 구조물 깃발과 상관없이 mapHasFountainHeal로 판정
+  A.set('mapHasFountainHeal', () => true);
+  A.set('isPositionInBaseZone', (p, team) => Math.hypot(p.x, p.z - (team === 'RED' ? 100 : 0)) < 5);
   const bot = makeBot(50), br = makeBrain(bot);
-  for (let t = 0; t < 10000; t += 250) step(br, 250);
-  assert(br.mode === 'RETREAT', '기지 회복이 있으면 회복될 때까지 물러나 있는다');
+  let recalls = 0;
+  bot.startRecall = function () { recalls++; this.state = 'RECALL'; };
+  step(br, 250);
+  assert(br.mode === 'RETREAT' && recalls === 1 && bot.state === 'RECALL', '협곡: 안전하면 귀환한다');
+  step(br, 250);
+  assert(recalls === 1 && bot.state === 'RECALL', '협곡: 귀환 중에는 다른 명령을 내지 않는다');
+  bot.state = 'IDLE'; bot.root.position.set(0, 0, 100); bot.hp = 500; step(br, 250);
+  assert(br.mode === 'RETREAT', '협곡: 기지에서 회복 중(50%)이면 더 있는다');
+  bot.hp = 960; step(br, 250);
+  assert(br.mode === 'LANE', '협곡: 거의 다 차면 라인으로');
+  const bot2 = makeBot(50), br2 = makeBrain(bot2); let r2 = 0;
+  bot2.startRecall = function () { r2++; this.state = 'RECALL'; };
+  A.setEnemies([{ team: 'BLUE', hp: 800, maxHp: 1000, root: { position: new Vector3(0, 0, 45) } }]);
+  step(br2, 250);
+  assert(r2 === 0 && br2.lastOrder === 'home', '협곡: 상대가 가까우면 귀환하지 않고 기지로 걸어간다');
+  A.setEnemies([]);
+  A.set('mapHasFountainHeal', undefined); A.set('isPositionInBaseZone', undefined);
   A.set('howlingAbyssStructuresSpawned', true);
 }
 // 3) 도착하지 못해도(길이 막힘) 오래 물러나 있었으면 라인으로
