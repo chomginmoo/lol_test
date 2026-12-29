@@ -6,13 +6,8 @@
  * 게임 초기화·챔피언 교체 때도 남아 있고(초기화는 처음 상태로 되살림), "적 챔피언 AI 전부 제거"로 지운다.
  */
 // enemyBots 배열은 00_global_constants.js에 있다(메인 루프가 이 파일보다 먼저 돌기 시작한다).
-const _botGlbCache = new Map();
 function _botFetchGlb(id) {
-  if (!_botGlbCache.has(id)) {
-    _botGlbCache.set(id, fetch(CHAMPION_MODEL_DIR + id + '.glb').then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.arrayBuffer(); })
-      .catch((e) => { _botGlbCache.delete(id); throw e; }));
-  }
-  return _botGlbCache.get(id);
+  return championGlbFetch(id); // 180차: 플레이어 모델과 같은 저장소(한 번만 받는다)
 }
 function _botChampionName(id) {
   const row = CHAMPION_MODEL_LIBRARY.find(([k]) => k === id);
@@ -83,7 +78,7 @@ function _buildEnemyBot(gltf, championId, opts) {
 }
 // 게임 시작 상태(칼바람: 3레벨·1400골드, 상대 분수) - 처음 만들 때와 게임 초기화 때.
 function _botResetForGame(bot, opts = {}) {
-  const level = opts.level || ((typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned) ? 3 : bot.champLevel || 1);
+  const level = opts.level || (isHowlingAbyssMatch() ? 3 : (GAME_MAP_ID === 'sr' && howlingAbyssStructuresSpawned) ? 1 : bot.champLevel || 1); // 281차: 협곡은 1레벨
   bot.champLevel = Math.max(1, Math.min(18, level)); bot.currentExp = 0; bot.skillPoints = 0;
   if (typeof isMatchMode === 'function' && isMatchMode()) { bot.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; bot.skillPoints = bot.champLevel; if (bot.brain && bot.brain._spendSkillPoints) bot.brain._spendSkillPoints(); } // 117차: 플레이어와 같은 시작 규칙
   bot.items = []; bot.gold = 0; bot._startingGoldGiven = false; bot.score = { kills: 0, deaths: 0, assists: 0, cs: 0 }; bot._bounty = 0;

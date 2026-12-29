@@ -516,3 +516,25 @@ CharacterController.prototype._gwenReset = function() {
   this._gwenFx = { mist: null, needles: [], needleViz: [], qMinionHit: null, eCdTotal: 0, qSerial: 0 };
   this._gwen = { snips: 0, snipsUntil: 0, q: null, mist: null, wInside: false, eUntil: 0, eLvl: 1, eRefundPending: false, r: null };
 };
+
+// ---------------- 195차: 공용 평타 파일(controller_combat.js)에서 옮겨 온 코드 ----------------
+// 공용 평타 흐름 안의 동작(controller_combat.js CHAMPION_ATTACK_HOOKS 설명 참고).
+CHAMPION_ATTACK_HOOKS.gwen = {
+  onHit(c, target) { c._gwenOnBasicAttackHit(target); }, // 107차: 가위 난도질·가위질 중첩·E 강화 평타
+};
+
+// 196차: 캐릭터 본체(character_controller.js) 안의 그웬 동작(CHAMPION_CONTROLLER_HOOKS 설명 참고).
+CHAMPION_CONTROLLER_HOOKS.gwen = {
+  bonusResists(c) { return c._gwenMistResist(); }, // 107차: W 안개 안 방어력·마법 저항력
+  bonusAttackRangeLol(c) { return c._gwenRangeBonusLol(); }, // 107차: E 강화 평타 사거리 +75
+  update(c, dt) { c._gwenUpdate(dt); },
+  onDeath(c) { if (typeof c._gwenOnDeath === 'function') c._gwenOnDeath(); }, // 107차: 안개·재시전 창 정리(197차에 옮김)
+};
+
+// ---------------- 200차: 행동 데이터(action_timing.js buildActionData)에서 옮겨 온 클립 선택 ----------------
+// 107차: 이름에 idle/run/attack이 들어간 전환·변신·감정 표현 클립(Attack1_To_Idle, Attack1_Ult, Idle_In, Run_Haste 등)이 많아
+// 자동 채점이 엉뚱한 것을 고를 수 있다 - DB에 적은 진짜 평타·대기·이동 클립으로 고정한다.
+CHAMPION_ACTION_DATA_HOOKS.gwen = {
+  attackClips(resolver) { const v = actionDbClips('gwen', 'attackAnimationNames', resolver); return v.length ? v : null; },
+  adjust(data, resolver) { pinDbIdleMove(data, 'gwen', resolver); },
+};

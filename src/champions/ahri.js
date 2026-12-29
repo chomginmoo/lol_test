@@ -740,3 +740,38 @@ CharacterController.prototype._ahriBasicAttackFx = function(proj) {
   const onHit = proj.onHit, self = this;
   proj.onHit = function(t) { const r = onHit ? onHit.apply(this, arguments) : undefined; if (t) _ahLolPlay(self, 'Ahri_Base_BA_tar', 'fixed', { position: _ahHitPos(t) }); return r; };
 };
+
+// ---------------- 195차: 공용 평타 파일(controller_combat.js)에서 옮겨 온 코드 ----------------
+// 공용 평타 흐름 안의 동작(controller_combat.js CHAMPION_ATTACK_HOOKS 설명 참고).
+CHAMPION_ATTACK_HOOKS.ahri = {
+  // 여우불의 "아리가 공격한 적" 우선순위 판정에 쓸 마지막 평타 대상/시각을 기록한다(공식 설명 "3초 내 마지막 평타 대상").
+  onHit(c, target) { if (c._ahri) { c._ahri.lastAttackTarget = target; c._ahri.lastAttackAt = performance.now(); } },
+  attackProjectileFx(c, proj) { if (typeof c._ahriBasicAttackFx === 'function') c._ahriBasicAttackFx(proj); }, // 163차
+};
+
+// 196차: 캐릭터 본체(character_controller.js) 안의 아리 동작(CHAMPION_CONTROLLER_HOOKS 설명 참고).
+CHAMPION_CONTROLLER_HOOKS.ahri = {
+  update(c, dt) { c._ahriUpdate(dt); },
+  // 197차: 사망 처리(controller_lifecycle.js)에서 옮겨 왔다. 버그 수정(예전 "아리 죽을 때 Q/W/R 상태 정리 누락"): Q 왕복 중이나
+  // W 여우불이 떠 있던 중에 죽으면 그 스프라이트가 남아 부활 지점으로 같이 딸려갔고, R 돌진/재사용 충전·재시전 창도 남아
+  // 부활 직후 궁을 공짜로 재시전할 수 있었다.
+  onDeath(c) {
+    if (!c._ahri) return;
+    c._ahriEndQTravel();
+    c._ahriEndETravel();
+    c._ahriClearFoxfires();
+    c._ahri.rDash = null;
+    c._ahri.rCharges = 0;
+    c._ahri.rReadyUntil = 0;
+    c._ahri.lastAttackTarget = null;
+    c._ahri.lastAttackAt = 0;
+  },
+};
+
+// ---------------- 200차: 행동 데이터(action_timing.js buildActionData)에서 옮겨 온 클립 선택 ----------------
+// 버그 수정(실제 아리.glb로 대조): Attack1_ToIdle/Attack2_Torun 같은 전환 클립이 평타 순환에, Attack1_ToIdle·Idle_In 등이
+// 대기 루프에 섞여 들어갔다. DB의 진짜 평타 2종(Attack1/Attack2)과 대기(Idle1)·이동으로 고정한다.
+CHAMPION_ACTION_DATA_HOOKS.ahri = {
+  attackClips(resolver) { const v = actionDbClips('ahri', 'attackAnimationNames', resolver); return v.length ? v : null; },
+  adjust(data, resolver) { pinDbIdleMove(data, 'ahri', resolver); },
+};

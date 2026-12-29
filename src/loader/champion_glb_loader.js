@@ -392,7 +392,7 @@ async function bootstrapChampion(gltf, fileName) {
   if (typeof spawnHowlingAbyssStructures === 'function') spawnHowlingAbyssStructures();
   if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && typeof grantStartingGold === 'function') grantStartingGold(controller); // 62차: 칼바람 시작 골드 1400
   // 83차: 칼바람 나락은 3레벨로 시작한다(원작). 스킬은 이 연습장 규칙대로 Q/W/E/R 모두 1랭크가 이미 있어(테스트 편의) 추가 스킬 포인트는 주지 않는다.
-  if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && controller.champLevel < 3) {
+  if (isHowlingAbyssMatch() && controller.champLevel < 3) { // 281차: 칼바람만(협곡은 1레벨)
     controller.champLevel = 3; controller.currentExp = 0;
     controller.recomputeStats(); controller.hp = controller.maxHp; controller.mp = controller.maxMp;
     updateBars(controller); if (typeof updateExpUI === 'function') updateExpUI(controller);
@@ -449,6 +449,7 @@ function loadFromArrayBuffer(buffer, fileName) {
 function loadChampionFile(file) {
   if (!file) return;
   glbErrMsgEl.textContent = '';
+  loadingChampId = null; const lt = document.getElementById('loadingTitle'); if (lt) lt.textContent = '모델 분석 중...';
   loadingEl.classList.add('show');
   const reader = new FileReader();
   reader.onload = (ev) => loadFromArrayBuffer(ev.target.result, file.name);
@@ -472,6 +473,11 @@ const CHAMPION_MODEL_LIBRARY = [
   ['shen', '쉔'], // 105차
   ['gwen', '그웬'], ['aatrox', '아트록스'], // 107차
   ['ornn', '오른'], // 126차
+  ['blitzcrank', '블리츠크랭크'], // 175차
+  ['lissandra', '리산드라'],
+  ['olaf', '올라프'], // 185차 // 181차
+  ['wukong', '오공'], // 186차
+  ['diana', '다이애나'], // 260차
 ];
 const CHAMPION_MODEL_DIR = 'assets/champions/';
 function loadChampionFromLibrary(id) {
@@ -482,9 +488,9 @@ function loadChampionFromLibrary(id) {
     glbEntryEl.classList.add('show');
     return;
   }
+  setLoadingChampion(id, (CHAMPION_MODEL_LIBRARY.find(([k]) => k === id) || [])[1]); // 180차: 진행 막대
   loadingEl.classList.add('show');
-  fetch(CHAMPION_MODEL_DIR + id + '.glb')
-    .then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.arrayBuffer(); })
+  championGlbFetch(id) // 180차: 로비에서 미리 받은 것·봇이 받은 것을 같이 쓴다
     .then((buf) => loadFromArrayBuffer(buf, id + '.glb'))
     .catch((err) => { loadingEl.classList.remove('show'); glbErrMsgEl.textContent = `${id} 모델을 불러오지 못했어요 (${err.message || err})`; glbEntryEl.classList.add('show'); });
 }
@@ -1363,10 +1369,12 @@ const BUNDLED_BUILDING_GLBS = {
 function loadBundledBuildingAssets() {
   return Promise.all(Object.entries(BUNDLED_BUILDING_GLBS).map(([key, url]) => new Promise((resolve) => {
     if (minionBuildingAssets[key]) { resolve(); return; } // 직접 올린 파일이 이미 있으면 그쪽을 쓴다
-    new GLTFLoader().load(url, (gltf) => {
+    const fail = (err) => { console.warn(`[MODEL LOAD ERROR] ${url}:`, err && err.message ? err.message : err); resolve(); };
+    // 180차: 받은 양을 세며 받는다(로딩 화면 진행률)
+    fetchWithProgress(url, 'world:' + key, 'world').then((buf) => new GLTFLoader().parse(buf, '', (gltf) => {
       minionBuildingAssets[key] = { gltf, clipNames: new Set(gltf.animations.map((a) => a.name)), slot: { key } };
       renderMinionAssetStatus(); resolve();
-    }, undefined, (err) => { console.warn(`[MODEL LOAD ERROR] ${url}:`, err && err.message ? err.message : err); resolve(); });
+    }, fail)).catch(fail);
   })));
 }
 const embeddedBuildingAssetsReady = Promise.race([
@@ -1408,7 +1416,21 @@ document.getElementById('minionAssetDropZone').addEventListener('drop', (e) => {
 // 데이터 189~206). 원작 데이터(LeagueSandbox-Default Stats: SRU_*Minion*, SRUAP_Turret_*, SRUAP_*Nexus/Inhibitor)에 SkinScale
 // 항목이 없어 기본값 1.0 - 그래서 미니언·포탑·억제기·넥서스 모두 원본 × lolRangeToWorld(100) 하나로 맞추면 챔피언과 원작 비율이 된다.
 // 예전엔 종류마다 임의의 목표 높이(포탑 3.6, 넥서스 9, 억제기 5, 미니언 표)로 늘리고 줄였다.
-const STRUCTURE_MINION_GLB_SCALE = () => lolRangeToWorld(100);
+// 245차: 원작 메시(CommunityDragon .skn)와 부속별 높이를 비교하니 이 GLB들도 챔피언과 같은 내보내기(원작 × 0.85 / 100,
+//   GLB_EXPORT_SCALE)였다(예: 파랑 근접 1.9~103.9, 포탑 -486.9~634.1이 원작과 같다). 그리고 61차의 "SkinScale 항목이 없어 1.0"은
+//   틀렸다 - 최신 원작 skin0.bin에는 미니언마다 skinScale이 있다. 모델 크기 = GLB ÷ 0.85 × 100 × skinScale.
+//   포탑 GLB는 원작 Turret 캐릭터의 skin02 메시(Turret_Skin02.skn, 천 부속 Cloth1·2) - 그 스킨의 배율 1.0.
+//   억제기·넥서스 GLB는 원작 기본(질서) 메시(Inhibitor.skn·Nexus.skn) - 배율 1.0.
+const STRUCTURE_MINION_SKIN_SCALE = {
+  blueMelee: 0.70, redMelee: 0.74,       // SRU_OrderMinionMelee / SRU_ChaosMinionMelee
+  blueCaster: 0.76, redCaster: 0.87,     // SRU_OrderMinionRanged / SRU_ChaosMinionRanged
+  blueSiege: 0.925, redSiege: 0.925,     // SRU_OrderMinionSiege / SRU_ChaosMinionSiege
+  blueSuper: 1.05, redSuper: 1.05,       // SRU_OrderMinionSuper / SRU_ChaosMinionSuper
+  blueTurret: 1.0, redTurret: 1.0,       // Turret skin02(Turret_SR_Chaos_*)
+  blueInhibitor: 1.0, redInhibitor: 1.0, // Inhibitor skin0
+  blueNexus: 1.0, redNexus: 1.0,         // Nexus skin0
+};
+const STRUCTURE_MINION_GLB_SCALE = (assetKey) => lolRangeToWorld(100) / GLB_EXPORT_SCALE * (STRUCTURE_MINION_SKIN_SCALE[assetKey] ?? 1.0);
 function instantiateMinionBuildingAsset(assetKey, targetHeight = null, keepNativeGroundY = false, fixedScale = null) {
   const asset = minionBuildingAssets[assetKey];
   if (!asset) return null;
@@ -1635,7 +1657,9 @@ function tickPullEffects(dt) {
     u.mesh.position.lerpVectors(p.from, p.to, t);
     u.mesh.position.y = y;
     // 지형(맵 경계)·죽음의 세계 경계를 통과하지 못한다 - 막히면 그 자리에서 멈춘다.
-    if (typeof constrainUnitPosition === 'function') {
+    // 254차: 벽을 넘는 강제 이동(폭발 꽃 - 원작 "지형을 넘어 날아간다")은 날아가는 동안 막지 않고, 끝난 자리만 걸을 수 있는 칸으로 맞춘다.
+    if (p.overTerrain) { if (t >= 1 && typeof constrainUnitPosition === 'function') constrainUnitPosition(u, u.mesh.position, p.realmBound || null); }
+    else if (typeof constrainUnitPosition === 'function') {
       const bx = u.mesh.position.x, bz = u.mesh.position.z;
       constrainUnitPosition(u, u.mesh.position, p.realmBound || null);
       if (Math.abs(bx - u.mesh.position.x) > 1e-6 || Math.abs(bz - u.mesh.position.z) > 1e-6) { p.to.copy(u.mesh.position); p.from.copy(u.mesh.position); }
@@ -1723,6 +1747,7 @@ function _simulateStepBody(dt) {
   if (typeof updateEnemyBots === 'function') updateEnemyBots(dt); // 95차: 적 챔피언 봇(두뇌 → 컨트롤러)
   updateDummyAI(dt);
   if (typeof updateMinions === 'function') updateMinions(dt); // 59차: 미니언 웨이브·이동·전투
+  if (typeof updateJungle === 'function') updateJungle(dt); // 248차: 협곡 정글 몬스터
   if (typeof updateAramFeatures === 'function') updateAramFeatures(dt); // 74차: 회복 유물·서리 관문
   if (typeof rewardTick === 'function') rewardTick(dt); // 62차: 기본 골드 수급·떠오르는 골드 숫자
   updateTurrets(dt); // 20차: 원작 위치에 배치한 포탑(공격·우물 회복/피해)
@@ -1770,6 +1795,7 @@ function animate() {
     updateDyingMinions(dt);
     if (typeof tickHudItemCooldowns === 'function') tickHudItemCooldowns(controller); // 63차: HUD 아이템 재사용 대기 표시
     if (typeof tickChampionBars === 'function') tickChampionBars(); // 67차: 허수아비 체력바(회복·보호막·리스폰 즉시 반영)
+    if (typeof tickSharedCcVfx === 'function') tickSharedCcVfx(); // 269차: 기절한 유닛 머리 위 원작 공용 기절 표시(LOC_Stun)
     if (typeof tickAttackRangeRing === 'function') tickAttackRangeRing(); // 117차: 평타 사거리 원
     if (typeof tickGameStartAnnouncements === 'function') tickGameStartAnnouncements(); // 117차: 게임 시작 알림
     if (typeof tickDeathScreen === 'function') tickDeathScreen(); // 117차: 죽으면 흑백 화면·부활 시간·체력 바 숨김
@@ -1795,7 +1821,9 @@ function animate() {
     if (_debugPanelAccumMs >= 100) { _debugPanelAccumMs = 0; updateDebugPanel(); }
   }
   if (typeof markFlatDecalsSinglePass === 'function') markFlatDecalsSinglePass(scene, __gcRealNow()); // 153차: 납작한 반투명 표시는 한 번에 그린다
+  if (typeof srStand !== 'undefined') srStand.liftScene(scene); // 256차: 협곡 우물 단상 위 물체를 단상 높이로 올려 그린다(판정은 그대로)
   renderer.render(scene, camera);
-  labelRenderer.render(scene, camera);
+  renderLabels(scene, camera); // 209차: 숨겨진 유닛의 체력 바·이름표는 그리지 않는다
+  if (typeof srStand !== 'undefined') srStand.restoreScene();
 }
 animate();

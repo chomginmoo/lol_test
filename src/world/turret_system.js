@@ -22,7 +22,7 @@ const TURRET_TYPE = {
 // 동작하려면 반드시 있어야 하는데 명세에 아예 빠진 값(공격 사거리)은
 // 실제 LoL 표준 포탑 사거리(775)를 임시값으로 쓴다 - 정확한 값이
 // 확정되면 이 상수 하나만 바꾸면 된다.
-const TURRET_ATTACK_RANGE_LOL = 775;
+const TURRET_ATTACK_RANGE_LOL = GAME_MAP_ID === 'sr' ? 750 : 775; // 247차: 협곡 포탑 사거리 750(PC 위키 Turret - Summoner's Rift)
 // Phase 2 요청 13 "포탑 공격 연결" - 이건 게임 수치(데미지/공격속도/사거리)가
 // 아니라 순수 "발사~명중까지 화살이 날아가는 시간"을 결정하는 연출용
 // 파라미터라서 "명세에 없는 수치를 만들지 않는다" 원칙(위 TURRET_ATTACK_RANGE_LOL
@@ -109,6 +109,19 @@ const TURRET_DATA = {
     wellDamagePerSec: 2000, goldReward: 0, xpReward: 0,
   },
 };
+// 247차: 소환사의 협곡 포탑(PC 위키 Turret - Summoner's Rift, 현재 판). 체력 외곽 9000·내부 5000·억제기 4750·넥서스 3500,
+// 방어력·마법 저항력 60. 공격력: 외곽 182 → 0:30부터 분당 +12(13:30에 350), 내부·억제기 187 → 3:00부터 분당 +16(17:00에 427),
+// 넥서스 165 → 3:00부터 분당 +16(17:00에 405). 공속 0.833. 파괴 골드는 팀 전체 보상(외곽·넥서스 50, 내부·억제기 25).
+// 억제기 포탑 초당 3·넥서스 포탑 초당 6 재생. 258차: 플레이팅·보루·수정 과성장·외곽 약화·첫 포탑·근접 +20%·재생 한계·넥서스 포탑 부활은
+// sr_season_2026.js(2026 시즌 - 아타칸 없음).
+if (GAME_MAP_ID === 'sr') {
+  const base = { attackSpeed: 0.833, armorMin: 60, armorMax: 60, mrMin: 60, mrMax: 60, armorMrGrowthStartSec: 0, armorMrGrowthEndSec: 0, armorMrGrowthStepSec: 60, armorMrGrowthPerStep: 0,
+    xpReward: 0, hasFortification: false, hasShield: false, hasBastion: false };
+  Object.assign(TURRET_DATA[TURRET_TYPE.OUTER1], base, { name: '외곽 포탑', maxHp: 9000, hpRegenPerSec: 0, adMin: 182, adMax: 350, adGrowthStartSec: 30, adGrowthEndSec: 810, adGrowthStepSec: 60, adGrowthPerStep: 12, goldReward: 50, destroyGoldOverride: 50 });
+  Object.assign(TURRET_DATA[TURRET_TYPE.OUTER2], base, { name: '내부 포탑', maxHp: 5000, hpRegenPerSec: 0, adMin: 187, adMax: 427, adGrowthStartSec: 180, adGrowthEndSec: 1020, adGrowthStepSec: 60, adGrowthPerStep: 16, goldReward: 25, destroyGoldOverride: 25 });
+  Object.assign(TURRET_DATA[TURRET_TYPE.INHIBITOR], base, { name: '억제기 포탑', maxHp: 4750, hpRegenPerSec: 3, adMin: 187, adMax: 427, adGrowthStartSec: 180, adGrowthEndSec: 1020, adGrowthStepSec: 60, adGrowthPerStep: 16, goldReward: 25, destroyGoldOverride: 25, outerFallenDamageReduction: 0 });
+  Object.assign(TURRET_DATA[TURRET_TYPE.NEXUS_TWIN], base, { name: '넥서스 포탑', maxHp: 3500, hpRegenPerSec: 6, adMin: 165, adMax: 405, adGrowthStartSec: 180, adGrowthEndSec: 1020, adGrowthStepSec: 60, adGrowthPerStep: 16, goldReward: 50, destroyGoldOverride: 50 });
+}
 
 // 게임 전체 타이머(요청 35 "포탑 생성 시점이 아니라 게임 전체 타이머
 // 기준"). 이 데모에는 아직 "매치 시작" 개념이 없어 이 모듈이 로드된
@@ -155,7 +168,12 @@ function getTurretStats(turret, gameTimeSec = getTurretGameTimeSec()) {
 // 시스템이 생기면 이 함수들 내부만 채우면 된다(우선순위 배열 구조/
 // getTurretAttackTarget은 손댈 필요 없음).
 function findShacoBoxesNear(turret) { return []; } // TODO: 샤코 상자 시스템 추가 시 구현
-function findChampionSummonsNear(turret) { return []; } // TODO: 티버/새끼거미/하이머딩거 포탑 등
+// 192차: 오공 분신 - 소환물(펫) 칸에 넣는다[추정 - 원작 포탑이 분신을 미니언·챔피언 중 어느 순위로 보는지 확인 못 함]. 포탑 피해에 바로 죽는다(위키).
+// TODO: 티버/새끼거미/하이머딩거 포탑 등
+function findChampionSummonsNear(turret) {
+  if (typeof liveWukongClones !== 'function') return [];
+  return liveWukongClones().filter((u) => isValidTurretTarget(turret, u));
+}
 function findSuperOrSiegeMinionsNear(turret) { return findMinionsOfTypesNear(turret, [MINION_TYPE.SUPER, MINION_TYPE.SIEGE]); }
 function findYorickMistWalkersNear(turret) { return []; } // TODO: 요릭 소환물 추가 시 구현
 function findMeleeMinionsNear(turret) { return findMinionsOfTypesNear(turret, [MINION_TYPE.MELEE]); }
@@ -220,6 +238,7 @@ function isStructureProtected(s) {
     else if (t.type === T.INHIBITOR) inhibT = true;
     if (t.type !== T.NEXUS_WELL) nonWell = true;
   }
+  if (GAME_MAP_ID === 'sr') return srIsStructureProtected(s, team);
   if (s.isTurret) {
     if (s.type === T.OUTER1 || s.type === T.NEXUS_WELL) return false;
     if (s.type === T.INHIBITOR) return outer;
@@ -232,6 +251,21 @@ function isStructureProtected(s) {
   }
   if (s.isInhibitor) return outer || inhibT;
   if (s.isNexus) return nonWell; // 넥서스 포탑까지 다 깨지면(그 뒤 억제기가 살아나도) 공격 가능
+  return false;
+}
+// 247차: 협곡 보호 순서(PC 위키 Turret "가장 바깥 구조물만 공격 가능", LeagueSandbox Map11 LoadProtection) - 라인마다
+// 외곽 → 내부 → 억제기 포탑 → 억제기. 넥서스 포탑은 억제기가 하나라도 깨져야, 넥서스는 넥서스 포탑 둘 다 깨져야 공격할 수 있다.
+function srIsStructureProtected(s, team) {
+  const T = TURRET_TYPE;
+  const alive = (type, lane) => turrets.some((t) => t.team === team && !t.destroyed && t.type === type && (lane == null || t.lane === lane));
+  if (s.isTurret) {
+    if (s.type === T.OUTER2) return alive(T.OUTER1, s.lane);
+    if (s.type === T.INHIBITOR) return alive(T.OUTER2, s.lane);
+    if (s.type === T.NEXUS_TWIN) return !inhibitorBuildings.some((b) => b.team === team && b.destroyed);
+    return false;
+  }
+  if (s.isInhibitor) return alive(T.INHIBITOR, s.lane);
+  if (s.isNexus) return alive(T.NEXUS_TWIN, null);
   return false;
 }
 function isValidTurretTarget(turret, target) {
@@ -392,6 +426,9 @@ function applyDamageToTurret(turret, result, sourceInfo = {}) {
   }
   if (isDoubleArmorActive(turret)) finalDmg *= 0.20; // 요청 18: 80% 감소
   if (isFortificationActive(turret)) finalDmg *= (1 - data.fortificationReduction); // 요청 23
+  // 258차(협곡 2026): 근접 챔피언 피해 +20%, 챔피언 평타가 수정 과성장을 깨면 최대 체력 % 고정 피해를 더한다.
+  if (typeof sr26IncomingDamageMult === 'function') finalDmg *= sr26IncomingDamageMult(turret, sourceInfo);
+  if (sourceInfo.basicAttack && typeof sr26ConsumeOvergrowth === 'function') finalDmg += sr26ConsumeOvergrowth(turret, sourceInfo.source);
   // 84차: 칼바람 억제기 포탑 - 같은 팀 외곽 포탑이 무너진 뒤 60초 동안 받는 피해 35% 감소.
   if (data.outerFallenDamageReduction) {
     const outer = turrets.find((t) => t.team === turret.team && t.type === TURRET_TYPE.OUTER1);
@@ -403,6 +440,7 @@ function applyDamageToTurret(turret, result, sourceInfo = {}) {
   turret.hp = Math.max(0, turret.hp - finalDmg);
   if (typeof _evDamage === 'function') _evDamage(sourceInfo.source || resolveDamageSource(result.source, turret), turret, finalDmg, result); // 93차: 게임 이벤트
   // 94차(성능): 포탑 피격마다 남기던 체력 로그는 지웠다(미니언이 몰리면 프레임마다 수십 줄) - 피해 기록은 gameSession.events()의 damage 이벤트로 본다.
+  if (typeof sr26AfterTurretDamage === 'function') sr26AfterTurretDamage(turret); // 258차: 플레이팅·보루
   updateTurretVisual(turret);
   if (turret.hp <= 0) destroyTurret(turret);
   if (GLB_DEBUG && beforeSnap) {
@@ -457,7 +495,9 @@ function destroyTurret(turret) {
 function updateTurretRegeneration(turret, dt) {
   const data = TURRET_DATA[turret.type];
   if (turret.destroyed || data.indestructible || !data.hpRegenPerSec) return;
-  turret.hp = Math.min(turret.maxHp, turret.hp + data.hpRegenPerSec * dt);
+  const cap = typeof sr26RegenCap === 'function' ? sr26RegenCap(turret) : 1; // 258차: 협곡 재생 한계(억제기 포탑 30/75/100%, 넥서스 포탑 40/70/100%)
+  if (turret.hp >= turret.maxHp * cap) return;
+  turret.hp = Math.min(turret.maxHp * cap, turret.hp + data.hpRegenPerSec * dt);
 }
 
 // 66차 원작식 구조물 체력바: 이름 글자 없이(원작은 포탑·억제기·넥서스 위에 이름을 띄우지 않는다) 굵은 바 하나 - 내 팀 파랑,
@@ -482,7 +522,8 @@ function syncStructBarState(s) {
 }
 function setStructBar(labelDiv, ratio) {
   if (!labelDiv) return;
-  const pct = `${(Math.max(0, Math.min(1, ratio)) * 100).toFixed(1)}%`;
+  // 259차: 원작 바 칸 폭(--barw, assets/ux/hpbar/fhb.css) 기준 - 테두리 그림 안쪽 칸만큼만 찬다
+  const pct = `calc(var(--barw, 100%) * ${(Math.max(0, Math.min(1, ratio))).toFixed(4)})`;
   const fill = labelDiv.querySelector('.fill'), trail = labelDiv.querySelector('.trail');
   if (fill) fill.style.width = pct;
   if (trail) trail.style.width = pct;
@@ -550,6 +591,8 @@ function createTurret(type, position, team = 'RED') {
     ringMesh.rotation.x = -Math.PI / 2;
     ringMesh.position.set(position.x, 0.035, position.z);
     scene.add(ringMesh);
+    // 256차: 원작 우물에는 바닥 구역 표시가 없다(지어낸 파란/빨간 원). 판정용 위치·반경만 남기고 그리지 않는다.
+    zoneMesh.visible = false; ringMesh.visible = false;
     return {
       mesh: zoneMesh, body: zoneMesh, _ring: ringMesh, type, team, // _ring: 94차 초기화 때 함께 지운다
       hp: Infinity, maxHp: Infinity, radius: zoneRadius, collisionRadius: 0, // 충돌 없음(요청)
@@ -574,7 +617,7 @@ function createTurret(type, position, team = 'RED') {
   let group, body, mixer = null, actions = null, usingRealModel = false;
   if (asset) {
     // 요청("포탑을 1.2배만 키우고") - BASE_UNIT의 3.0배 → 3.6배로 확대.
-    const inst = instantiateMinionBuildingAsset(assetKey, null, true, STRUCTURE_MINION_GLB_SCALE()); // 61차: 원작 크기(키 약 539 LoL)
+    const inst = instantiateMinionBuildingAsset(assetKey, null, true, STRUCTURE_MINION_GLB_SCALE(assetKey)); // 245차: 원작 크기(GLB ÷ 0.85 × LoL 100, 포탑 skin02 배율 1.0)
     group = inst.root; body = inst.body; mixer = inst.mixer; actions = inst.actions;
     usingRealModel = true;
     // 버그 수정: 이름표/HP 바(labelDiv)를 이 아래에서 예전 임시 도형용
@@ -634,6 +677,7 @@ function createTurret(type, position, team = 'RED') {
     isTurret: true, isStructure: true, isChampion: false, isMonster: true, isTrainingDummy: false, destroyed: false,
     isUntargetable: false, traitsDiv: labelDiv.querySelector('.turretTraits'),
   };
+  if (typeof sr26InitTurret === 'function') sr26InitTurret(turret); // 258차: 협곡 2026 포탑(플레이팅·과성장)
   if (usingRealModel) {
     turret._shieldStageIndex = 0;
     turret._turretVisualState = 'PRE_DESTROY';
@@ -757,7 +801,9 @@ function updateTurretCombat(turret, dt) {
   const data = TURRET_DATA[turret.type];
   if (turret.maxHp !== data.maxHp && Number.isFinite(data.maxHp)) turret.maxHp = data.maxHp;
   if (turret.usingRealModel && turret.mesh) turret.mesh.visible = true;
-  if (data.indestructible) { if (turret.mixer) safeMixerUpdate(turret.mixer, dt, `well:${turret.team}`); updateNexusWell(turret, dt); return; } // 우물은 완전히 별도 로직(요청 6) - 항상 매 프레임 그대로 유지
+  if (data.indestructible) { if (!(typeof NET_SIM_SKIP_VISUALS !== 'undefined' && NET_SIM_SKIP_VISUALS) && turret.mixer) safeMixerUpdate(turret.mixer, dt, `well:${turret.team}`); updateNexusWell(turret, dt); return; } // 우물은 완전히 별도 로직(요청 6) - 항상 매 프레임 그대로 유지
+  if (turret.destroyed && typeof sr26TickDestroyedTurret === 'function') sr26TickDestroyedTurret(turret); // 258차: 넥서스 포탑 3분 뒤 부활
+  if (turret._sr26Og && typeof sr26TickOvergrowth === 'function') sr26TickOvergrowth(turret); // 258차: 수정 과성장
   if (turret.destroyed) {
     updateTurretAggroBeam(turret, null);
     if (turret._rangeRing) turret._rangeRing.visible = false;
@@ -808,8 +854,9 @@ function updateTurretCombat(turret, dt) {
   // 이 depthWrite/renderOrder 조작 자체를 제거한다.
   const stats = getTurretStats(turret);
   const bastion = getBastionBonus(turret);
-  turret.armor = stats.armor + bastion.armor;       // applyDamageToTurret이 참조하는 최신 방어 스탯
-  turret.magicResist = stats.magicResist + bastion.magicResist;
+  const sr26 = typeof sr26TurretResistDelta === 'function' ? sr26TurretResistDelta(turret) : 0; // 258차: 보루(+) · 외곽 포탑 약화(-)
+  turret.armor = Math.max(0, stats.armor + bastion.armor + sr26);       // applyDamageToTurret이 참조하는 최신 방어 스탯
+  turret.magicResist = Math.max(0, stats.magicResist + bastion.magicResist + sr26);
   updateTurretRegeneration(turret, dt);
   updateTurretBastion(turret);
   updateTurretShieldStageVisual(turret);
@@ -864,6 +911,11 @@ const WELL_HEAL_MP_PER_SEC = 300;
 // 구역을 우물 위치를 중심으로 정의한다. 회복은 이 구역 전체에서 적용되고,
 // 나중에 만들 상점도 이 구역 판정 함수를 그대로 재사용하면 된다.
 const BASE_ZONE_RADIUS = BASE_UNIT * 22;
+// 279차: 기지(우물)에서 회복하고 귀환할 수 있는 맵인가 - 칼바람 나락만 안 된다(원작). 예전엔 "구조물을 세웠는가"로 판정해서
+//   소환사의 협곡(247차, 같은 구조물 깃발을 쓴다)에서도 우물 회복·귀환이 꺼져 있었다. 구조물이 없는 연습 공간은 예전처럼 회복한다.
+function mapHasFountainHeal() {
+  return !isHowlingAbyssMatch(); // 281차: 칼바람 실전 판정을 하나로
+}
 function getTeamWell(team) { return turrets.find((t) => t.type === TURRET_TYPE.NEXUS_WELL && t.team === team); }
 // 요청("미니언은 넥서스에서 소환되게 해줘") - 스폰 지점 계산에 쓴다.
 function getTeamNexus(team) { return nexusBuildings.find((n) => n.team === team); }
@@ -906,8 +958,8 @@ function updateNexusWell(well, dt) {
   // 안에 있으면 회복된다.
   for (const c of (typeof listChampionUnits === 'function' ? listChampionUnits() : [])) {
     if (!c || c.hp <= 0 || c.state === STATE.DEAD || well.team !== (c.team || PLAYER_TEAM) || !canRealmInteract(well, c)) continue;
-    // 83차: 칼바람 나락 우물은 회복시키지 않는다(원작 - 회복은 체력 구슬과 부활뿐).
-    if (!(typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned) && isPositionInBaseZone(c.root.position, well.team) && (c.hp < c.maxHp || c.mp < c.maxMp)) {
+    // 83차: 칼바람 나락 우물은 회복시키지 않는다(원작 - 회복은 체력 구슬과 부활뿐). 279차: 협곡은 회복한다.
+    if (mapHasFountainHeal() && isPositionInBaseZone(c.root.position, well.team) && (c.hp < c.maxHp || c.mp < c.maxMp)) {
       c.hp = Math.min(c.maxHp, c.hp + WELL_HEAL_HP_PER_SEC * dt);
       c.mp = Math.min(c.maxMp, c.mp + WELL_HEAL_MP_PER_SEC * dt);
       updateBars(c);
@@ -971,7 +1023,7 @@ function createNexusBuilding(position, team = 'RED', radiusWorld = null) {
     // placeholder 크기(반지름 1.1*BASE_UNIT)와 비슷한 체감으로 맞춤).
     // 요청("넥서스와 억제기도 크기를 키워줘") - 2.2배 → 6배로 확대.
     // 요청("넥서스를 1.5배 키워줘") - 6배 → 9배로 추가 확대.
-    const inst = instantiateMinionBuildingAsset(assetKey, null, true, STRUCTURE_MINION_GLB_SCALE()); // 61차: 원작 크기(지름 약 637 LoL)
+    const inst = instantiateMinionBuildingAsset(assetKey, null, true, STRUCTURE_MINION_GLB_SCALE(assetKey)); // 245차: 원작 크기(GLB ÷ 0.85 × LoL 100, 넥서스 배율 1.0)
     nexusModelHeight = inst.height;
     group = inst.root; body = inst.body; mixer = inst.mixer; actions = inst.actions;
     usingRealModel = true;
@@ -1048,7 +1100,7 @@ function destroyNexus(nexus) {
 }
 function updateNexusBuildingAnim(dt) {
   for (const n of nexusBuildings) {
-    if (n.mixer) safeMixerUpdate(n.mixer, dt, `nexus:${n.team}`);
+    if (!(typeof NET_SIM_SKIP_VISUALS !== 'undefined' && NET_SIM_SKIP_VISUALS) && n.mixer) safeMixerUpdate(n.mixer, dt, `nexus:${n.team}`);
     placeStructLabel(n); // 요청("고정") - 매 프레임 제자리 재확인(75차: 바 아래 가장자리가 모델 위로)
     syncStructBarState(n);
   }
@@ -1075,7 +1127,7 @@ function createInhibitorBuilding(position, team = 'RED', radiusWorld = null) {
     // 그대로 쓰지 않고 BASE_UNIT 기준으로 정규화한다(기존 억제기
     // placeholder 크기(반지름 0.85*BASE_UNIT)와 비슷한 체감으로 맞춤).
     // 요청("넥서스와 억제기도 크기를 키워줘") - 1.8배 → 5배로 확대.
-    const inst = instantiateMinionBuildingAsset(assetKey, null, true, STRUCTURE_MINION_GLB_SCALE()); // 61차: 원작 크기(지름 약 380 LoL)
+    const inst = instantiateMinionBuildingAsset(assetKey, null, true, STRUCTURE_MINION_GLB_SCALE(assetKey)); // 245차: 원작 크기(GLB ÷ 0.85 × LoL 100, 억제기 배율 1.0)
     inhibModelHeight = inst.height;
     group = inst.root; body = inst.body; mixer = inst.mixer; actions = inst.actions;
     usingRealModel = true;
@@ -1216,7 +1268,7 @@ function updateInhibitorBuildingAnim(dt) {
         if (t.textContent !== txt) t.textContent = txt;
       }
     }
-    if (i.mixer) safeMixerUpdate(i.mixer, dt, `inhibitor:${i.team}`);
+    if (!(typeof NET_SIM_SKIP_VISUALS !== 'undefined' && NET_SIM_SKIP_VISUALS) && i.mixer) safeMixerUpdate(i.mixer, dt, `inhibitor:${i.team}`);
     placeStructLabel(i); // 요청("고정") - 매 프레임 제자리 재확인(75차: 바 아래 가장자리가 모델 위로)
     syncStructBarState(i);
   }

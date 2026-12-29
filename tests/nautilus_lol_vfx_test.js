@@ -58,7 +58,7 @@ assert(/'Nautilus_Base_R_target_indicator_02', 'home'/.test(src), 'R 땅속 충�
 assert(/_nautilusMakeAnchorMesh/.test(src) && /nautilusLolFxNet\.anchor\(this, true\)/.test(src), 'Q 닻은 게임 모델의 닻을 떼어 그리고 손의 닻은 숨긴다');
 assert(/nautLolVfxTick\(this\)/.test(src), '애니메이션 이벤트를 매 프레임 확인한다');
 for (const k of ['wShield', 'wEye', 'qMis', 'qTar', 'rInd', 'rHead']) assert(src.includes(`'${k}'`), `정리 대상 ${k}`);
-assert(/_nautilusLolStopAll\(\)/.test(read('src/core/character_controller.js')) && /_nautilusLolStopAll\(\)/.test(read('src/core/controller_lifecycle.js')), '챔피언 교체·사망 때 남는 이펙트와 손의 닻을 정리한다');
+assert(/_nautilusLolStopAll\(\)/.test(read('src/core/character_controller.js')) && /onDeath\(c\) \{[\s\S]{0,120}c\._nautilusLolStopAll\(\)/.test(read('src/champions/nautilus.js')), '챔피언 교체·사망 때 남는 이펙트와 손의 닻을 정리한다');
 // 런타임
 const rt = read('src/champions/nautilus_lol_vfx.js');
 for (const m of ['unit', 'model', 'bone', 'path', 'home']) assert(rt.includes(`at === '${m}'`), `런타임 '${m}' 움직임`);
@@ -69,4 +69,11 @@ const net = read('src/net/net_session.js');
 assert(/\['nautilusLolFxNet', 'play'\], \['nautilusLolFxNet', 'stop'\], \['nautilusLolFxNet', 'anchor'\]/.test(net) && /nautilusLolFxNet: typeof nautilusLolFxNet/.test(net), '온라인 복제(nautilusLolFxNet.play/stop/anchor)');
 // 엔진: X축 90° 돌린 빔은 UV 축을 바꾼다(노틸러스 닻줄이 빗살로 보이던 것 - 꼬인 사슬로)
 assert(/Math\.abs\(Math\.abs\(rx\) - 90\) < 1\) uvq = \[uvq\[0\], uvq\[3\], uvq\[2\], uvq\[1\]\]/.test(read('src/vfx/lol_vfx_engine.js')), '빔 UV: X축 90° 돌린 빔은 축을 바꾼다');
+// 171차 검토
+assert(/at === 'bone'[\s\S]{0,400}visible = \(\) => c\.root\.visible !== false/.test(rt), '뼈에 붙은 이펙트(눈빛·휘두름)는 노틸러스가 안 보이면(수풀·안개) 그리지 않는다');
+assert(/_nautilusStatusFx\('Nautilus_Base_P_root_02', target, 'nautilusPassive_root'/.test(src) && /_nautilusStatusFx\('Nautilus_Base_E_tar_02', unit, 'nautilusE_slow'/.test(src), '패시브 조준경·E 물방울은 상태에 딸려 있다');
+assert(/getStatus\(f\.unit, f\.statusId\)/.test(src) && /this\._nautilusTickStatusFx\(\)/.test(src), '정화 등으로 상태가 일찍 풀리면 이펙트도 바로 끈다');
+assert(/delete m\[key\]/.test(rt), '끈 이펙트의 이름표를 지운다(대상마다 붙이는 이름표가 쌓이지 않게)');
+for (const [n, e] of [['Q_mis', 'Flecks'], ['Q_mis', 'Flecks1'], ['Q_mis_tar', 'dust_01']]) assert(!emOf('Nautilus_Base_' + n, e), `${n}의 ${e}는 뺐다(청록 덩어리·회색 네모)`);
+assert(/Radar_Indicator_Test_13/.test(emOf('Nautilus_Base_R_target_indicator', 'Mark').texture) && emOf('Nautilus_Base_R_target_indicator', 'MarkGlow'), 'R 머리 위 조준경은 또렷한 십자 조준경');
 console.log(`\n${pass} passed`);

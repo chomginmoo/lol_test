@@ -534,7 +534,7 @@ stubs.targetRing = { clear() {} };
   c.applyChampionData('garen');
   // 25차: 판정 반경(collisionRadius)은 둘 다 원작 기본 65라 같다 - 닐라 전용인 지형 충돌 반경(32)·선택 반경(120)이 남지 않는지 본다.
   assert(near(nilahRadius, context.lolRangeToWorld(65)) && near(c.collisionRadius, context.lolRangeToWorld(65))
-    && near(c.pathingRadius, context.lolRangeToWorld(35)) && near(c.selectionRadius, context.lolRangeToWorld(75)), '교체 격리: 닐라 전용 충돌 반경이 다른 챔피언에 남지 않는다');
+    && near(c.pathingRadius, context.lolRangeToWorld(35)) && near(c.selectionRadius, context.lolRangeToWorld(120)), '교체 격리: 닐라 전용 충돌 반경이 다른 챔피언에 남지 않는다');
   assert(c.attackOverrides.length === 0 && Object.keys(c.subStates).length === 0, '교체 격리: 평타 강화/서브 상태 초기화');
   assert(c._dariusRQeLockUntil === 0 && c.magicPenPercent === 0 && c._eHitCountThisCast === 0, '교체 격리: 다리우스 R 잠금/모데 E 마법 관통/가렌 E 타격 수 초기화');
   assert(c.passiveState.lastDamageTakenAt === 0, '교체 격리: 패시브 비전투 시각 초기화(가렌 패시브가 이전 피격 시각을 물려받지 않음)');
@@ -716,13 +716,13 @@ stubs.targetRing = { clear() {} };
 }
 {
   const L = lolRangeToWorld, tiny = { collisionRadius: 0.001 };
-  // 모데카이저 Q: 시작 폭 90 → 끝 폭 150
+  // 모데카이저 Q(220차): 원작 RectangleWidth 160(반폭) → 폭 320 직사각형
   timers = []; clearPlaced();
   const c = makeChamp('mordekaiser');
-  const nearSide = place(makeEnemy(L(60), L(30), tiny)), farSide = place(makeEnemy(L(60), L(600), tiny));
-  const hp0 = [nearSide, farSide].map((u) => u.hp);
+  const nearIn = place(makeEnemy(L(150), L(30), tiny)), farIn = place(makeEnemy(L(150), L(600), tiny)), outside = place(makeEnemy(L(175), L(300), tiny));
+  const hp0 = [nearIn, farIn, outside].map((u) => u.hp);
   c._mordeQOnCast(new Vector3(0, 0, 0), new Vector3(0, 0, 1));
-  assert(nearSide.hp === hp0[0] && farSide.hp < hp0[1], '모데 Q(79차): 가까운 쪽은 좁고(반폭 ~46) 먼 쪽은 넓다(반폭 ~74)');
+  assert(nearIn.hp < hp0[0] && farIn.hp < hp0[1] && outside.hp === hp0[2], '모데 Q(220차): 반폭 160 직사각형 - 옆 150은 앞뒤 모두 맞고, 옆 175는 안 맞는다');
 }
 {
   const L = lolRangeToWorld, tiny = { collisionRadius: 0.001 };

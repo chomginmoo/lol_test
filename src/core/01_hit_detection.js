@@ -48,6 +48,8 @@ function getAllEnemyUnits(ignoreRealm = false) { // ignoreRealm: 죽음의 세�
   if (typeof listChampionUnits === 'function') {
     for (const c of listChampionUnits()) if (c !== me && foe(c) && isChampionAlive(c) && !(typeof gwenMistHides === 'function' && gwenMistHides(c, me))) list.push(c); // 107차: 그웬 안개 밖에서는 대상으로 못 잡는다
   }
+  // 192차: 오공 분신 - 대상 지정상 챔피언(위키 Decoy "targeting = Champion")이라 적이 고르고 때릴 수 있다.
+  if (typeof liveWukongClones === 'function') for (const u of liveWukongClones()) if (foe(u)) list.push(u);
   // 아군/적군/플레이어 시스템 - 적 진영 미니언/포탑/억제기/넥서스("team이 다르면 적" - isEnemyUnit과 같은 원칙).
   // 아군(같은 팀) 미니언/구조물은 후보에 들어가지 않으므로 "아군은 공격 불가"(요청 20-B)가 자동으로 만족된다.
   if (typeof turrets !== 'undefined') {
@@ -62,6 +64,7 @@ function getAllEnemyUnits(ignoreRealm = false) { // ignoreRealm: 죽음의 세�
   if (typeof minions !== 'undefined') {
     for (const m of minions) if (m.team && m.team !== myTeam && !m.isDead) list.push(m);
   }
+  if (typeof jungleMonsters !== 'undefined') for (const u of jungleMonsters) if (!u.isDead) list.push(u); // 248차: 정글 몬스터(중립 - 누구에게나 공격 대상)
   return list;
 }
 // 시야 시스템(vision_system.js) 연동 - "실제로 보이는" 적만 타게팅/
@@ -101,6 +104,19 @@ function findEnemiesInRadius(center, lolRadius, { forward = null, maxAngleDeg = 
     hits.push({ unit: u, distance: getHorizontalDistance(getWorldPosition(u), center) });
   }
   return hits;
+}
+// 240차: 원작 투사체 충돌 - 투사체는 반지름 w(게임 데이터 mMissileWidth, 위키 "폭"의 절반)인 원이 직선으로 날아간다.
+// 이번 프레임에 그 원이 prev → cur(출발점에서 잰 거리)를 지나는 동안 대상 원(판정 반경 r)과 겹치면 맞는다 = 대상 중심과 그 선분의
+// 거리 ≤ w + r. 돌려주는 값은 처음 닿은 진행 거리(겹치지 않으면 -1). 예전엔 "진행 방향 [prev − r, cur + r] × 옆 (w + r)" 사각형으로 봐서
+// ① 사거리 끝에서 정면으로 w만큼 덜 닿았고(이즈리얼 Q: 원작 1200 + 60 + 65 = 1325까지, 예전 1265) ② 앞모서리에서는 원작보다 먼저 닿았으며
+// ③ 한 프레임에 둘이 걸리면 옆으로 비껴 있는 대상의 닿는 순서를 틀리게 셌다.
+function missileSweepContact(rx, rz, dirX, dirZ, prev, cur, radius) {
+  const along = rx * dirX + rz * dirZ, lateral = Math.abs(rx * dirZ - rz * dirX);
+  if (lateral > radius) return -1;
+  const half = Math.sqrt(Math.max(0, radius * radius - lateral * lateral));
+  const enter = along - half, exit = along + half;
+  if (exit < prev || enter > cur) return -1;
+  return Math.max(0, prev, enter);
 }
 // 직선형 스킬샷(Skill Shot) 판정 - 다리우스 E 등. origin에서 range까지
 // 뻗은 선분에 대해, 대상 원이 폭(halfWidth) 이내로 스치면서 가장 먼저
@@ -208,9 +224,10 @@ function getUnitMoveSpeedWorld(u) {
   if (!u) return 0;
   if (u.stats && typeof getFinalMoveSpeed === 'function' && u.stats.baseMoveSpeed != null) return getFinalMoveSpeed(u.stats);
   const baseLol = u.moveSpeedLol || (u.moveSpeedWorld ? worldDistanceToLol(u.moveSpeedWorld) : 345);
+  const sideLol = u.isMinion && typeof srSidelaneBonusLol === 'function' ? srSidelaneBonusLol(u) : 0; // 258차: 협곡 측면 라인 가속
   const buff = typeof getMoveSpeedBuffPercent === 'function' ? getMoveSpeedBuffPercent(u) : 0;
   const slow = typeof getSlowPercent === 'function' ? getSlowPercent(u) : 0;
-  return lolRangeToWorld(applyMoveSpeedSoftCap(baseLol * (1 + buff) * (1 - Math.min(1, slow))));
+  return lolRangeToWorld(applyMoveSpeedSoftCap((baseLol + sideLol) * (1 + buff) * (1 - Math.min(1, slow))));
 }
 // 매 프레임 상태이상을 갱신(DOT 틱 적용 + 만료 제거)
 function tickStatusEffects(target, dt) {

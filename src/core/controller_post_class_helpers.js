@@ -16,19 +16,29 @@ const _hudEls = {
   resourceLabel: document.getElementById('resourceLabel'),
 };
 const _hudLast = { hpPct: '', hpText: '', shieldLeft: '', shieldWidth: '', shieldDisplay: '', mpFlow: null, mpWidth: '', mpText: '', label: '', worldHpPct: '', worldHpText: '', worldResourceWidth: '', worldResourceDisplay: '', worldResourceMode: '' };
+// 216차: 모데카이저 W(불멸) 게이지 - 쌓인 잠재 보호막(dealtBank)과 최대치(최대 체력의 W.maxShieldMaxHpPercent%).
+function mordeWGauge(ch) {
+  const cd = ch && ch._champData ? ch._champData() : null, w = cd && cd.W;
+  const max = w ? (ch.maxHp || 0) * ((w.maxShieldMaxHpPercent || 0) / 100) : 0;
+  return { value: Math.max(0, Math.min(max, (ch._morde && ch._morde.dealtBank) || 0)), max };
+}
 // 머리 위 챔피언 바에 그릴 값(체력·보호막·레벨·자원). 95차: 적 챔피언 봇도 같은 바를 쓴다.
 function _champOverheadBarState(ch) {
   let resourcePct = 0, resourceMode = 'hidden';
   if (ch.championId === 'renekton') {
-    resourcePct = Math.max(0, Math.min(100, ch._renekton?.rage || 0)); resourceMode = 'rage';
+    // 267차: 원작처럼 분노 50 미만은 흰 바, 50 이상(다음 스킬 강화)은 붉은 바(원작 분노 칸 arIncrements 50·arMaxSegments 2)
+    resourcePct = Math.max(0, Math.min(100, ch._renekton?.rage || 0)); resourceMode = resourcePct >= 50 ? 'rage' : 'furyLow';
   } else if (ch.championId === 'sett') {
     const cd = ch._champData ? ch._champData() : null;
-    const maxFlow = cd ? ch.maxHp * (cd.W.gritMaxHpPercent / 100) : 0;
+    const maxFlow = cd ? ch.maxHp * (settWStats(cd.W).gritMaxHpPercent / 100) : 0;
     const flow = (ch._sett && ch._sett.grit) || 0;
     resourcePct = maxFlow ? Math.max(0, Math.min(100, flow / maxFlow * 100)) : 0;
     resourceMode = maxFlow > 0 ? 'flow' : 'hidden';
   } else if (ch.championId === 'yasuo') {
     resourcePct = Math.max(0, Math.min(100, ch._yasuo ? ch._yasuo.flow : 0)); resourceMode = 'flow';
+  } else if (ch.championId === 'mordekaiser') {
+    // 216차: 원작처럼 자원 칸에 W 잠재 보호막(흰 게이지) - 예전엔 자원 없는 챔피언으로 숨겨져 W가 얼마나 찼는지 보이지 않았다
+    const m = mordeWGauge(ch); resourcePct = m.max > 0 ? Math.max(0, Math.min(100, m.value / m.max * 100)) : 0; resourceMode = 'flow';
   } else if (Number(ch.maxMp) > 0) {
     resourcePct = Math.max(0, Math.min(100, (ch.mp / ch.maxMp) * 100)); resourceMode = 'mana';
   }
@@ -80,8 +90,12 @@ function updateBars(ch) {
   // 마나 대신 투지(FLOW) 게이지를 표시한다 - 새 UI를 따로 만들지 않고
   // 기존 mp 바 자리를 재사용한다(요청 1 "기존 마나바 자리에 표시").
   const { mpFill, mpText, resourceLabel } = _hudEls;
+  // 267차: 레넥톤 분노 바 - 50 미만 흰색(fury), 50 이상 붉은색(fury furyHigh). 다른 챔피언이면 두 클래스를 뗀다.
+  const furyHigh = ch.championId === 'renekton' && (ch._renekton?.rage || 0) >= 50;
+  if (_hudLast.fury !== (ch.championId === 'renekton')) { mpFill.classList.toggle('fury', ch.championId === 'renekton'); _hudLast.fury = ch.championId === 'renekton'; }
+  if (_hudLast.furyHigh !== furyHigh) { mpFill.classList.toggle('furyHigh', furyHigh); _hudLast.furyHigh = furyHigh; }
   if (ch.championId === 'renekton') {
-    if (_hudLast.mpFlow !== true) { mpFill.classList.add('flow'); _hudLast.mpFlow = true; }
+    if (_hudLast.mpFlow !== false) { mpFill.classList.remove('flow'); _hudLast.mpFlow = false; }
     const rage = Math.max(0, Math.min(100, ch._renekton?.rage || 0));
     const mpWidth = `${rage}%`;
     if (_hudLast.mpWidth !== mpWidth) { mpFill.style.width = mpWidth; _hudLast.mpWidth = mpWidth; }
@@ -91,7 +105,7 @@ function updateBars(ch) {
   } else if (ch.championId === 'sett') {
     if (_hudLast.mpFlow !== true) { mpFill.classList.add('flow'); _hudLast.mpFlow = true; }
     const cd = ch._champData ? ch._champData() : null;
-    const maxFlow = cd ? ch.maxHp * (cd.W.gritMaxHpPercent / 100) : 0;
+    const maxFlow = cd ? ch.maxHp * (settWStats(cd.W).gritMaxHpPercent / 100) : 0;
     const flow = (ch._sett && ch._sett.grit) || 0;
     const mpWidth = maxFlow ? `${(flow / maxFlow) * 100}%` : '0%';
     if (_hudLast.mpWidth !== mpWidth) { mpFill.style.width = mpWidth; _hudLast.mpWidth = mpWidth; }
@@ -106,6 +120,16 @@ function updateBars(ch) {
     const mpTextStr = `${Math.floor(flow)}/100`;
     if (_hudLast.mpText !== mpTextStr) { mpText.textContent = mpTextStr; _hudLast.mpText = mpTextStr; }
     if (resourceLabel && _hudLast.label !== 'FLOW') { resourceLabel.textContent = 'FLOW'; _hudLast.label = 'FLOW'; }
+  } else if (ch.championId === 'mordekaiser') {
+    // 216차: 아래 HUD 자원 칸에도 W 잠재 보호막(원작: 흰 게이지)
+    if (_hudLast.mpFlow !== true) { mpFill.classList.add('flow'); _hudLast.mpFlow = true; }
+    if (_hudLast.noRes !== false) { mpFill.parentElement.classList.remove('no-resource'); _hudLast.noRes = false; }
+    const m = mordeWGauge(ch);
+    const mpWidth = m.max > 0 ? `${Math.max(0, Math.min(100, m.value / m.max * 100))}%` : '0%';
+    if (_hudLast.mpWidth !== mpWidth) { mpFill.style.width = mpWidth; _hudLast.mpWidth = mpWidth; }
+    const mpTextStr = `${Math.round(m.value)} / ${Math.round(m.max)}`;
+    if (_hudLast.mpText !== mpTextStr) { mpText.textContent = mpTextStr; _hudLast.mpText = mpTextStr; }
+    if (resourceLabel && _hudLast.label !== '') { resourceLabel.textContent = ''; _hudLast.label = ''; }
   } else {
     if (_hudLast.mpFlow !== false) { mpFill.classList.remove('flow'); _hudLast.mpFlow = false; }
     const noRes = !(Number(ch.maxMp) > 0); // 117차: 자원 없는 챔피언(가렌 등)은 원작처럼 빈 회색 바(글자 없음)

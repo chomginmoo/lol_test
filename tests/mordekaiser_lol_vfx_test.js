@@ -41,14 +41,24 @@ assert(!/Passive_Hit_Streak/.test(read('src/champions/mordekaiser.js').replace(/
 const wsh = sys.find((v) => /W_Shields$/.test(v.particleName));
 const fes = wsh && wsh.complexEmitterDefinitionData.find((e) => e.emitterName === 'fesnelAdd');
 assert(fes && Math.max(...fes.Color.constantValue.slice(0, 3)) <= 0.41 && fes.reflectionDefinition && fes.reflectionDefinition.fresnel === 0.25, 'W 몸 덮개(fesnelAdd)는 색을 0.4배로 줄인다(168차 엔진 가장자리 감쇠와 함께 옅은 청록 윤기)');
-assert(!/E_Ground_Shockwave/.test(JSON.stringify(sys.filter((v) => v.handAuthored === 1))), '고리 메시용 띠 텍스처(E_Ground_Shockwave)를 판에 깔지 않는다(줄무늬 네모)');
+assert(sys.filter((v) => v.handAuthored === 1).every((v) => (v.complexEmitterDefinitionData || []).every((e) => !/E_Ground_Shockwave/.test(e.texture || '') || (e.primitive && e.primitive.mMesh))), '고리 메시용 띠 텍스처(E_Ground_Shockwave)는 메시(216차 구덩이 벽)에만 - 판에 깔지 않는다(줄무늬 네모)');
 const eaoe = sys.find((v) => v.particleName === 'Mordekaiser_Base_E_aoe');
-assert(eaoe && eaoe.complexEmitterDefinitionData.some((e) => e.emitterName === 'Claws') && !eaoe.complexEmitterDefinitionData.some((e) => e.emitterName === 'Web'), 'E 구덩이: 먼 끝 손 있음, 네모 판이 보이던 어두운 그물 없음');
+assert(eaoe && eaoe.complexEmitterDefinitionData.some((e) => e.emitterName === 'HandRise1') && !eaoe.complexEmitterDefinitionData.some((e) => e.emitterName === 'Web'), 'E 구덩이: 먼 끝 손 있음, 네모 판이 보이던 어두운 그물 없음');
 assert(/'Mordekaiser_Base_Q_Charge_Body', 'unit'/.test(read('src/champions/mordekaiser.js')), 'Q: 내려찍기 직전 몸을 감싸는 초록 구');
+// 208차: Q·E 움직임을 공식 영상에 맞췄다
+const sysOf = (n) => sys.find((v) => v.particleName === n);
+const emOf = (n, e) => (sysOf(n) || { complexEmitterDefinitionData: [] }).complexEmitterDefinitionData.find((x) => x.emitterName === e);
+assert(sysOf('Mordekaiser_Base_Q_Swing') && /'Mordekaiser_Base_Q_Swing', 'bone', \{ bone: 'Buffbone_Glb_Mace_Loc'/.test(read('src/champions/mordekaiser.js')), 'Q: 철퇴를 따라 내려오는 휘두름 자국(철퇴 뼈)');
+assert(emOf('Mordekaiser_Base_Q_Impact', 'Spikes') && emOf('Mordekaiser_Base_Q_Impact', 'Flash').birthScale0.constantValue[0] <= 100, 'Q 내려찍기: 둥근 섬광은 작게, 세운 별 빛살');
+assert(emOf('Mordekaiser_Base_E_aoe', 'Glow').particleLifetime.constantValue <= 0.75 && emOf('Mordekaiser_Base_E_aoe', 'Glow').scale0 && emOf('Mordekaiser_Base_E_aoe', 'HandCurl1').timeBeforeFirstEmission >= 0.3 && emOf('Mordekaiser_Base_E_aoe', 'HandRise1').timeBeforeFirstEmission < emOf('Mordekaiser_Base_E_aoe', 'HandCurl1').timeBeforeFirstEmission,
+  'E 구덩이: 길이 방향으로 펼쳐지고 끌어당길 때 사라진다, 손은 0.3초 뒤에 움켜쥔다');
+assert(sysOf('Mordekaiser_Base_E_Cast_Orb') && emOf('Mordekaiser_Base_E_Spirit', 'Claw') && !emOf('Mordekaiser_Base_E_Spirit', 'Head'), 'E: 손에서 나가는 구슬, 끌어당길 때 바닥을 쓸고 오는 손톱');
+assert(/duration: 0\.25, elapsed: 0 \}; \/\/ 208차/.test(read('src/champions/mordekaiser.js')), 'E 끌어당기기 0.25초(공식 영상)');
+assert(/continueIdle: true/.test(read('src/champions/champion_ability_database.js')) && /group\.continueIdle/.test(read('src/core/character_controller.js')), 'E: 멈춰 있으면 Spell3_Cast를 끝까지(잡아당기는 동작)');
 // 스킬 코드: 원작 형식이 있으면 예전 단순 이펙트를 건너뛰고, 끝·죽음·챔피언 교체 때 끈다
 const morde = read('src/champions/mordekaiser.js');
-assert(/_mordeLolStopAll/.test(morde) && /_mordeLolStopAll/.test(read('src/core/controller_lifecycle.js')) && /_mordeLolStopAll/.test(read('src/core/character_controller.js')), '죽음·챔피언 교체 때 남는 오라를 끈다');
-assert(/mordeLolVfxTick\(this\)/.test(read('src/core/character_controller.js')), '애니메이션 이벤트를 매 프레임 확인한다');
+assert(/_mordeLolStopAll/.test(morde) && /onDeath\(c\) \{[\s\S]{0,500}c\._mordeLolStopAll\(\)/.test(morde) && /_mordeLolStopAll/.test(read('src/core/character_controller.js')), '죽음·챔피언 교체 때 남는 오라를 끈다');
+assert(/CHAMPION_CONTROLLER_HOOKS\.mordekaiser = \{[\s\S]{0,900}mordeLolVfxTick\(c\)/.test(read('src/champions/mordekaiser.js')), '애니메이션 이벤트를 매 프레임 확인한다');
 const rt = read('src/champions/mordekaiser_lol_vfx.js');
 assert(/mordeLolFx\(c, name, 'bone', \{ bone \}\)/.test(rt), '애니메이션 이벤트는 원작 뼈에 붙는다');
 // 빌드 목록·온라인 복제

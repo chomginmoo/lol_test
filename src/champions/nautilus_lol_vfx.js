@@ -65,6 +65,7 @@ function nautLolFx(c, name, at = 'unit', opts = {}) {
       const b = /^(true_world|root)$|ground_loc|layout_loc/i.test(opts.bone || '') ? null : nautLolBone(c, opts.bone);
       attach = b || (() => ({ position: c.root.position, quaternion: c.root.quaternion }));
       attachModel = c.model || null;
+      visible = () => c.root.visible !== false; // 171차: 수풀·전장의 안개로 노틸러스가 안 보이면 눈빛·휘두름 궤적도 그리지 않는다
     } else if (at === 'path') {
       const start = (opts.position || c.root.position).clone(), q = _nautLolDirQuat(opts.dir, c.root.quaternion), d = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
       const v = opts.speed || lolRangeToWorld(2000), len = opts.length || lolRangeToWorld(1100), t0 = performance.now(), p = new THREE.Vector3();
@@ -92,7 +93,7 @@ function nautLolFx(c, name, at = 'unit', opts = {}) {
     if (!boundObject && (at === 'unit' || at === 'model') && !u._meshEntry) boundObject = u.isMinion ? { size: 90, height: 90 } : { size: 130, height: 130 };
     const target = opts.beam === 'hand' ? () => nautLolHandPos(c) : null;
     const s = sys = lolVfx.spawn(name, { attach, position, quaternion, visible, attachModel, groundY: c.root.position.y, scale: opts.scale, boundObject, target });
-    if (s && opts.stopAfter > 0) c._champTimeout(() => s.stop(false), opts.stopAfter * 1000);
+    if (s && opts.stopAfter > 0) c._champTimeout(() => { s.stop(false); if (opts.key && c._nautLolKeyed && c._nautLolKeyed[opts.key] === s) delete c._nautLolKeyed[opts.key]; }, opts.stopAfter * 1000); // 204차: 저절로 꺼진 이펙트의 이름표도 지운다
     if (s && opts.key) { const m = c._nautLolKeyed || (c._nautLolKeyed = {}); if (m[opts.key] && m[opts.key] !== s) m[opts.key].stop(false); m[opts.key] = s; }
     return s;
   } catch (err) { console.error('[Nautilus VFX] 이펙트 오류(무시):', name, err); return null; }
@@ -157,7 +158,7 @@ const nautilusLolFxNet = {
     if (!nautLolVfxActive()) { nautLolVfxLoad().then((ok) => { if (ok) nautLolFx(c, name, at, opts); }); return null; } // 참가자 쪽은 처음 받을 때 읽는다
     return nautLolFx(c, name, at, opts) ? true : null;
   },
-  stop(c, key, hard = false) { const m = c && c._nautLolKeyed; if (!m || !m[key]) return; m[key].stop(!!hard); m[key] = null; },
+  stop(c, key, hard = false) { const m = c && c._nautLolKeyed; if (!m || !m[key]) return; m[key].stop(!!hard); delete m[key]; },
   anchor(c, hide) { if (c) nautLolHideHeldAnchor(c, !!hide); return true; },
 };
 // 원작 형식 이펙트를 냈으면 true(단순 이펙트는 건너뛴다)

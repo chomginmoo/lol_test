@@ -74,7 +74,7 @@ CharacterController.prototype._ezrealCastQ = function(mouseWorldPoint, free = fa
   const qProj = projectiles.spawn({
     from: origin, speed: lolRangeToWorld(q.missileSpeed || 2000), damage: 0,
     color: 0x8fe3ff, realmId: this.realmId,
-    line: { dir, maxDist: worldRange, halfWidth, onMiss: () => debugSkillMiss('Ezreal Q', 'no target in line') },
+    line: { dir, maxDist: worldRange, halfWidth, filter: (u) => !ezrealIsStructure(u), onMiss: () => debugSkillMiss('Ezreal Q', 'no target in line') }, // 212차: 구조물은 맞히지 않는다(원작 - 예전엔 포탑에 막혔다)
     onHit: (t) => {
       applyDamage(t, { rawDamage: raw, damageType: DAMAGE_TYPE.PHYSICAL, isCritical: false, critMultiplier: 1, source: this });
       // 91차: 원작 Q는 적중 시 효과를 적용하고 주문 검(광휘의 검 계열)도 발동한다(룬의 평타 효과는 제외).
@@ -181,6 +181,8 @@ CharacterController.prototype._ezrealCastW = function(mouseWorldPoint, free = fa
 
 // W가 반응하는 대상 - 원작 정수의 흐름처럼 미니언/일반 몬스터는 통과하고 챔피언(이 뷰어에선 더미)·포탑·억제기·넥서스에만
 // 반응한다(에픽 몬스터는 이 뷰어에 별도 시스템이 없어 제외). 직선 스킬샷 투사체의 filter로 쓴다(45차).
+// 212차: 구조물(포탑·억제기·넥서스) - Q·E·R은 맞히지 못한다(W 표식만 붙는다).
+function ezrealIsStructure(u) { return !!(u && (u.isStructure || u.isTurret || u.isInhibitor || u.isNexus)); }
 CharacterController.prototype._ezrealWCanHit = function(u) {
   return !!u && !u.isMinion && !!(u.isChampion || u.isTurret || u.isInhibitor || u.isNexus);
 };
@@ -233,7 +235,8 @@ CharacterController.prototype._ezrealCastE = function(mouseWorldPoint, free = fa
 
   const worldRange = lolRangeToWorld(e.range);
   const dist = Math.min(rawDist || worldRange, worldRange);
-  const blinkOffset = dir.clone().multiplyScalar(dist); // 시전 중 밀려나도 시전 끝 위치 기준으로 순간이동(PC 위키)
+  // 212차(위키): 시전 중 밀려나면 새 위치에서 "찍은 자리" 쪽으로 다시 잰다(최대 475를 넘지 않는다). 예전엔 처음 잰 이동량을 그대로 더했다.
+  const blinkGoal = this.root.position.clone().addScaledVector(dir, dist);
 
   this._clearActionTimers();
   this.currentActionKey = 'ezrealE'; this.currentPhase = 'ACTIVE'; this.phaseCancelable = false;
@@ -245,7 +248,9 @@ CharacterController.prototype._ezrealCastE = function(mouseWorldPoint, free = fa
   // 버그 수정: 예전엔 즉시 순간이동했다 - PC 위키 시전 시간 0.25초 뒤 순간이동 + 유도탄.
   const __fire = () => {
   _ezLolPlay(this, 'Ezreal_Base_E_cas', 'fixed', { position: this.root.position.clone() }); // 162차: 출발 자리 반짝이
-  const blinkPos = this.root.position.clone().add(blinkOffset);
+  const toGoal = blinkGoal.clone().sub(this.root.position).setY(0);
+  const gLen = toGoal.length();
+  const blinkPos = gLen > 1e-6 ? this.root.position.clone().addScaledVector(toGoal.divideScalar(gLen), Math.min(gLen, worldRange)) : this.root.position.clone();
   // 28차: 벽·맵 밖을 찍으면 그 안으로 들어가 갇히지 않게 가장 가까운 이동 가능 지점으로 당긴다(죽음의 세계 경계 포함).
   if (typeof constrainUnitPosition === 'function') constrainUnitPosition(this, blinkPos);
   this.root.position.copy(blinkPos);
@@ -254,7 +259,8 @@ CharacterController.prototype._ezrealCastE = function(mouseWorldPoint, free = fa
   const boltRange = lolRangeToWorld(e.boltRange || (e.range * 2));
   let best = null; let bestScore = Infinity;
   for (const u of getAllEnemyUnits()) {
-    if (!u || u.hp <= 0) continue;
+    if (!u || u.hp <= 0 || u.isWard || u.isUntargetable || ezrealIsStructure(u)) continue; // 212차: 구조물·와드는 노리지 않는다(예전엔 가까운 포탑에 쐈다)
+    if (typeof canRealmInteract === 'function' && !canRealmInteract(this, u)) continue;
     const d = getHorizontalDistance(getWorldPosition(u), this.root.position);
     if (d > boltRange) continue;
     const prioritized = this._ezreal.markTarget === u && performance.now() < this._ezreal.markExpiresAt;
@@ -265,6 +271,8 @@ CharacterController.prototype._ezrealCastE = function(mouseWorldPoint, free = fa
     const lvl = Math.max(1, this.skillLevels.E || 1);
     const raw = skillVal(e.damageByLevel, lvl) + (e.bonusAdRatio || 0) * this._getBonusAD() + (e.apRatio || 0) * (this.stats.abilityPower || 0);
     const from = this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0));
+    // 212차(위키): 쏘는 순간 대상을 1초 드러낸다
+    if (typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealUnit) visionSystem.revealUnit(best, e.revealSec || 1, this.team);
     const eProj = projectiles.spawn({
       from, target: best, speed: lolRangeToWorld(2000), damage: 0, // 80차: 유도탄 속도 2600 → 2000(PC 위키)
       // 정정(레퍼런스 영상 ability_0081_E1.webm 프레임 대조): 실제 비전
@@ -329,6 +337,13 @@ CharacterController.prototype._ezrealCastR = function(mouseWorldPoint, free = fa
     if (this.currentActionKey !== 'ezrealR') return;
     this.currentPhase = 'ACTIVE';
     const origin = this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0));
+    // 213차: 탄은 활을 쥔 왼손(l_gauntlet)에서 나온다 - 손 위치를 조준선 위로 옮긴 자리(옆으로 비켜 쏘지 않게)
+    const hand = typeof ezrealLolBone === 'function' ? ezrealLolBone(this, 'l_gauntlet') : null;
+    if (hand) {
+      const hp = hand.getWorldPosition(new THREE.Vector3());
+      const along = Math.max(0, (hp.x - this.root.position.x) * dir.x + (hp.z - this.root.position.z) * dir.z);
+      origin.set(this.root.position.x + dir.x * along, hp.y, this.root.position.z + dir.z * along);
+    }
     // 정정(레퍼런스 영상 ability_0081_R1.webm 프레임 대조): 발사 지점에
     // 챔피언 공용 궁극기 이펙트(_ultimateBurst - 자주색 원, 0xc9a4ff)만
     // 뜨고 있었는데, 실제 정조준 일격은 화면을 가로지르는 금색 광선이라
@@ -341,6 +356,7 @@ CharacterController.prototype._ezrealCastR = function(mouseWorldPoint, free = fa
     const rMax = lolRangeToWorld(r.range || 20000), rSpeed = lolRangeToWorld(r.missileSpeed || 2000);
     const rLol = _ezLolPlay(this, 'Ezreal_Base_R_mis', 'path', { position: origin.clone(), dir, speed: rSpeed, length: rMax, stopAfter: rMax / Math.max(1e-6, rSpeed) });
     if (!rLol) vfx.spawn('hit', origin.clone(), undefined, { color: 0xfff08a });
+    else _ezLolPlay(this, 'Ezreal_Base_R_launch', 'fixed', { position: origin.clone(), dir }); // 213차: 발사 섬광(공식 R1 영상 1초) - 왼손 자리
     this._ezreal.rTravel = {
       dir: dir.clone(), pos: origin.clone(),
       maxDist: lolRangeToWorld(r.range || 20000),
@@ -383,7 +399,7 @@ CharacterController.prototype._ezrealTickRTravel = function(dt) {
   const baseDmg = skillVal(r.damageByLevel, lvl) + (r.bonusAdRatio || 0) * this._getBonusAD() + (r.apRatio || 0) * (this.stats.abilityPower || 0);
   const minionDmg = r.minionDamageByLevel ? skillVal(r.minionDamageByLevel, lvl) + (r.minionBonusAdRatio || 0) * this._getBonusAD() + (r.minionApRatio || 0) * (this.stats.abilityPower || 0) : null;
   for (const u of getAllEnemyUnits()) {
-    if (!u || u.hp <= 0 || travel.hitSet.has(u)) continue;
+    if (!u || u.hp <= 0 || travel.hitSet.has(u) || u.isWard || ezrealIsStructure(u)) continue; // 212차: 구조물·와드는 맞히지 않는다
     if (isInSweptCircle(u, segFrom, travel.pos, travel.halfWidth)) {
       travel.hitSet.add(u);
       // PC 판 정조준 일격은 맞힌 수에 따른 감소가 없다(미니언/일반 몬스터만 50%) - 예전 "대상마다 10% 감소"는 제거.
@@ -425,4 +441,26 @@ CharacterController.prototype._ezrealBasicAttackFx = function(proj, crit) {
   if (!proj || !_ezLolProjectile(this, proj, crit ? 'Ezreal_Base_BA_crit_mis' : 'Ezreal_Base_BA_mis')) return;
   const onHit = proj.onHit, self = this;
   proj.onHit = function(t) { const r = onHit ? onHit.apply(this, arguments) : undefined; if (t) _ezLolPlay(self, crit ? 'Ezreal_Base_BA_crit_tar' : 'Ezreal_Base_BA_tar', 'fixed', { position: _ezHitPos(t) }); return r; };
+};
+
+// ---------------- 195차: 공용 평타 파일(controller_combat.js)에서 옮겨 온 코드 ----------------
+// 공용 평타 흐름 안의 동작(controller_combat.js CHAMPION_ATTACK_HOOKS 설명 참고).
+CHAMPION_ATTACK_HOOKS.ezreal = {
+  // 기본 공격이 W(정수의 흐름) 표식 대상을 맞히면 표식이 터진다(마나 환불은 스킬로 터뜨렸을 때만).
+  onHit(c, target) { c._ezrealDetonateMark(target, 'attack'); },
+  onStructureHit(c, target) { c._ezrealDetonateMark(target, 'attack'); }, // 91차: 구조물의 W 표식도 평타로 터진다
+  attackProjectileFx(c, proj, crit) { if (typeof c._ezrealBasicAttackFx === 'function') c._ezrealBasicAttackFx(proj, crit); }, // 162차
+};
+
+// 196차: 캐릭터 본체(character_controller.js) 안의 이즈리얼 동작(CHAMPION_CONTROLLER_HOOKS 설명 참고).
+CHAMPION_CONTROLLER_HOOKS.ezreal = {
+  update(c, dt) { c._ezrealUpdate(dt); },
+};
+
+// ---------------- 200차: 행동 데이터(action_timing.js buildActionData)에서 옮겨 온 클립 선택 ----------------
+// 버그 수정("이즈리얼 평타·이동 모션이 이상하다"): GLB에 진짜 평타(Attack1a/Attack2a) 외에 Ezreal_Attack4.anm 같은 여분 클립이 있어
+// 존재하지 않는 3번째 평타 자리에 들어갔고, 이동은 Run_To_Idle(전환 클립)이 Run_Normal보다 먼저 뽑혔다. DB에 확인해 둔 이름으로 고정한다.
+CHAMPION_ACTION_DATA_HOOKS.ezreal = {
+  attackClips(resolver) { const v = actionDbClips('ezreal', 'attackAnimationNames', resolver); return v.length ? v : null; },
+  adjust(data, resolver) { pinDbIdleMove(data, 'ezreal', resolver); },
 };

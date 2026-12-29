@@ -3,16 +3,17 @@
 //  B) 상대 챔피언 걷기(방장이 왕복): 참가자 화면에서 멈칫(속도 30% 미만)·튐(250% 초과) 프레임 비율, 걷기/대기 동작 어긋남
 //  C) 걷는 중 둔화·기절(풀리면 기억한 이동을 이어 감)
 //  D) 미니언 공격(추격 → 평타)
-// 사용법: THREE_DIR=<three package> E2E_HIDE_MAP=1 [LAG=60] [JITTER=0] node tools/e2e_glb/qa_online_feel.js
+// 사용법: THREE_DIR=<three package> E2E_HIDE_MAP=1 [LAG=60] [JITTER=0] [LOSS=0] node tools/e2e_glb/qa_online_feel.js
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const path = require('path');
 const startServer = require('./server.js');
 const { createRelayServer } = require(path.resolve(__dirname, '../../server/relay.js'));
 const LAG = Number(process.env.LAG || 60);
 const JITTER = Number(process.env.JITTER || 0); // 105차: 흔들리는 와이파이(relay.js jitterMs)
+const LOSS = Number(process.env.LOSS || 0); // 236차: 패킷 손실 %(relay.js lossPct - 다시 보내는 동안 뒤 메시지도 기다림)
 (async () => {
   const srv = await startServer(); const port = srv.address().port;
-  const relay = createRelayServer({ lagMs: LAG, jitterMs: JITTER }); await new Promise((r) => relay.listen(0, '127.0.0.1', r));
+  const relay = createRelayServer({ lagMs: LAG, jitterMs: JITTER, lossPct: LOSS }); await new Promise((r) => relay.listen(0, '127.0.0.1', r));
   const wsUrl = `ws://127.0.0.1:${relay.address().port}/ws`;
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const errors = [];
@@ -27,7 +28,7 @@ const JITTER = Number(process.env.JITTER || 0); // 105차: 흔들리는 와이�
     return page;
   };
   const host = await open('garen', 'host'), guest = await open('ashe', 'guest');
-  const r = { lag: LAG, jitter: JITTER }, fails = [];
+  const r = { lag: LAG, jitter: JITTER, loss: LOSS }, fails = [];
   const check = (name, ok) => { r[name] = !!ok; if (!ok) fails.push(name); };
   const realWait = (p, ms) => p.evaluate((ms) => window.__e2e.realWait(ms), ms);
   await host.evaluate((u) => window.netHostCreateRoom(u, '방장'), wsUrl);
@@ -182,7 +183,9 @@ const JITTER = Number(process.env.JITTER || 0); // 105차: 흔들리는 와이�
     if (sp < hostMs * 0.3) stall++; else if (sp > hostMs * 2.5) jump++;
   }
   r.B = { hostMs: Math.round(hostMs), movingFrames: moving, stall, jump, stallPct: moving ? Math.round(stall / moving * 100) : null, anim: animMismatch(FB, 'hx', 'hz', 'hc') };
+  { const dl = FB.map((f) => f.dl).filter(Number.isFinite).sort((a, b) => a - b); r.B.delay = dl.length ? { mean: Math.round(dl.reduce((a, b) => a + b, 0) / dl.length), p90: dl[Math.floor(dl.length * 0.9)], max: dl[dl.length - 1] } : null; } // 237차: 보간 지연
   if (process.env.DUMP) r.dumpB = FB.slice(0, 80).map((f, i) => i ? [Math.round(Math.hypot(f.hx - FB[i - 1].hx, f.hz - FB[i - 1].hz) / L1 / ((f.t - FB[i - 1].t) / 1000)), Math.round(f.t - FB[i - 1].t), f.dl, f.ro, f.ns, f.rn - f.ro - f.lt, f.hc] : null);
+  if (process.env.JBDUMP) r.jb = await guest.evaluate(() => { const w = window.netState.jb || []; let b = Infinity; for (const x of w) b = Math.min(b, x.lat); const late = w.map((x) => Math.round(x.lat - b)).sort((a, c) => a - c); const iv = []; for (let i = 1; i < w.length; i++) iv.push(Math.round(w[i].t - w[i - 1].t)); iv.sort((a, c) => a - c); const q = (a, p) => a[Math.min(a.length - 1, Math.floor(a.length * p))]; return { n: w.length, late50: q(late, 0.5), late90: q(late, 0.9), iv50: q(iv, 0.5), iv90: q(iv, 0.9), fps: window.__e2e.fps && window.__e2e.fps() }; });
   r.errors = errors;
   // 판정(원작 기준 "깔끔함"): 순간 이동 없음, 멈춘 뒤 방장 자리와 거의 같음, 상대 걷기가 멈칫·튀지 않음, 동작이 이동과 맞음
   check('own walk: no teleports/snaps while walking (incl. map edge, minion wave)', r.A.jumps === 0 && r.A.snaps === 0);

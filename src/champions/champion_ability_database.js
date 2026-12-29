@@ -188,7 +188,8 @@ const championAbilityDatabase = {
       animationNames: ['Spell3_Cast.anm'], moveAnimationNames: ['Spell3_Cast_Walk.anm'],
       animationPatterns: [/spell3/i, /death.?s?[_ ]?grasp/i],
       subStateAnimationNames: { W: { idle: ['Spell3_Cast_from_Spell2.anm'], move: ['Spell3_Cast_Walk_from_Spell2.anm'] } },
-      exitClips: { base: { idle: 'Spell3_Cast_to_Idle.anm', move: 'Spell3_Cast_Walk_to_Run.anm' } },
+      // 208차: 멈춰 있으면 Spell3_Cast를 끝까지 튼다(0.8초 잡아당기기 → 대기 복귀, 공식 E1 영상). 이동 중이면 예전처럼 종료 클립
+      exitClips: { base: { idle: 'Spell3_Cast_to_Idle.anm', move: 'Spell3_Cast_Walk_to_Run.anm', continueIdle: true } },
     },
     R: {
       animationNames: ['Spell4'], animationPatterns: [/spell4/i, /realm[_ ]?of[_ ]?death/i],
@@ -307,6 +308,62 @@ const championAbilityDatabase = {
     W: { animationNames: ['Spell2'], animationPatterns: [/^spell2$/i] },
     E: { animationNames: ['Spell3'], animationPatterns: [/^spell3$/i], dashClip: 'Spell3_Dash', hitClip: 'Spell3_Hit' },
     R: { animationNames: ['Spell4'], animationPatterns: [/^spell4$/i], chargeClip: 'Spell4_Charge', hitClip: 'Spell4_Hit' },
+  },
+  // 175차: 블리츠크랭크.glb(18클립, 사용자 제공). 게임 데이터: Q Spell1(로켓 손), W Spell2, E 강화 평타 Spell3(PowerFistAttack), R Spell4.
+  blitzcrank: {
+    idleAnimationNames: ['Idle1'],
+    moveAnimationNames: ['Run'],
+    attackAnimationNames: ['Attack1', 'Attack2'],
+    Q: { animationNames: ['Spell1'], animationPatterns: [/^spell1$/i] },
+    W: { animationNames: ['Spell2'], animationPatterns: [/^spell2$/i] },
+    E: { animationNames: ['Spell3'], animationPatterns: [/^spell3$/i], empoweredAttackClips: ['Spell3'] },
+    R: { animationNames: ['Spell4'], animationPatterns: [/^spell4$/i] },
+  },
+  // 181차: 리산드라.glb(43클립, 사용자 제공). 게임 데이터: Q Spell1, W Spell2(=Spell2_BASE + Spell2_ICE, GLB 이름 Lissandra_Spell2.anm),
+  // E Spell3(재사용 순간이동 Spell3_Port), R 적에게 Spell4·자신에게 Spell4_Self. 대기·달리기는 Idle1_Base·Run_Base.
+  // 185차: olaf.glb(19클립, 사용자 제공). 게임 데이터: Q Spell1, W Spell2(게임 데이터 이름은 Spell4지만 GLB에선 Spell2가 W 동작), E Spell3, R Spell4.
+  olaf: {
+    idleAnimationNames: ['Idle1'],
+    moveAnimationNames: ['Run'],
+    attackAnimationNames: ['Attack1', 'Attack2', 'Attack3'],
+    Q: { animationNames: ['Spell1'], animationPatterns: [/^spell1$/i] },
+    W: { animationNames: ['Spell2'], animationPatterns: [/^spell2$/i] },
+    E: { animationNames: ['Spell3'], animationPatterns: [/^spell3$/i] },
+    R: { animationNames: ['Spell4'], animationPatterns: [/^spell4$/i] },
+  },
+  lissandra: {
+    idleAnimationNames: ['Idle1_Base'],
+    moveAnimationNames: ['Run_Base'],
+    attackAnimationNames: ['Attack1', 'Attack2'],
+    Q: { animationNames: ['Spell1'], animationPatterns: [/^spell1$/i] },
+    W: { animationNames: ['Lissandra_Spell2.anm', 'Spell2_ICE'], animationPatterns: [/spell2/i] },
+    E: { animationNames: ['Spell3'], animationPatterns: [/^spell3$/i] },
+    R: { animationNames: ['Spell4', 'Spell4_Self'], animationPatterns: [/^spell4/i] },
+  },
+  // 186차: 오공 wukong.glb(19클립, 사용자 제공). 192차: 게임 데이터(monkeyking.bin 스킬별 mAnimationName)로 확인해 고쳤다 -
+  // Q 강화 평타 Crit(MonkeyKingQAttack), W Crit(MonkeyKingDecoy), 치명타 평타 Spell3(MonkeyKingCritAttack - action_timing.js),
+  // R 끝 Spell2(SpinToWinLeave). R 시전(SpinToWin)도 데이터상 Spell3이지만 시전 시간이 없는 2초 회전이라, 반복 클립(mFlags 2) 중 회전 동작인 Spell4를 반복한다.
+  // E(근두운)는 데이터에 동작 이름이 없다 - 반복 클립 Spell1(구름을 탄 듯한 앞으로 숙인 자세)을 돌진 동안 쓴다[추정].
+  wukong: {
+    idleAnimationNames: ['Idle1'],
+    moveAnimationNames: ['Run'],
+    attackAnimationNames: ['Attack1', 'Attack2'],
+    Q: { animationNames: ['Crit'], animationPatterns: [/^crit$/i], empoweredAttackClips: ['Crit'] },
+    W: { animationNames: ['Crit'], animationPatterns: [/^crit$/i] },
+    E: { animationNames: ['Spell1'], animationPatterns: [/^spell1$/i] },
+    R: { animationNames: ['Spell4'], animationPatterns: [/^spell4$/i], substateLocomotion: { moveClips: ['Spell4'], idleClips: ['Spell4'] } },
+  },
+  // 260차: 다이애나 diana.glb(26클립, 사용자 제공). 게임 데이터(diana.bin 스킬별 mAnimationName): 평타 Attack1·2·3(DianaBasicAttack·2·3),
+  // Q Spell1(DianaQ), W Spell2(DianaOrbs), R Spell3(DianaR). E(DianaTeleport)는 데이터에 동작 이름이 없다 - 짧은 돌진 클립 Spell4(0.24초)를 쓴다[추정:
+  // 예전 다이애나의 R(돌진)이 Spell4였고 개편 때 E와 R이 자리를 바꿨다 - 그림으로 확인]. Channel·Channel_Wndup은 R이 아니다(R은 0.25초 시전).
+  diana: {
+    idleAnimationNames: ['Idle1'],
+    moveAnimationNames: ['Run_Base'],
+    attackAnimationNames: ['Attack1', 'Attack2', 'Attack3'],
+    Q: { animationNames: ['Spell1'], animationPatterns: [/^spell1$/i] },
+    W: { animationNames: ['Spell2'], animationPatterns: [/^spell2$/i] },
+    E: { animationNames: ['Spell4'], animationPatterns: [/^spell4$/i] },
+    R: { animationNames: ['Spell3'], animationPatterns: [/^spell3$/i] },
   },
   rammus: {
     idleAnimationNames: ['Idle1'],
@@ -505,3 +562,25 @@ const championAbilityDatabase = {
   },
 };
 
+// 200차(코드 정리 7단계): 행동 데이터(action_timing.js buildActionData) 안의 챔피언별 클립 선택 연결 지점. 예전엔 그 파일에
+// "if (abilityResolver.championId === 'x') ..."가 32줄 있었다. 이제 각 챔피언 파일 끝에서
+// CHAMPION_ACTION_DATA_HOOKS.<챔피언 id> = { ... }로 필요한 것만 등록한다(등록이 없으면 자동 채점 결과).
+// 챔피언 파일보다 먼저 읽히고 이 DB를 쓰는 도우미라 여기에 둔다.
+//   attackClips(resolver) → 이름 목록|null   평타 클립 후보(전환·여분 클립 제외). null이면 자동 채점 그대로
+//   handClips(resolver) → { left, right }     왼손·오른손 평타 클립(기본 Attack1_Hit/Attack2_Hit)
+//   singleClipAttackKeys: ['attack1', ...]    폴백 후보 없이 클립 1개만 쓰는 평타 칸
+//   afterAttacks(data, attackVariants)        평타 칸을 다 만든 뒤(기록용)
+//   qDirectionalClips(dirKey) → 이름 목록     방향별 Q 클립
+//   adjust(data, resolver)                    Q·W·E·R까지 만든 뒤, 대기·이동 기본값과 스킬 타이밍 데이터 적용 전
+// 공용 도우미: actionDbClips(id, 칸, resolver) - champion_ability_database의 이름 중 GLB에 실제로 있는 것.
+//            pinDbIdleMove(data, id, resolver) - DB의 첫 대기·이동 클립이 GLB에 있으면 그것으로 고정.
+const CHAMPION_ACTION_DATA_HOOKS = {};
+const NO_ACTION_DATA_HOOKS = Object.freeze({});
+function actionDbClips(id, field, resolver) {
+  return ((championAbilityDatabase[id] && championAbilityDatabase[id][field]) || []).filter((n) => resolver.clipByName(n));
+}
+function pinDbIdleMove(data, id, resolver) {
+  const db = championAbilityDatabase[id];
+  if (resolver.clipByName(db.idleAnimationNames?.[0])) data.idle = { clips: [db.idleAnimationNames[0]] };
+  if (resolver.clipByName(db.moveAnimationNames?.[0])) data.move = { clips: [db.moveAnimationNames[0]] };
+}

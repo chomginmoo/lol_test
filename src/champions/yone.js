@@ -1071,3 +1071,48 @@ CharacterController.prototype._yoneTick = function(dt) {
   // 치명타 확률/초과분 추가 공격력은 recomputeStats()의 공용 "의지" 처리로 옮겼다
   // (예전엔 매 프레임 치명타 확률 100% 강제 + 매 프레임 recomputeStats 호출).
 };
+
+// ---------------- 195차: 공용 평타 파일(controller_combat.js)에서 옮겨 온 코드 ----------------
+// 공용 평타 흐름 안의 동작(controller_combat.js CHAMPION_ATTACK_HOOKS 설명 참고).
+CHAMPION_ATTACK_HOOKS.yone = {
+  // 패시브(사냥꾼의 길): 평타가 강철 검/아자카나의 검을 번갈아 쓴다. 이번 스윙이 아자카나 차례인지 확정하고 다음 차례로 넘긴다.
+  // 122차: 원작 평타 적중 파티클 - 실제 치명타 결과·검 차례(강철 01 / 아자카나 02)대로.
+  onAttackRelease(c, target, willCrit) {
+    const azakana = c._yoneIsAzakanaSwing();
+    c._yoneAdvanceSwordState();
+    if (typeof c._yoneFxPlay === 'function' && target) { c._yoneBaN = (c._yoneBaN || 0) + 1; c._yoneFxPlay('baSlash', { azakana: !!azakana, n: c._yoneBaN }); c._yoneFxPlay('baHit', getWorldPosition(target).clone(), { crit: !!willCrit, azakana: !!azakana }); }
+    return { azakana };
+  },
+  // 정신체(E) 중에는 강철 검(일반) 평타 피해도 표식에 쌓인다 - 예전엔 아자카나 평타만 기록돼 일반 평타 피해가 표식에서 빠졌다.
+  meleeDealt(c, target, dealt) { c._yoneRecordMark(target, dealt); },
+};
+
+// 196차: 캐릭터 본체(character_controller.js) 안의 요네 동작(CHAMPION_CONTROLLER_HOOKS 설명 참고).
+CHAMPION_CONTROLLER_HOOKS.yone = {
+  // 사냥꾼의 길(치명타 확률 2배 + 초과분 공격력 환산 + 치명타 피해 감소). 야스오와 달리 이동 누적 보호막은 없다.
+  setupAfterStats(c) { c._applyPassiveCritDamage(); c.mp = 0; },
+  adjustCrit(c) { c._applyIntentCrit(); },
+  update(c, dt) { c._yoneTick(dt); },
+  onDeath(c) { // 197차에 사망 처리(controller_lifecycle.js)에서 옮겼다: E(영혼 해방) 중 사망
+    if (c._yone && c._yone.eSpirit) {
+      c._yoneCleanupSpiritVisuals();
+      c._yone.eSpirit = null;
+      c.isUntargetable = false;
+    }
+  },
+};
+
+// ---------------- 200차: 행동 데이터(action_timing.js buildActionData)에서 옮겨 온 클립 선택 ----------------
+// 버그 수정("평타 모션이 한 개만 나온다"): GLB에 Attack1~Attack4가 있지만(야스오와 같은 이름), 자동 채점은 이름에 "attack"이
+// 들어간 클립(Attack1_ToIdle, Yone_Attacks_Fast01~04.anm 등 20개 가까이)을 같은 점수로 묶고 GLB 순서로 정렬해, 1번 평타가 Attack2가
+// 되고 Attack4는 순환에서 빠졌다. 정확한 4개만 쓴다.
+// 46차: 자동 채점이 이동/대기 목록에 전환 클립(…toWalk, …toRun, …toIdle 등)까지 넣어, Q 쓰고 이동하면 Yone_Spell1A_toWalk01이
+// 이동 내내 유지됐다. 실제 반복 클립만 쓴다 - 전환 클립은 각 스킬이 1회성으로 재생.
+CHAMPION_ACTION_DATA_HOOKS.yone = {
+  attackClips(resolver) { return ['Attack1', 'Attack2', 'Attack3', 'Attack4'].filter((n) => resolver.clipByName(n)); },
+  adjust(data, resolver) {
+    const mv = ['Run_Base', 'Yone_Run01.anm'].filter((n) => resolver.clipByName(n));
+    if (mv.length) data.move = { clips: mv };
+    if (resolver.clipByName('Idle1_Base')) data.idle = { clips: ['Idle1_Base'] };
+  },
+};

@@ -419,7 +419,20 @@ function getGroundPoint(clientX, clientY) {
   mouseNDC.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(mouseNDC, camera);
   const hits = raycaster.intersectObject(ground, false);
-  return hits.length ? hits[0].point : null;
+  if (!hits.length) return null;
+  const pt = hits[0].point;
+  // 256차: 협곡 우물 단상(바닥보다 솟은 걷는 면)에서는 화면 광선이 단상 윗면과 만나는 곳을 찾는다(몇 번 고쳐 가며)
+  if (typeof srStand !== 'undefined' && srStand.active()) {
+    const o = raycaster.ray.origin, d = raycaster.ray.direction;
+    if (Math.abs(d.y) > 1e-6) {
+      let h = 0;
+      for (let i = 0; i < 4; i++) {
+        const nh = srStand.liftWorld(pt.x, pt.z); if (Math.abs(nh - h) < 1e-4 && i) break; h = nh;
+        const t = (h - o.y) / d.y; pt.set(o.x + d.x * t, 0, o.z + d.z * t);
+      }
+    }
+  }
+  return pt;
 }
 // 요청("미니언도 지정 가능하게 하고 지정 쉽게 해줘") - 미니언은 몸집이
 // 작고 계속 움직여서 실제 메쉬를 픽셀 단위로 정확히 클릭하기 어렵다.
@@ -452,6 +465,7 @@ function getEnemyHit(clientX, clientY, { includeWards = false } = {}) {
   const candidates = getTargetableEnemyUnits();
   // 32차: 평타 대상 고르기(좌클릭·커서)에서만 보이는 적 와드도 후보로 넣는다 - 스킬 조준은 와드를 고르지 않는다.
   if (includeWards && typeof wardSystem !== 'undefined' && wardSystem) candidates.push(...wardSystem.targetableFor((controller && controller.team) || PLAYER_TEAM));
+  if (includeWards && typeof junglePlantsTargetableFor === 'function') candidates.push(...junglePlantsTargetableFor((controller && controller.team) || PLAYER_TEAM)); // 254차: 식물도 평타로만 고른다
   if (!candidates.length) return null;
   // 64차: 원작식 선택 판정 - 유닛마다 발밑~머리 높이의 "선택 원기둥"(반경 selectionRadius)을 화면에 투영하고, 커서가 그
   // 안에 들어온 유닛 중 가장 가운데에 가까운 것을 고른다. 예전엔 ① 정밀 판정(레이캐스트)이 u.body만 비재귀로 봐서, 61차부터
@@ -485,7 +499,10 @@ function getEnemyHit(clientX, clientY, { includeWards = false } = {}) {
   return best;
 }
 // 선택 원기둥 높이(월드) - 미니언은 실제 모델 키, 포탑·억제기·넥서스는 이름표 높이, 챔피언·허수아비는 몸 높이.
+// 239차: 챔피언은 원작 선택 높이(selectionHeight - 게임 데이터)를 먼저 쓴다. 예전엔 내 챔피언은 몸 높이, 상대(봇·온라인 상대)는 모델 키라
+// 같은 챔피언이라도 누가 조종하느냐에 따라 클릭되는 높이가 달랐다(가렌: 127 vs 238).
 function getUnitSelectionHeight(u) {
+  if (u.selectionHeight) return u.selectionHeight;
   if (u.modelHeight) return u.modelHeight;
   if (u.isStructure && u.labelHeight) return Math.max(1, u.labelHeight - 0.4);
   if (u.collisionHeight) return u.collisionHeight;
@@ -825,8 +842,8 @@ window.addEventListener('pointermove', (e) => { if (heldRightMove.held && !(e.bu
 // - 조준이 필요 없는 스킬(자기 강화 등)과 빠른 시전은 키를 누르는 즉시 시전한다.
 // - 바루스 Q(충전)는 방식과 무관하게 누르면 충전 시작, 떼면 발사(원작 "누르고 있다가 놓으면 발사").
 // - 표시기 사용 빠른 시전: 누르는 동안 조준, 떼면 시전(onSkillKeyUp).
-// - 일반 시전: 논타겟 스킬은 누르는 즉시 커서 방향으로(75차). 대상 지정 스킬은 커서 아래 대상이 있으면 바로, 없으면 조준 →
-//   좌클릭으로 시전(pointerdown), 우클릭·Esc 취소. 다른 스킬 키를 누르면 그 스킬로 조준을 바꾼다.
+// - 일반 시전: 230차부터 원작처럼 조준 표시가 있는 스킬은 누르는 동안 표시, 떼면 시전(skillAimHolds). 대상 지정 스킬을 대상 없이
+//   떼면 조준이 남아 좌클릭으로 시전(pointerdown), 우클릭·Esc 취소. 다른 스킬 키를 누르면 그 스킬로 조준을 바꾼다.
 function onSkillKeyDown(slot, code, mousePoint) {
   const spec = skillAimSpec(controller.championId, slot);
   if (spec && spec.type === 'charge' && !skillAimIsInstant(controller, slot)) {
@@ -839,7 +856,12 @@ function onSkillKeyDown(slot, code, mousePoint) {
   // 나간다(사용자 요청). 대상 지정 스킬은 커서 아래에 대상이 있으면 바로, 없으면 지금처럼 조준 표시 → 대상 클릭.
   const targeted = spec && (spec.type === 'unit' || spec.type === 'ally');
   const targetUnderCursor = targeted && skillAim.pickUnit(controller, slot, mousePoint, lastPointerClient);
-  if (skillAim.mode === 'quick' || skillAimIsInstant(controller, slot, true) || (skillAim.mode === 'normal' && (!targeted || targetUnderCursor))) {
+  // 205차: 거리를 골라 쓰는 스킬(aimFirst - 올라프 Q)은 일반 시전에서도 원작처럼 키 → 사거리·떨어질 자리 표시 → 좌클릭으로 던진다
+  const aimFirst = !!(spec && spec.aimFirst);
+  // 216차: holdAim(모데카이저 E) - 어느 방식이든 누르고 있는 동안 조준(사거리 원+범위), 떼면 시전(원작). 229차: 지점 지정 스킬 전부(skillAimHolds)
+  const holdAim = skillAimHolds(spec, skillAim.mode) && !skillAimIsInstant(controller, slot, true); // 230차: 원작에 표시가 있는 스킬 전부
+  if (holdAim && skillAim.aiming && skillAim.slot === slot && skillAim.heldKey === code) return; // 키 반복
+  if (!holdAim && (skillAim.mode === 'quick' || skillAimIsInstant(controller, slot, true) || (skillAim.mode === 'normal' && !aimFirst && (!targeted || targetUnderCursor)))) {
     if (skillAim.aiming && skillAim.mode === 'normal') skillAim.cancel();
     skillAim.cast(controller, slot, mousePoint, lastPointerClient);
     return;
@@ -862,7 +884,9 @@ function onSkillKeyUp(code) {
     controller._netChargeSlot = null;
     return;
   }
-  if (skillAim.mode !== 'indicator') return; // 일반 시전은 클릭으로 시전
+  if (skillAim.mode !== 'indicator' && !skillAimHolds(spec, skillAim.mode)) return; // 일반 시전은 클릭으로 시전(holdAim은 떼면 시전)
+  // 230차: 대상 지정 스킬을 커서 아래 대상 없이 떼면 조준을 유지한다(좌클릭으로 대상 지정, 우클릭·Esc 취소)
+  if (spec && spec.type === 'unit' && !skillAim.pickUnit(controller, slot, p, lastPointerClient)) { skillAim.heldKey = null; return; }
   skillAim.cancel();
   skillAim.cast(controller, slot, p, lastPointerClient);
 }

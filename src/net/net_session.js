@@ -23,7 +23,7 @@
  *    승리/패배 화면·재대결, 끊긴 참가자 재접속(60초 안, 같은 토큰), 방장 탭이 백그라운드여도 시뮬레이션 계속(워커 타이머).
  *
  * 메시지(중계 서버의 {t:'msg', d} 안쪽 d)
- *   게스트 → 방장  {k:'hello', v, champ, name, spells, rune, token}  {k:'ready'}  {k:'cmd', cmd, s}  {k:'gping', at}  {k:'gstat', rtt, delay, q(대기열 지연), rb(받은 바이트/초)}  {k:'rematch'}
+ *   게스트 → 방장  {k:'hello', v, champ, name, spells, rune, token}  {k:'ready'}  {k:'cmd', cmd, s, vt(237차: 그때 화면의 방장 시각)}  {k:'gping', at}  {k:'gstat', rtt, delay, q(대기열 지연), rb(받은 바이트/초)}  {k:'rematch'}
  *   방장 → 게스트  {k:'welcome', resume, hostChamp, hostName, hostId, youId, structs, gt}  {k:'countdown', sec}
  *                  {k:'snap', t, gt, full, ents, gone, pr, me, fx, ev, ge}  {k:'gpong', at}  {k:'end', winner, stats}  {k:'rematch'}  {k:'bye', msg}
  * 아직 없는 것(README 98차 "한계"): 챔피언 코드가 직접 만드는 일부 연출(아리·요네·럭스 등의 자체 메시)은 방장 화면에만 나온다.
@@ -327,7 +327,7 @@ function netApplyControlLock() {
 
 // ---------------- 연출 복제(방장 → 참가자) ----------------
 function _netIsUnit(v) {
-  return !!v && ((typeof CharacterController !== 'undefined' && v instanceof CharacterController) || v.isMinion || v.isTurret || v.isInhibitor || v.isNexus || v.isWard || v.isTrainingDummy);
+  return !!v && ((typeof CharacterController !== 'undefined' && v instanceof CharacterController) || v.isMinion || v.isJungleMonster || v.isTurret || v.isInhibitor || v.isNexus || v.isWard || v.isTrainingDummy || v.isWukongClone); // 192차: 오공 분신
 }
 function _netUnitByObject(o) {
   const champs = [typeof controller !== 'undefined' ? controller : null, ...(typeof enemyBots !== 'undefined' ? enemyBots : [])];
@@ -364,8 +364,8 @@ function _netDeser(v) {
 // 복제하는 연출 함수(객체 이름, 메서드 이름). 반환값(나중에 지울 손잡이)은 참가자 쪽에서는 쓰지 않는다 - 수명대로 사라진다.
 const NET_FX_METHODS = [['vfx', 'spawn'], ['vfx', 'groundShockwave'], ['vfx', 'groundShapeFlash'], ['skillTelegraphs', 'spawn'], ['skillTelegraphs', 'clearOwner'],
   ['nilahVfx2', 'playQ'], ['nilahVfx2', 'playW'], ['nilahVfx2', 'playE'], ['nilahVfx2', 'playR'], ['nilahVfx2', 'playWLoL'], ['nilahVfx2', 'playELoL'], ['nilahVfx2', 'playRLoL'],
-  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play'], ['chogathLolFxNet', 'stop'], ['aatroxLolFxNet', 'play'], ['aatroxLolFxNet', 'stop'], ['ornnLolFxNet', 'play'], ['ornnLolFxNet', 'stop'], ['vexLolFxNet', 'play'], ['vexLolFxNet', 'stop'], ['gwenLolFxNet', 'play'], ['gwenLolFxNet', 'stop'], ['ezrealLolFxNet', 'play'], ['ezrealLolFxNet', 'stop'], ['mordekaiserLolFxNet', 'play'], ['mordekaiserLolFxNet', 'stop'], ['ahriLolFxNet', 'play'], ['ahriLolFxNet', 'stop'], ['luxLolFxNet', 'play'], ['luxLolFxNet', 'stop'], ['nautilusLolFxNet', 'play'], ['nautilusLolFxNet', 'stop'], ['nautilusLolFxNet', 'anchor'], ['summonerFxNet', 'play']]; // 158차: 소환사 주문 이펙트 // 111차: 쉔, 113차: 초가스, 120차: 아트록스 원작 형식 이펙트
-function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null, aatroxLolFxNet: typeof aatroxLolFxNet !== 'undefined' ? aatroxLolFxNet : null, ornnLolFxNet: typeof ornnLolFxNet !== 'undefined' ? ornnLolFxNet : null, vexLolFxNet: typeof vexLolFxNet !== 'undefined' ? vexLolFxNet : null, gwenLolFxNet: typeof gwenLolFxNet !== 'undefined' ? gwenLolFxNet : null, ezrealLolFxNet: typeof ezrealLolFxNet !== 'undefined' ? ezrealLolFxNet : null, mordekaiserLolFxNet: typeof mordekaiserLolFxNet !== 'undefined' ? mordekaiserLolFxNet : null, ahriLolFxNet: typeof ahriLolFxNet !== 'undefined' ? ahriLolFxNet : null, luxLolFxNet: typeof luxLolFxNet !== 'undefined' ? luxLolFxNet : null, nautilusLolFxNet: typeof nautilusLolFxNet !== 'undefined' ? nautilusLolFxNet : null, summonerFxNet: typeof summonerFxNet !== 'undefined' ? summonerFxNet : null }; }
+  ['shenLolFxNet', 'play'], ['shenLolFxNet', 'stop'], ['chogathLolFxNet', 'play'], ['chogathLolFxNet', 'stop'], ['aatroxLolFxNet', 'play'], ['aatroxLolFxNet', 'stop'], ['ornnLolFxNet', 'play'], ['ornnLolFxNet', 'stop'], ['vexLolFxNet', 'play'], ['vexLolFxNet', 'stop'], ['gwenLolFxNet', 'play'], ['gwenLolFxNet', 'stop'], ['ezrealLolFxNet', 'play'], ['ezrealLolFxNet', 'stop'], ['mordekaiserLolFxNet', 'play'], ['mordekaiserLolFxNet', 'stop'], ['ahriLolFxNet', 'play'], ['ahriLolFxNet', 'stop'], ['luxLolFxNet', 'play'], ['luxLolFxNet', 'stop'], ['blitzLolFxNet', 'play'], ['blitzLolFxNet', 'stop'], ['nautilusLolFxNet', 'play'], ['nautilusLolFxNet', 'stop'], ['nautilusLolFxNet', 'anchor'], ['asheLolFxNet', 'play'], ['asheLolFxNet', 'stop'], ['varusLolFxNet', 'play'], ['varusLolFxNet', 'stop'], ['leeLolFxNet', 'play'], ['leeLolFxNet', 'stop'], ['settLolFxNet', 'play'], ['settLolFxNet', 'stop'], ['lissLolFxNet', 'play'], ['lissLolFxNet', 'stop'], ['olafLolFxNet', 'play'], ['olafLolFxNet', 'stop'], ['yasuoLolFxNet', 'play'], ['yasuoLolFxNet', 'stop'], ['renektonLolFxNet', 'play'], ['renektonLolFxNet', 'stop'], ['wukongLolFxNet', 'play'], ['wukongLolFxNet', 'stop'], ['dariusLolFxNet', 'play'], ['dariusLolFxNet', 'stop'], ['garenLolFxNet', 'play'], ['dianaLolFxNet', 'play'], ['dianaLolFxNet', 'stop'], ['yiLolFxNet', 'play'], ['rmLolFxNet', 'play'], ['wukongCloneNet', 'anim'], ['wukongCloneNet', 'hp'], ['summonerFxNet', 'play']]; // 158차: 소환사 주문 이펙트 // 111차: 쉔, 113차: 초가스, 120차: 아트록스 원작 형식 이펙트
+function _netFxTargets() { return { vfx: typeof vfx !== 'undefined' ? vfx : null, skillTelegraphs: typeof skillTelegraphs !== 'undefined' ? skillTelegraphs : null, nilahVfx2: typeof nilahVfx2 !== 'undefined' ? nilahVfx2 : null, shenLolFxNet: typeof shenLolFxNet !== 'undefined' ? shenLolFxNet : null, chogathLolFxNet: typeof chogathLolFxNet !== 'undefined' ? chogathLolFxNet : null, aatroxLolFxNet: typeof aatroxLolFxNet !== 'undefined' ? aatroxLolFxNet : null, ornnLolFxNet: typeof ornnLolFxNet !== 'undefined' ? ornnLolFxNet : null, vexLolFxNet: typeof vexLolFxNet !== 'undefined' ? vexLolFxNet : null, gwenLolFxNet: typeof gwenLolFxNet !== 'undefined' ? gwenLolFxNet : null, ezrealLolFxNet: typeof ezrealLolFxNet !== 'undefined' ? ezrealLolFxNet : null, mordekaiserLolFxNet: typeof mordekaiserLolFxNet !== 'undefined' ? mordekaiserLolFxNet : null, ahriLolFxNet: typeof ahriLolFxNet !== 'undefined' ? ahriLolFxNet : null, luxLolFxNet: typeof luxLolFxNet !== 'undefined' ? luxLolFxNet : null, blitzLolFxNet: typeof blitzLolFxNet !== 'undefined' ? blitzLolFxNet : null, nautilusLolFxNet: typeof nautilusLolFxNet !== 'undefined' ? nautilusLolFxNet : null, asheLolFxNet: typeof asheLolFxNet !== 'undefined' ? asheLolFxNet : null, varusLolFxNet: typeof varusLolFxNet !== 'undefined' ? varusLolFxNet : null, leeLolFxNet: typeof leeLolFxNet !== 'undefined' ? leeLolFxNet : null, settLolFxNet: typeof settLolFxNet !== 'undefined' ? settLolFxNet : null, lissLolFxNet: typeof lissLolFxNet !== 'undefined' ? lissLolFxNet : null, olafLolFxNet: typeof olafLolFxNet !== 'undefined' ? olafLolFxNet : null, yasuoLolFxNet: typeof yasuoLolFxNet !== 'undefined' ? yasuoLolFxNet : null, renektonLolFxNet: typeof renektonLolFxNet !== 'undefined' ? renektonLolFxNet : null, wukongLolFxNet: typeof wukongLolFxNet !== 'undefined' ? wukongLolFxNet : null, dariusLolFxNet: typeof dariusLolFxNet !== 'undefined' ? dariusLolFxNet : null, garenLolFxNet: typeof garenLolFxNet !== 'undefined' ? garenLolFxNet : null, dianaLolFxNet: typeof dianaLolFxNet !== 'undefined' ? dianaLolFxNet : null, yiLolFxNet: typeof yiLolFxNet !== 'undefined' ? yiLolFxNet : null, rmLolFxNet: typeof rmLolFxNet !== 'undefined' ? rmLolFxNet : null, wukongCloneNet: typeof wukongCloneNet !== 'undefined' ? wukongCloneNet : null, summonerFxNet: typeof summonerFxNet !== 'undefined' ? summonerFxNet : null }; }
 function _netFxInstall(st) {
   if (st.fxRestore) return;
   const objs = _netFxTargets();
@@ -396,12 +396,7 @@ function _netFxInstall(st) {
 function _netFxUninstall(st) { if (st && st.fxRestore) { for (const r of st.fxRestore) r(); st.fxRestore = null; } }
 // 참가자: 내 팀 시야 안의 점인가(연출 거르기). 시야 시스템을 끈 경우는 전부 보인다.
 function _netPointVisibleToMe(p) {
-  if (!p || typeof visionSystem === 'undefined' || !visionSystem || !visionSystem.enabled) return true;
-  const team = (controller && controller.team) || 'BLUE';
-  const src = visionSystem._teamSources && visionSystem._teamSources[team];
-  if (!src) return true;
-  for (const s of src) if (Math.hypot(s.position.x - p.x, s.position.z - p.z) <= lolRangeToWorld(s.lolRadius)) return true;
-  return false;
+  return _netPointVisibleForTeam((controller && controller.team) || 'BLUE', p); // 209차: 부쉬 규칙 포함(방장 쪽 거르기와 같은 판정)
 }
 function _netFxPlay(list) {
   const objs = _netFxTargets();
@@ -427,7 +422,7 @@ function netHostCreateRoom(url, name) {
     cmdTimes: [], starting: false, status: '', ack: 0, sent: new Map(), fx: [], ev: [], hello: null, token: null, rematch: { host: false, guest: false }, ended: false, fxSent: 0 };
   const st = netState;
   _netStatus('서버에 연결하는 중…');
-  const waysText = (w) => w ? [w.p2p ? '직접 연결' : null, w.relays ? `우회 중계 ${w.relays}곳` : null].filter(Boolean).join(' + ') : '';
+  const waysText = (w) => w ? [w.p2p ? '직접 연결' : null, w.ws ? '웹소켓 중계' : null, w.relays ? `우회 중계 ${w.relays}곳` : null].filter(Boolean).join(' + ') : '';
   client.on('created', (m) => { st.code = m.code; st.ways = m.ways; _netStatus(`방 코드 ${m.code} - 상대를 기다리는 중${m.ways ? ' (' + waysText(m.ways) + ' 대기)' : ''}`); _netToast(`방을 만들었습니다: ${m.code}`); });
   client.on('ways', (w) => { st.ways = w; if (st.code && !st.remote && !st.pick) _netStatus(`방 코드 ${st.code} - 상대를 기다리는 중 (${waysText(w)} 대기)`); });
   client.on('peer-join', (m) => { st.peerName = m.name || '상대'; if (!st.remote) _netStatus(`${st.peerName} 참가 - 연결 확인 중`); });
@@ -502,6 +497,7 @@ function _netHostOnMessage(st, d) {
       if (st.cmdTimes.length >= 60) return;
       st.cmdTimes.push(now);
       if (Number.isInteger(d.s) && d.s > st.ack) st.ack = d.s;
+      _netNoteViewLag(st, d, now);
       withCombatActor(bot, () => { try { gameSession._apply(bot, cmd); } catch (e) { console.error('[NET] 원격 명령 처리 오류', cmd, e); } });
     }
   }
@@ -517,11 +513,11 @@ async function _netHostStartMatch(st) {
   _netStatus(`${st.guestName} 참가 - 게임 준비 중`);
   try {
     if (st.remote) { removeEnemyBot(st.remote); st.remote = null; }
-    if (typeof window !== 'undefined') window.__matchMode = false; // 117차: 온라인 1:1은 아직 예전 시작 규칙(스킬 1랭크씩) - 실전 규칙은 로비 혼자 하기
+    if (typeof window !== 'undefined') window.__matchMode = true; // 217차: 온라인도 실전 규칙(3레벨·스킬 0·포인트 3, 랭크 해금 레벨) - 예전엔 스킬 1랭크씩(R까지) 배운 채 시작
     await _netResetGameAndWait();
     if (netState !== st) return;
     _netClearPracticeUnits();
-    if (controller) { controller.team = 'BLUE'; controller.root.position.copy(getTeamSpawnPosition('BLUE')); controller.targetPos = null; controller.currentTarget = null; if (typeof snapCameraTo === 'function') snapCameraTo(controller.root.position); }
+    if (controller) { controller.team = 'BLUE'; controller.root.position.copy(getTeamSpawnPosition('BLUE')); controller.targetPos = null; controller.currentTarget = null; if (typeof applyMatchStart === 'function') applyMatchStart(controller); if (typeof snapCameraTo === 'function') snapCameraTo(controller.root.position); }
     if (typeof visionSystem !== 'undefined') visionSystem.setViewTeam('BLUE');
     const bot = await spawnEnemyBot(champ, { team: 'RED', remote: true, name: st.guestName });
     if (netState !== st) { removeEnemyBot(bot); return; }
@@ -542,7 +538,7 @@ async function _netHostStartMatch(st) {
 }
 function _netWelcome(st, resume) {
   return {
-    k: 'welcome', resume, hostChamp: controller ? controller.championId : 'garen', hostName: st.name, youChamp: st.remote ? st.remote.championId : null,
+    k: 'welcome', resume, map: GAME_MAP_ID, hostChamp: controller ? controller.championId : 'garen', hostName: st.name, youChamp: st.remote ? st.remote.championId : null,
     hostId: entityId(controller), youId: entityId(st.remote), gt: _netRound(getTurretGameTimeSec()), youTeam: 'RED',
     players: [{ id: entityId(controller), champ: controller ? controller.championId : 'garen', team: 'BLUE', name: st.name, me: 0 }, { id: entityId(st.remote), champ: st.remote ? st.remote.championId : null, team: 'RED', name: st.guestName, me: 1 }], // 104차: 전용 서버와 같은 모양
     structs: _netStructures().map(([k, s]) => ({ id: entityId(s), k, tm: _netTeamCode(s.team), ty: s.type || null, x: _netRound(getWorldPosition(s).x), z: _netRound(getWorldPosition(s).z) })),
@@ -669,7 +665,7 @@ function _netHiddenFromGuest(u) { return _netHiddenFrom(u, 'RED'); }
 // 100차: 챔피언 내부 상태(재시전 창·충전·중첩·표식·아이템 재사용 대기 등) - 참가자 화면의 조준·스킬 칸·표식이 방장과 같게.
 // 110차: subStates(스킬 하위 상태 - 끝나는 시각)도 보낸다. 참가자 예측이 대기·걷기 동작을 고를 때 쓰는데(_idleClips·_moveClips), 예전엔 오지 않아
 // 아트록스 R 변신 중에도 참가자 화면의 내 챔피언이 평소 대기·달리기 동작을 했다(요네 Q·가렌 Q 등 하위 상태 이동 동작도 같다).
-const NET_CHAMP_STATE_KEY = /^(?:_(ahri|ashe|chogath|darius|ezreal|garen\w*|leesin|lux|masteryi|morde|nautilus|nilah|rammus\w*|renekton|sett|shen|gwen|aatrox|ornn|varus|vex|yasuo\w*|yone|summonerMark|itemActiveCooldownUntil|rune)|subStates)$/;
+const NET_CHAMP_STATE_KEY = /^(?:_(ahri|ashe|chogath|darius|ezreal|garen\w*|leesin|lux|masteryi|morde|nautilus|nilah|rammus\w*|renekton|sett|shen|gwen|aatrox|ornn|blitz|liss|olaf|wukong|diana|varus|vex|yasuo\w*|yone|summonerMark|itemActiveCooldownUntil|rune)|subStates)$/;
 function _netChampState(st, c) {
   const out = {}; let any = false;
   if (!st.csSent) st.csSent = new Map();
@@ -727,7 +723,7 @@ function _netSnapPrivate(st, c, nowMs) {
   const cd = {}; for (const k of ['Q', 'W', 'E', 'R']) cd[k] = _netRound(Math.max(0, (c.cooldowns && c.cooldowns[k]) || 0), 100);
   const chasing = c.currentTarget && (c.isChasing || c.attackOrderActive || c.state === STATE.ATTACK);
   const me = { g: p.gold, it: p.items, bo: p.boots, tr: p.trinket, sl: p.skillLevels, sp: p.skillPoints, ex: p.exp, sm: p.summoners, cd,
-    res: { rage: c._renekton ? _netRound(c._renekton.rage || 0, 10) : null, flow: c._yasuo ? _netRound(c._yasuo.flow || 0, 10) : null, grit: c._sett ? _netRound(c._sett.grit || 0, 10) : null },
+    res: { rage: c._renekton ? _netRound(c._renekton.rage || 0, 10) : null, flow: c._yasuo ? _netRound(c._yasuo.flow || 0, 10) : null, grit: c._sett ? _netRound(c._sett.grit || 0, 10) : null, mw: c.championId === 'mordekaiser' && c._morde ? _netRound(c._morde.dealtBank || 0, 10) : null }, // 216차: 모데카이저 W 게이지
     ms: _netRound(getFinalMoveSpeed(c.stats), 1000), fr: _netCanMoveNow(c) ? 1 : 0, dm: (c._dashState || c._pullState) ? 1 : 0, ack: st.ack, // 105차 dm: 돌진·끌려감·밀려남(강제 이동) 중
     tp: c.state === STATE.MOVE && c.targetPos ? [_netRound(c.targetPos.x), _netRound(c.targetPos.z)] : null,
     tg: chasing ? entityId(c.currentTarget) : null };
@@ -770,6 +766,16 @@ function _netSnapBase(st) {
     const p = m.mesh.position;
     all.push({ i: entityId(m), k: 'm', tm: _netTeamCode(m.team), ty: m.type, x: _netRound(p.x), y: _netRound(p.y), z: _netRound(p.z), r: m.body && m.body !== m.mesh ? _netRound(_netYawOf(m.body), 100) : 0,
       hp: _netRound(m.hp, 10), mh: _netRound(m.maxHp, 10), cl: m.currentClipName || null, ai: m.attackClipIndex || 0, ts: m.currentAction ? _netRound(m.currentAction.timeScale, 100) : 1 });
+  }
+  if (typeof jungleMonsters !== 'undefined') for (const u of jungleMonsters) { // 248차: 정글 몬스터(종류 'j:<원작 이름>', 팀 N) - 참가자 화면은 겉모습만
+    if (!u || u.isDead || !u.mesh) continue;
+    const p = u.mesh.position;
+    all.push({ i: entityId(u), k: 'm', tm: 'N', ty: 'j:' + u.kind, x: _netRound(p.x), y: _netRound(p.y), z: _netRound(p.z), r: _netRound(_netYawOf(u.body), 100), hp: _netRound(u.hp, 10), mh: _netRound(u.maxHp, 10), lg: u._anim && u._anim.lunge > 0 ? 1 : 0 });
+  }
+  if (typeof junglePlants !== 'undefined') for (const u of junglePlants) { // 254차: 정글 식물(봉오리 bd:1) - 참가자 화면은 겉모습만
+    if (!u || u.isDead || !u.mesh) continue;
+    const p = u.mesh.position;
+    all.push({ i: entityId(u), k: 'm', tm: 'N', ty: 'j:' + u.kind, x: _netRound(p.x), y: _netRound(p.y), z: _netRound(p.z), r: _netRound(_netYawOf(u.body), 100), hp: 1, mh: 1, bd: u._bud ? 1 : 0 });
   }
   for (const [k, s] of _netStructures()) {
     const e = { i: entityId(s), k, hp: _netRound(s.hp, 10), mh: _netRound(s.maxHp, 10), d: s.destroyed ? 1 : 0 };
@@ -910,16 +916,34 @@ function _netWorkerTickerStart() {
   try {
     const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33);'], { type: 'text/javascript' }));
     _netWorker = new Worker(url);
-    _netWorker.onmessage = () => { if (typeof document !== 'undefined' && (document.hidden || window.__netForceHeadless)) netHeadlessFrame(); };
+    _netWorker.onmessage = () => {
+      if (!(typeof document !== 'undefined' && (document.hidden || window.__netForceHeadless))) return;
+      // 233차: 워커는 바빠도 33ms마다 신호를 보낸다 - 한 프레임이 33ms보다 오래 걸리면 신호가 쌓이고, 쌓인 신호마다 프레임 전체를 돌려
+      //   밀린 만큼 계속 늦어졌다(느린 무료 서버에서 "핑이 기하급수적으로"). 직전 프레임에서 충분히 지나지 않은 신호는 버린다.
+      const now = __gcRealNow();
+      if (now - _netHf.last < _netHfGap()) return;
+      _netHf.last = now;
+      netHeadlessFrame();
+      const cost = __gcRealNow() - now;
+      _netHf.cost = _netHf.cost ? _netHf.cost * 0.9 + cost * 0.1 : cost;
+    };
   } catch (e) { _netWorker = null; }
 }
+// 233차: 머리 없는 프레임 간격·비용(실제 시간 ms). 프레임이 무거우면(평균 > 18ms) 간격을 넓히고(초당 ~20번), 더 무거우면(> 30ms)
+//   한 프레임에 한 단계만 돈다 - 밀린 시간을 따라잡으려 단계를 늘리면 더 느려지는 악순환이라, 차라리 게임 시간이 잠깐 느리게 간다.
+//   그래서 지연(핑)이 쌓이지 않고 한 프레임 비용 안에 머문다.
+const _netHf = { last: 0, cost: 0 };
+function _netHfGap() { return _netHf.cost > 18 ? Math.min(90, Math.max(45, _netHf.cost * 1.4)) : 28; }
+function _netHfOverloaded() { return _netHf.cost > 30; }
 function netHeadlessFrame() {
   const st = netState;
   if (!st || st.role !== 'host' || !_netViews(st).length) return;
-  if (typeof gameClockFrame === 'function') gameClockFrame(SIM_STEP_SEC * SIM_MAX_STEPS * 1000);
+  const maxSteps = _netHfOverloaded() ? 1 : SIM_MAX_STEPS;
+  if (typeof gameClockFrame === 'function') gameClockFrame(SIM_STEP_SEC * maxSteps * 1000);
   let dt = clock.getDelta();
   if (!isFinite(dt) || dt < 0) dt = 1 / 30;
-  dt = Math.min(dt, SIM_STEP_SEC * SIM_MAX_STEPS);
+  dt = Math.min(dt, SIM_STEP_SEC * maxSteps);
+  st.headlessCost = Math.round(_netHf.cost);
   if (paused) return;
   const steps = Math.max(1, Math.ceil(dt / SIM_STEP_SEC - 1e-6));
   for (let i = 0; i < steps; i++) simulateStep(dt / steps);
@@ -928,6 +952,20 @@ function netHeadlessFrame() {
   if (typeof updateDyingMinions === 'function') updateDyingMinions(dt);
   netHostFrame(dt);
   st.headlessFrames = (st.headlessFrames || 0) + 1;
+  // 232차: 전용 서버 시뮬레이션 페이지는 화면 루프(animate)가 없어 이펙트 관리자들이 수명이 다한 이펙트를 치우지 않았다 - 초당 4번 모아서 치운다
+  //   (방장 탭이 잠깐 백그라운드인 경우는 돌아오면 화면 루프가 치운다).
+  if (typeof window !== 'undefined' && window.__netSimMode) {
+    st._fxAcc = (st._fxAcc || 0) + dt;
+    if (st._fxAcc >= 0.25) { const a = st._fxAcc; st._fxAcc = 0; _netSimVisualSweep(a); }
+  }
+}
+function _netSimVisualSweep(dt) {
+  const run = (f) => { try { f(); } catch (e) { /* 이펙트 정리 실패는 게임에 영향 없음 */ } };
+  if (typeof vfx !== 'undefined' && vfx) run(() => vfx.update(dt));
+  if (typeof nilahVfx2 !== 'undefined' && nilahVfx2) run(() => nilahVfx2.update(dt));
+  if (typeof lolVfx !== 'undefined' && lolVfx) run(() => lolVfx.update(dt, camera));
+  if (typeof getTexFx === 'function') run(() => { const t = getTexFx(); if (t) t.update(dt); });
+  if (typeof skillTelegraphs !== 'undefined' && skillTelegraphs) run(() => skillTelegraphs.update(dt));
 }
 
 // ================= 참가자(게스트) =================
@@ -948,7 +986,8 @@ class RemoteSession {
       const spec = skillAimSpec(controller.championId, cmd.slot);
       if (spec && spec.type === 'charge') controller._netChargeSlot = (controller._varus && controller._varus.qCharge) || controller._netChargeSlot === cmd.slot ? null : cmd.slot;
     }
-    this.client.sendMsg({ k: 'cmd', cmd, s });
+    const vt = this.st && Number.isFinite(this.st.viewT) ? Math.round(this.st.viewT) : undefined;
+    this.client.sendMsg(vt != null ? { k: 'cmd', cmd, s, vt } : { k: 'cmd', cmd, s });
     if (this.st) _netPredictOnCommand(this.st, cmd, s);
     this.lastResult = { ok: true, outcome: true };
     return this.lastResult;
@@ -1059,10 +1098,16 @@ function _netGuestLost(st, msg) {
 }
 async function _netGuestStart(st, w) {
   if (st.starting) return;
+  // 247차: 방장(서버)과 맵이 다르면 같은 방 초대 주소에 그 맵을 붙여 다시 연다(맵은 페이지를 열 때 만들어진다).
+  if ((w.map || 'ha') !== GAME_MAP_ID && typeof netInviteLink === 'function' && typeof location !== 'undefined') {
+    const link = netInviteLink();
+    if (link) { const u = new URL(link); if (w.map === 'sr') u.searchParams.set('map', 'sr'); else u.searchParams.delete('map'); _netStatus('방장의 맵으로 바꿔 다시 들어가는 중…'); location.href = u.toString(); return; }
+  }
   // 재접속(같은 페이지): 화면 상태는 그대로 두고 이어서 받는다.
   if (w.resume && st.ready) { st.client.sendMsg({ k: 'ready' }); _netToast('다시 연결했습니다'); _netStatus(`대전 중 - ${st.hostName}`); return; }
   st.starting = true;
   netGuestMode = true; // 지금부터 이 브라우저는 시뮬레이션하지 않는다
+  if (typeof window !== 'undefined') window.__matchMode = true; // 217차: 실전 규칙(스킬 랭크 해금 레벨 표시가 방장·서버와 같게)
   netApplyControlLock();
   _netCloseEndScreen();
   st.ready = false; st.ended = false; st.rematchHost = false; st.rematchSent = false;
@@ -1144,7 +1189,7 @@ function _netQueueSample(st, off, now) {
 // 103차: 지터 버퍼 - 예전에는 "마지막 스냅샷 시각 + 그 뒤 흐른 시간 - 지연"으로 그릴 시각을 정해, 스냅샷이 늦게/몰려 오면 그릴 시각이
 // 앞뒤로 튀고(튐) 표본을 앞질러(멈칫) 상대가 덜컥거렸다(측정: 걷는 프레임의 49%가 멈칫). 이제는:
 //  - 최근 4초 동안 (받은 시각 − 만든 시각)의 최솟값 = 가장 빨리 온 길(base). 각 스냅샷이 그보다 늦은 정도(lateness)와 만든 간격(interval)을 모은다.
-//  - 지연 = 늦음의 90번째 값 + 만든 간격의 90번째 값 + 10ms(40~400ms) - 거의 언제나 그릴 시각 뒤에 표본이 하나 더 있다.
+//  - 지연 = (늦음 + 앞 표본과의 간격)의 92번째 값 + 8ms(40~400ms, 237차) - 거의 언제나 그릴 시각 뒤에 표본이 하나 더 있다.
 //  - 그릴 시각 = 지금 − (base + 지연). 이 차이(renderOff)는 프레임마다 아주 조금씩만(시간 1~6% 늘이고 줄이기) 목표로 옮긴다 - 시간이 매끄럽게 흐른다.
 function _netJitterBuffer(st, hostT, recvAt) {
   const w = st.jb || (st.jb = []);
@@ -1152,10 +1197,12 @@ function _netJitterBuffer(st, hostT, recvAt) {
   while (w.length > 2 && recvAt - w[0].at > 4000) w.shift();
   let base = Infinity; for (const x of w) if (x.lat < base) base = x.lat;
   const pct = (arr, q) => { if (!arr.length) return 0; const a = arr.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * q))]; };
-  const late = w.map((x) => x.lat - base), iv = [];
-  for (let i = 1; i < w.length; i++) iv.push(w[i].t - w[i - 1].t);
-  const interval = iv.length ? pct(iv, 0.9) : 1000 / NET_SNAPSHOT_HZ;
-  st.delay = Math.max(40, Math.min(400, pct(late, 0.9) + interval + 10));
+  // 237차: 두 90번째 값을 따로 더하면(늦음 p90 + 간격 p90) 둘이 같이 큰 일은 드문데도 늘 최악끼리 더해 지연이 컸다.
+  // 스냅샷마다 "이 표본이 제때 있으려면 필요한 지연" = 늦음 + 바로 앞 표본과의 간격을 재서 그 92번째 값을 쓴다.
+  const need = [];
+  for (let i = 1; i < w.length; i++) need.push(w[i].lat - base + (w[i].t - w[i - 1].t));
+  const req = need.length ? pct(need, 0.92) : 1000 / NET_SNAPSHOT_HZ * 2;
+  st.delay = Math.max(40, Math.min(400, req + 8));
   st.jbBase = base;
   st.renderOffTarget = base + st.delay;
   if (st.renderOff == null || Math.abs(st.renderOff - st.renderOffTarget) > 350) st.renderOff = st.renderOffTarget;
@@ -1252,6 +1299,7 @@ function _netGuestRemove(st, id) {
   const e = st.state.get(id) || (st.units.get(id) && st.units.get(id).lastE); st.state.delete(id);
   const rec = st.units.get(id); st.units.delete(id);
   if (rec && rec.kind === 'm') _netGuestMinionDie(rec.obj);
+  else if (rec && rec.kind === 'j' && typeof netGuestJungleRemove === 'function') netGuestJungleRemove(rec.obj); // 248차
   else if (rec && rec.kind === 'w' && typeof wardSystem !== 'undefined' && wardSystem) wardSystem.destroy(rec.obj, e && e.hp > 0 ? 'expired' : 'killed');
 }
 function _netGuestEvent(st, ev) {
@@ -1335,6 +1383,21 @@ function _netGuestMinion(st, e, t, later) {
   if (e.hid && !st.units.get(e.i)) return; // 처음 보는데 안개 속 - 보일 때 만든다
   let rec = st.units.get(e.i);
   if (later && !rec) return; // 그사이 사라졌다
+  if (!rec && typeof e.ty === 'string' && e.ty.startsWith('j:')) { // 248차: 정글 몬스터
+    const u = typeof netGuestJungleMonster === 'function' ? netGuestJungleMonster(e) : null;
+    if (!u) return;
+    assignEntityId(u, e.i);
+    rec = { kind: 'j', obj: u, samples: [] };
+    st.units.set(e.i, rec);
+  }
+  if (rec && rec.kind === 'j') {
+    const u = rec.obj; rec.lastE = e;
+    if (later) { if (e.hid) return; } else { if (_netGuestHide(rec, e)) return; _netPushSample(rec, t, e); }
+    if (e.hp != null) u.hp = e.hp; if (e.mh != null) u.maxHp = e.mh;
+    if (e.lg && u._anim && !(u._anim.lunge > 0)) { u._anim.lunge = 0.4; u._anim.lungeT = 0; }
+    if (typeof drawMinionHealthBar === 'function') drawMinionHealthBar(u);
+    return;
+  }
   if (!rec) {
     const m = createMinion(e.ty, new THREE.Vector3(e.x, e.y, e.z), getTurretGameTimeSec(), _netTeamName(e.tm));
     assignEntityId(m, e.i);
@@ -1468,6 +1531,7 @@ function _netGuestApplyPrivate(st, me) {
   if (me.res) {
     if (me.res.rage != null && c._renekton) c._renekton.rage = me.res.rage;
     if (me.res.flow != null && c._yasuo) c._yasuo.flow = me.res.flow;
+    if (me.res.mw != null && c._morde) c._morde.dealtBank = me.res.mw;
     if (me.res.grit != null && c._sett) c._sett.grit = me.res.grit;
   }
   if (me.cs) _netApplyChampState(c, me.cs, me.now || st.hostT);
@@ -1666,6 +1730,7 @@ function netGuestTick(dt) {
   const st = netState;
   if (!st || st.role !== 'guest' || !st.ready) { if (controller && controller.mixer) safeMixerUpdate(controller.mixer, dt, 'netGuest'); return; }
   const renderT = _netRenderTime(st, dt);
+  st.viewT = renderT; // 237차: 지금 화면에 그린 방장 시각 - 명령에 실어 보내 방장이 이 시각으로 되돌려 판정한다
   _netGuestDrain(st, renderT);
   for (const rec of st.units.values()) {
     if (rec.kind === 'w') continue;
@@ -1698,6 +1763,7 @@ function netGuestTick(dt) {
     }
   }
   _netGuestAramTick(dt);
+  if (typeof netGuestJungleTick === 'function') netGuestJungleTick(dt); // 248차: 정글 몬스터 겉모습
   _netMirrorTick(st, dt);
   if (typeof wardSystem !== 'undefined' && wardSystem && typeof wardSystem.update === 'function') wardSystem.update(dt); // 와드 연출·보이기(지우기는 방장 스냅샷)
 }
@@ -1927,14 +1993,16 @@ function netMirror(obj, opts = {}) {
 }
 function _netPointVisibleForTeam(team, p) {
   if (!p || typeof visionSystem === 'undefined' || !visionSystem || !visionSystem.enabled) return true;
+  // 209차: 시야 시스템의 점 판정(부쉬 규칙 포함)을 쓴다 - 예전엔 반경만 봐서 부쉬 속 상대가 낸 연출이 참가자에게 그려졌다
+  if (typeof visionSystem.isPointVisibleTo === 'function') return visionSystem.isPointVisibleTo(team, p);
   const src = visionSystem._teamSources && visionSystem._teamSources[team];
   if (!src) return true;
   for (const s of src) if (Math.hypot(s.position.x - p.x, s.position.z - p.z) <= lolRangeToWorld(s.lolRadius)) return true;
   return false;
 }
-function _netMirrorNodes(obj) { const out = []; obj.traverse((o) => { if (out.length < 16) out.push(o); }); return out; }
+function _netMirrorNodes(obj, rootOnly = false) { if (rootOnly) return [obj]; const out = []; obj.traverse((o) => { if (out.length < 16) out.push(o); }); return out; } // 192차: rootOnly - 자기 애니메이션을 따로 트는 몸(오공 분신)은 맨 위 물체(위치·방향·보이기)만 맞춘다
 function _netMirrorJson(v, obj, opts) {
-  if (opts && opts.via) { const [unit, method, ...args] = opts.via; return { via: [entityId(unit), method, ...args.map((a) => _netSer(a))] }; }
+  if (opts && opts.via) { const [unit, method, ...args] = opts.via; return { via: [entityId(unit), method, ...args.map((a) => _netSer(a))], ro: opts.rootOnly ? 1 : 0 }; }
   let skinned = false; obj.traverse((o) => { if (o.isSkinnedMesh) skinned = true; });
   if (skinned) return null; // 스킨 모델은 모양을 옮기지 않는다(via로 보낸다)
   const copy = obj.clone(true);
@@ -1946,10 +2014,10 @@ function _netMirrorJson(v, obj, opts) {
   if (JSON.stringify(j).length > 400000) return null;
   return j;
 }
-function _netMirrorState(obj, team = 'RED') {
+function _netMirrorState(obj, team = 'RED', rootOnly = false) {
   const wp = obj.getWorldPosition(new THREE.Vector3());
   const seen = _netPointVisibleForTeam(team, wp);
-  return _netMirrorNodes(obj).map((o, i) => {
+  return _netMirrorNodes(obj, rootOnly).map((o, i) => {
     const m = Array.isArray(o.material) ? o.material[0] : o.material;
     return [_netRound(o.position.x), _netRound(o.position.y), _netRound(o.position.z), _netRound(o.quaternion.x), _netRound(o.quaternion.y), _netRound(o.quaternion.z), _netRound(o.quaternion.w),
       _netRound(o.scale.x), _netRound(o.scale.y), _netRound(o.scale.z), (o.visible && (i > 0 || seen)) ? 1 : 0, m && typeof m.opacity === 'number' ? _netRound(m.opacity, 100) : -1];
@@ -1966,7 +2034,7 @@ function _netMirrorSnapshot(st, full, v = st) {
     if (!m) { m = { created: false, skip: false, last: '' }; mir.set(rec.id, m); }
     if (!m.created) { m.created = true; const j = _netMirrorJson(v, obj, rec.opts); if (!j) { m.skip = true; continue; } a.push({ id: rec.id, j }); m.last = ''; }
     if (m.skip) continue;
-    const state = _netMirrorState(obj, v.team || 'RED'), sj = JSON.stringify(state);
+    const state = _netMirrorState(obj, v.team || 'RED', !!(rec.opts && rec.opts.rootOnly)), sj = JSON.stringify(state);
     if (full || sj !== m.last) { m.last = sj; u.push([rec.id, state]); }
   }
   return a.length || u.length || g.length ? { a, u, g } : null;
@@ -1993,7 +2061,7 @@ function _netMirrorApply(st, mi) {
     } catch (e) { console.warn('[NET] 연출 물체 만들기 실패', e); }
     if (!obj) continue;
     if (!obj.parent) scene.add(obj);
-    st.mirrors.set(id, { obj, nodes: _netMirrorNodes(obj) });
+    st.mirrors.set(id, { obj, nodes: _netMirrorNodes(obj, !!j.ro) });
   }
   for (const [id, state] of mi.u || []) {
     const rec = st.mirrors.get(id); if (!rec) continue;
@@ -2013,6 +2081,7 @@ function _netMirrorApply(st, mi) {
 function _netMirrorTick(st, dt) {
   if (!st.mirrors) return;
   for (const rec of st.mirrors.values()) { const mx = rec.obj && rec.obj.userData && rec.obj.userData.netMixer; if (mx && !mx._netFrozen) { mx.update(0); mx._netFrozen = true; } }
+  if (typeof wukongCloneNetTick === 'function') wukongCloneNetTick(dt); // 192차: 참가자 화면의 오공 분신 동작
 }
 if (typeof window !== 'undefined') window.netMirror = netMirror;
 
@@ -2061,13 +2130,15 @@ function _netLagCompUnits() {
 function _netLagCompRecord(st) {
   if (!st.lagHist) st.lagHist = new Map();
   const now = __gcRealNow(); // 102차: 참가자 화면 지연(왕복+보간)은 실제 시간이다
-  for (const u of _netLagCompUnits()) {
+  const units = _netLagCompUnits();
+  for (const u of units) {
     const p = u.root ? u.root.position : u.mesh.position;
     let h = st.lagHist.get(u); if (!h) st.lagHist.set(u, h = []);
     h.push({ t: now, x: p.x, y: p.y, z: p.z });
     while (h.length > 2 && now - h[0].t > 1000) h.shift(); // 1초(점검이 0.6~0.8초 전을 본다)
   }
-  if (st.lagHist.size > 200) for (const u of st.lagHist.keys()) if (!u.root && (u.isDead || !u.mesh)) st.lagHist.delete(u);
+  // 232차: 죽은 유닛은 바로 뺀다 - 예전엔 200개가 넘어야 치워서 죽은 미니언 ~200마리(뼈대·애니메이션째)가 늘 메모리에 남았다(무료 서버 512MB)
+  if (st.lagHist.size > units.length) { const live = new Set(units); for (const u of st.lagHist.keys()) if (!live.has(u)) st.lagHist.delete(u); }
 }
 // v = 행동하는 사람의 view(1:1 방장 모드는 방장 상태 자체)
 function netLagCompMs(v) {
@@ -2075,8 +2146,18 @@ function netLagCompMs(v) {
   v = v || (st && _netViews(st)[0]) || st;
   if (!st || st.role !== 'host' || !v || (typeof window !== 'undefined' && window.__netLagComp === false)) return 0;
   if (typeof window !== 'undefined' && Number.isFinite(window.__netLagCompForceMs)) return window.__netLagCompForceMs; // 점검용
-  const ms = (v.guestRtt || 0) + (v.guestDelay || 0);
+  // 237차: 참가자가 명령에 실어 보낸 "그때 화면의 방장 시각"(vt)으로 잰 값을 먼저 쓴다 - 지금 − vt = 실제 편도 두 번 + 보간 지연 + 대기열.
+  // 예전 추정(왕복 평균 + 보간 목표 지연)은 평균값이라 흔들림·대기열·보간 지연이 목표로 옮겨 가는 중일 때 수십 ms씩 어긋났다.
+  const ms = (Number.isFinite(v.viewLag) && __gcRealNow() - v.viewLagAt < 5000 && !(typeof window !== 'undefined' && window.__netViewLag === false))
+    ? v.viewLag : (v.guestRtt || 0) + (v.guestDelay || 0);
   return Math.max(0, Math.min(NET_LAGCOMP_MAX_MS, ms));
+}
+// 237차: 명령이 닿은 시각 − 참가자가 그 명령을 낼 때 보던 방장 시각. 같은 방장 시계라 시계 차가 없다.
+function _netNoteViewLag(v, d, now) {
+  if (!d || !Number.isFinite(d.vt)) return;
+  const lag = now - d.vt;
+  if (lag < 0 || lag > 3000) return; // 이상한 값(시계가 다시 잡히는 중 등)은 버린다
+  v.viewLag = lag; v.viewLagAt = now;
 }
 function _netHistAt(h, t) {
   if (!h || !h.length) return null;
@@ -2100,6 +2181,7 @@ function _netRewound(st, fn, v = st) {
     moved.push([p, p.x, p.y, p.z, past.x, past.y, past.z]);
     p.set(past.x, past.y, past.z);
   }
+  if (typeof window !== 'undefined' && Array.isArray(window.__netRewindLog) && typeof controller !== 'undefined' && controller) { const p = controller.root.position; window.__netRewindLog.push({ at: __gcRealNow(), ms, ack: v.ack, x: p.x, z: p.z }); if (window.__netRewindLog.length > 400) window.__netRewindLog.shift(); } // 점검용
   st._rewinding = true;
   try { return fn(); } finally {
     st._rewinding = false;

@@ -31,12 +31,35 @@ const VISION_CONFIG = {
   fogOverlay: {
     enabled: true,
     textureSize: 256,
+    srTextureSize: 1024, // 283차
     darkness: 0.75,
     edgeSoftness: 0.4,
   },
 };
+const VISION_ATTACK_REVEAL = { radiusLol: 300, sec: 2 }; // 283차: PC 위키 Sight(예전 400·4.5초에서 줄어든 지금 값)
 const VISION_TEAM_BLUE = (typeof PLAYER_TEAM !== 'undefined') ? PLAYER_TEAM : 'BLUE';
 const VISION_TEAM_RED = (typeof ENEMY_TEAM !== 'undefined') ? ENEMY_TEAM : 'RED';
+
+// 258차: 다각형 시야(엔진 좌표 {x,z} 점 배열) 안인가 - 짝홀 규칙
+function visionPolyContains(poly, x, z) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, zi = poly[i].z, xj = poly[j].x, zj = poly[j].z;
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// 259차(원작 시야): 협곡에서는 벽이 시야를 가린다 - 원작 이동 격자의 시야 막는 칸(벽이면서 투명한 벽이 아닌 칸)을 지나는 선은 보이지 않는다.
+function visionSightGrid() {
+  if (typeof GAME_MAP_ID === 'undefined' || GAME_MAP_ID !== 'sr' || typeof brushSystem === 'undefined' || !brushSystem) return null;
+  const m = brushSystem._cellBrushMap; return m && m.nav && m.nav.lineOfSightLol ? m.nav : null;
+}
+function visionSourceSeesPoint(s, pos, grid) {
+  if (!grid || s.poly || s.ignoresWalls) return true; // 페이라이트 영역(원작 모양 그대로)
+  const a = srWorldToLol(s.position), b = srWorldToLol(pos);
+  return grid.lineOfSightLol(a[0], a[1], b[0], b[1]);
+}
 
 class VisionSystem {
   constructor(scene) {
@@ -57,7 +80,9 @@ class VisionSystem {
   }
 
   _buildFogOverlay() {
-    const size = VISION_CONFIG.fogOverlay.textureSize;
+    // 283차: 협곡은 맵이 넓어 256칸이면 한 칸이 원작 거리 약 126(와드 시야 반지름 900이 7칸)이라 시야 경계·벽 그림자가 뭉개져
+    //   원작 화면과 모양이 달랐다. 협곡에서는 1024칸(한 칸 약 32)으로 그린다.
+    const size = (typeof GAME_MAP_ID !== 'undefined' && GAME_MAP_ID === 'sr') ? VISION_CONFIG.fogOverlay.srTextureSize : VISION_CONFIG.fogOverlay.textureSize;
     const canvas = document.createElement('canvas');
     canvas.width = size; canvas.height = size;
     this._fogCanvas = canvas;
@@ -89,6 +114,28 @@ class VisionSystem {
     });
   }
 
+  // 283차: 공격자 드러내기(PC 위키 Sight - Standard sight): 안개 속에서 상대 유닛에게 기본 공격(대상 지정 스킬 포함)을 하면
+  //   공격자 둘레 300이 상대 팀에게 공격이 끝난 뒤 2초 동안 보인다. 공격자를 따라다니고, 다시 때리면 2초가 새로 시작된다.
+  //   (범위: 기본 공격과 targeted 표시가 있는 피해만 - 스킬마다 "대상 지정"인지 표시가 없어 다른 스킬은 넣지 않았다.)
+  revealAttacker(source, target, result) {
+    if (!this.enabled || !source || !target || !result || !(result.isBasicAttack || result.targeted)) return false;
+    const st = source.team, tt = target.team;
+    if ((st !== VISION_TEAM_BLUE && st !== VISION_TEAM_RED) || (tt !== VISION_TEAM_BLUE && tt !== VISION_TEAM_RED) || st === tt) return false;
+    if (source.isStructure) return false;
+    const pos = source.root && source.root.isObject3D ? source.root.position : source.mesh ? source.mesh.position : null;
+    if (!pos) return false;
+    this._attackReveal = this._attackReveal || new Map();
+    if (this._attackReveal.size > 64) { const t = performance.now(); for (const [k, v] of this._attackReveal) if (v.expiresAt <= t) this._attackReveal.delete(k); }
+    const key = source, now = performance.now();
+    let s = this._attackReveal.get(key);
+    if (s && s.team === tt && s.expiresAt > now) { s.expiresAt = now + VISION_ATTACK_REVEAL.sec * 1000; return true; }
+    if (this.isVisibleTo(tt, source)) return false; // 이미 보이는 공격자(안개 밖)는 드러낼 것이 없다
+    s = { position: pos, lolRadius: VISION_ATTACK_REVEAL.radiusLol, team: tt, revealsBrush: false, expiresAt: now + VISION_ATTACK_REVEAL.sec * 1000, attackReveal: true };
+    this._attackReveal.set(key, s);
+    this.temporarySources.push(s);
+    return true;
+  }
+
   // 부쉬 규칙(PC 위키 Brush): 부쉬 안의 대상은 같은 부쉬 안의 공급원이나 부쉬를 드러내는 시야로만 보인다.
   _brushAt(pos) { return (typeof brushSystem !== 'undefined' && brushSystem && pos) ? brushSystem.brushAt(pos) : null; }
   _sourceSees(s, pos, targetBrush) {
@@ -113,11 +160,11 @@ class VisionSystem {
   // team의 시야 공급원 반경 안에 pos가 있는가. insetLol만큼 안쪽이어야 참(예: 모데카이저 E - 시야 안 300).
   isPointVisibleTo(team, pos, insetLol = 0) {
     if (!this.enabled || !pos) return true;
-    const brush = this._brushAt(pos);
+    const brush = this._brushAt(pos), grid = visionSightGrid();
     for (const s of this._teamSources[team] || []) {
       const r = lolRangeToWorld(Math.max(0, s.lolRadius - insetLol));
       const dx = pos.x - s.position.x, dz = pos.z - s.position.z;
-      if (dx * dx + dz * dz <= r * r && this._sourceSees(s, pos, brush)) return true;
+      if (dx * dx + dz * dz <= r * r && this._sourceSees(s, pos, brush) && (!s.poly || visionPolyContains(s.poly, pos.x, pos.z)) && visionSourceSeesPoint(s, pos, grid)) return true;
     }
     return false;
   }
@@ -170,6 +217,8 @@ class VisionSystem {
     if (team === VISION_TEAM_BLUE && typeof placedAllies !== 'undefined') for (const a of placedAllies) if (a && a.hp > 0) out.push(a);
     if (typeof enemyBots !== 'undefined') for (const b of enemyBots) if (b && b.team === team && b.hp > 0) out.push(b); // 96차: 아군 봇
     if (typeof minions !== 'undefined') for (const m of minions) if (m && !m.isDead && m.team === team) out.push(m);
+    if (typeof liveWukongClones === 'function') for (const u of liveWukongClones()) if (u.team === team) out.push(u); // 192차: 오공 분신
+    if (typeof jungleMonsters !== 'undefined') for (const u of jungleMonsters) if (u && !u.isDead) out.push(u); // 248차: 중립 몬스터는 두 팀 모두에게 "상대" - 상대 팀 시야 계산에도 넣는다
     return out;
   }
 
@@ -189,7 +238,7 @@ class VisionSystem {
     }
     if (typeof turrets !== 'undefined') for (const t of turrets) {
       if (!t || t.destroyed || !t.mesh) continue;
-      (t.team === VISION_TEAM_BLUE ? blue : red).push({ position: t.mesh.position, lolRadius: VISION_CONFIG.turretSightRange });
+      (t.team === VISION_TEAM_BLUE ? blue : red).push({ position: t.mesh.position, lolRadius: VISION_CONFIG.turretSightRange, trueSightLol: typeof TURRET_ATTACK_RANGE_LOL !== 'undefined' ? TURRET_ATTACK_RANGE_LOL : 775 }); // 186차: 포탑은 공격 사거리 안의 투명 유닛을 드러낸다[추정 - 범위]
     }
     for (const s of this.temporarySources) if (s.expiresAt > now) ((s.team || VISION_TEAM_BLUE) === VISION_TEAM_RED ? red : blue).push(s);
     // 와드(ward_system.js): 살아 있고 무력화되지 않은 와드가 시야 900을 준다(부쉬 안에 놓이면 그 부쉬 안만).
@@ -199,17 +248,28 @@ class VisionSystem {
 
   _computeVisible(team, units, sources) {
     const now = performance.now();
-    const out = new Set();
+    const out = new Set(), grid = visionSightGrid();
     for (const u of units) {
       if (u.isStructure) { out.add(u); continue; }
       let visible = false;
       const up = typeof getWorldPosition === 'function' ? getWorldPosition(u) : null;
       const ub = this._brushAt(up);
-      for (const s of sources) { if (isInCircle(u, s.position, lolRangeToWorld(s.lolRadius)) && this._sourceSees(s, up, ub)) { visible = true; break; } }
+      // 186차: 투명(오공 W 등 - unitIsInvisible) - 포탑(trueSightLol) 범위 안이거나 드러내기(reveals)로만 보인다
+      const invisible = typeof unitIsInvisible === 'function' && unitIsInvisible(u);
+      if (invisible) { for (const s of sources) { if (s.trueSightLol && isInCircle(u, s.position, lolRangeToWorld(s.trueSightLol))) { visible = true; break; } } }
+      else for (const s of sources) { if (isInCircle(u, s.position, lolRangeToWorld(s.lolRadius)) && this._sourceSees(s, up, ub) && (!s.poly || (up && visionPolyContains(s.poly, up.x, up.z))) && (!up || visionSourceSeesPoint(s, up, grid))) { visible = true; break; } }
       if (!visible) visible = this.reveals.some((r) => r.unit === u && r.team === team && r.expiresAt > now);
       if (visible) out.add(u);
     }
     return out;
+  }
+
+  // 시야 때문에 화면에서 숨긴 유닛인가(다른 코드가 몸을 다시 켜지 않게 묻는다)
+  isRenderHidden(unit) { return this._renderHidden.has(unit); }
+  _rootShown(unit) {
+    if (VISION_CONFIG.fogMode === 'dim') return false;
+    const root = unit.root && unit.root.isObject3D ? unit.root : (unit.mesh || unit.model || unit.group);
+    return !!(root && root.visible);
   }
 
   _setUnitVisible(unit, visible) {
@@ -279,10 +339,22 @@ class VisionSystem {
     const nowHidden = new Set();
     for (const u of others) if (!seen.has(u)) nowHidden.add(u);
     for (const u of this._renderHidden) if (!nowHidden.has(u)) this._setUnitVisible(u, true);
-    for (const u of nowHidden) if (!this._renderHidden.has(u)) this._setUnitVisible(u, false);
+    // 209차: 이미 숨긴 유닛도 다른 코드가 몸을 다시 켰으면 또 숨긴다(시야가 화면 표시의 기준 - 예: 미니언 갱신·동작 코드가 켠 경우)
+    for (const u of nowHidden) if (!this._renderHidden.has(u) || this._rootShown(u)) this._setUnitVisible(u, false);
     this._renderHidden = nowHidden;
     // 보는 팀 쪽 유닛은 항상 보인다(빨강 시점에서 돌아왔을 때 등).
     if (this._fogCtx) this._renderFogTexture(this._teamSources[viewer]);
+  }
+
+  // 259차: 공급원 모양 캐시(같은 칸·반경이면 다시 쓰지 않는다 - 포탑·와드·서 있는 유닛). 격자가 바뀌면(원소 협곡) 비운다.
+  _sightShape(grid, s) {
+    if (this._shapeGrid !== grid || (this._shapeCache && this._shapeCache.size > 3000)) { this._shapeGrid = grid; this._shapeCache = new Map(); }
+    const p = srWorldToLol(s.position), ci = grid.cellOfLol(p[0], p[1]);
+    if (ci < 0) return null;
+    const key = ci + '|' + Math.round(s.lolRadius);
+    let shape = this._shapeCache.get(key);
+    if (!shape) { const c = grid.cellCenterLol(ci); shape = grid.sightPolygonLol(c[0], c[1], s.lolRadius); this._shapeCache.set(key, shape); }
+    return shape;
   }
 
   _renderFogTexture(sources) {
@@ -295,8 +367,13 @@ class VisionSystem {
     ctx.fillStyle = `rgba(0,0,0,${cfg.darkness})`;
     ctx.fillRect(0, 0, size, size);
     ctx.globalCompositeOperation = 'destination-out';
-    const half = this._worldHalf;
+    const half = this._worldHalf, grid = visionSightGrid();
     for (const s of sources) {
+      if (s.poly) { // 258차: 모양 있는 시야(페이라이트 추가 영역) - 원작 영역 다각형 그대로 걷어 낸다
+        ctx.fillStyle = 'rgba(0,0,0,1)'; ctx.beginPath();
+        s.poly.forEach((q, i) => { const x = ((q.x + half) / (half * 2)) * size, y = ((q.z + half) / (half * 2)) * size; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+        ctx.closePath(); ctx.fill(); continue;
+      }
       const worldR = lolRangeToWorld(s.lolRadius);
       const cx = ((s.position.x + half) / (half * 2)) * size;
       const cy = ((s.position.z + half) / (half * 2)) * size;
@@ -305,7 +382,11 @@ class VisionSystem {
       grad.addColorStop(0, 'rgba(0,0,0,1)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath();
+      const shape = grid && !s.ignoresWalls ? this._sightShape(grid, s) : null; // 259차: 벽에 가린 모양
+      if (shape) shape.forEach((q, i) => { const w = srLolToWorld(q), x = ((w.x + half) / (half * 2)) * size, y = ((w.z + half) / (half * 2)) * size; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+      else ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
     this._fogTexture.needsUpdate = true;

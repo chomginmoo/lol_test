@@ -20,6 +20,24 @@
 const _nautLolPlay = (c, name, at, opts) => typeof nautLolPlay === 'function' && nautLolPlay(c, name, at, opts);
 const _nautLolOn = () => typeof nautLolVfxActive === 'function' && nautLolVfxActive();
 const _nautLolStop = (c, key, hard) => { if (typeof nautLolStop === 'function') nautLolStop(c, key, hard); };
+// 171차: 상태 이상에 딸린 이펙트(패시브 속박 조준경·E 둔화 물방울) - 정화 등으로 상태가 일찍 풀리거나 대상이 죽으면 바로 끈다
+//   (예전엔 원래 지속 시간이 끝날 때까지 남았다). 대상마다 따로 켜고 끄도록 이름표를 하나씩 붙인다.
+CharacterController.prototype._nautilusStatusFx = function(name, unit, statusId, sec) {
+  const key = 'st' + (this._nautStatusSeq = (this._nautStatusSeq || 0) + 1);
+  if (!_nautLolPlay(this, name, 'unit', { unit, key, stopAfter: sec })) return;
+  (this._nautStatusFx || (this._nautStatusFx = [])).push({ key, unit, statusId, until: performance.now() + sec * 1000 });
+};
+CharacterController.prototype._nautilusTickStatusFx = function() {
+  const list = this._nautStatusFx;
+  if (!list || !list.length) return;
+  const now = performance.now();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const f = list[i];
+    if (now >= f.until) { list.splice(i, 1); if (this._nautLolKeyed) delete this._nautLolKeyed[f.key]; continue; } // stopAfter가 끈다
+    if (f.unit.hp > 0 && getStatus(f.unit, f.statusId)) continue;
+    _nautLolStop(this, f.key); list.splice(i, 1);
+  }
+};
 // 끌 때까지 남는 이펙트를 모두 끈다(챔피언 교체·사망) - 손의 닻도 다시 보인다
 CharacterController.prototype._nautilusLolStopAll = function() {
   for (const k of ['wShield', 'wEye', 'qMis', 'qTar', 'qDust', 'qDustT', 'rInd', 'rHead']) _nautLolStop(this, k, true);
@@ -64,7 +82,7 @@ CharacterController.prototype._nautilusOnBasicAttackHit = function(target) {
     const rootSec = valueByBreakpoints(p.rootByLevel, lvl);
     applyStatus(target, { id: 'nautilusPassive_root', type: 'ROOT', duration: rootSec, value: 1, source: this });
     // 170차: 내려찍기 적중 + 속박 중 발밑 조준경 고리(공식 P1 영상)
-    if (_nautLolPlay(this, 'Nautilus_Base_P_imp_01', 'unit', { unit: target })) _nautLolPlay(this, 'Nautilus_Base_P_root_02', 'unit', { unit: target, stopAfter: rootSec });
+    if (_nautLolPlay(this, 'Nautilus_Base_P_imp_01', 'unit', { unit: target })) this._nautilusStatusFx('Nautilus_Base_P_root_02', target, 'nautilusPassive_root', rootSec);
     debugSkillHit('Nautilus 패시브(강력한 일격)', target);
   } else _nautLolPlay(this, 'Nautilus_Base_BA_tar_02', 'unit', { unit: target }); // 170차: 평타 적중
   if (this._nautilusWActive()) this._nautilusApplyWOnHit(target);
@@ -161,12 +179,9 @@ CharacterController.prototype._nautilusTickQTravel = function(dt) {
     if (!u || u.hp <= 0) continue;
     const up = getWorldPosition(u); if (!up) continue;
     const r = getCollisionRadius(u);
-    const rel = new THREE.Vector3(up.x - t.origin.x, 0, up.z - t.origin.z);
-    const along = rel.dot(t.dir);
-    if (along < -r || along < prevTraveled - r || along > t.traveled + r) continue; // 95차: 닻 출발점에 몸이 걸친 대상(중심이 조금 뒤)도 맞는다 - 공용 직선 판정(findFirstInLine)과 같은 기준
-    const lateral = Math.sqrt(Math.max(0, rel.lengthSq() - along * along));
-    if (lateral > t.halfWidth + r) continue;
-    const contact = Math.max(0, along - r); // 닻이 이 대상에 처음 닿는 진행 거리
+    // 95차: 닻 출발점에 몸이 걸친 대상(중심이 조금 뒤)도 맞는다. 240차: 원작 원형 투사체 판정(missileSweepContact)
+    const contact = missileSweepContact(up.x - t.origin.x, up.z - t.origin.z, t.dir.x, t.dir.z, prevTraveled, t.traveled, t.halfWidth + r); // 닻이 이 대상에 처음 닿는 진행 거리
+    if (contact < 0) continue;
     if (!best || contact < best.contact) best = { u, contact };
   }
   // 지형은 대상보다 앞에서 닿았을 때만(대상이 지형보다 앞이면 대상이 먼저 맞는다)
@@ -349,26 +364,38 @@ CharacterController.prototype._nautilusCastE = function(free = false) {
 CharacterController.prototype._nautilusExplodeE = function(seq) {
   const e = this._champData().E;
   const base = skillVal(e.damageByLevel, seq.lvl) + e.apRatio * (this.stats.abilityPower || 0);
+  // 204차(공식 위키): 파동 중심은 시전이 끝난 자리에 고정(그 뒤 움직여도 따라오지 않는다). 첫 파동은 노틸러스 중심,
+  // 둘째·셋째 파동은 그 자리에서 바라보던 방향 앞쪽 25.
+  if (!seq.center) {
+    seq.center = this.root.position.clone();
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(this.root.quaternion).setY(0);
+    seq.facing = f.lengthSq() > 1e-8 ? f.normalize() : new THREE.Vector3(0, 0, 1);
+  }
+  const center = seq.fired === 0 ? seq.center.clone() : seq.center.clone().addScaledVector(seq.facing, lolRangeToWorld(e.waveForwardOffset || 0));
   // 80차: 파동마다 고리(0~350 / 215~465 / 350~590) - 바로 옆 대상은 첫 파동만 맞는다.
   const ring = (e.waveRings && e.waveRings[Math.min(seq.fired, e.waveRings.length - 1)]) || [0, e.radius];
-  // 170차: 파동 고리 가운데 반지름에 폭발 자리(검은 구덩이·물기둥)를 고르게 늘어놓는다(공식 E1 영상 - 파동마다 7·10·13자리)
+  // 폭발 자리(검은 구덩이·물기둥)를 고리 가운데 반지름에 고르게 - 204차(공식 위키): 8·9·10개, 하나는 바라보는 방향에서 시작
   if (_nautLolOn()) {
-    const rMid = lolRangeToWorld((ring[0] + ring[1]) * 0.5), n = 7 + 3 * Math.min(2, seq.fired), a0 = seq.fired * 0.45;
+    const counts = e.explosionFxCounts || [8, 9, 10];
+    const rMid = lolRangeToWorld((ring[0] + ring[1]) * 0.5), n = counts[Math.min(seq.fired, counts.length - 1)], a0 = Math.atan2(seq.facing.x, seq.facing.z);
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * Math.PI * 2;
-      _nautLolPlay(this, 'Nautilus_Base_E_impact', 'fixed', { position: new THREE.Vector3(this.root.position.x + Math.sin(a) * rMid, this.root.position.y, this.root.position.z + Math.cos(a) * rMid) });
+      _nautLolPlay(this, 'Nautilus_Base_E_impact', 'fixed', { position: new THREE.Vector3(center.x + Math.sin(a) * rMid, this.root.position.y, center.z + Math.cos(a) * rMid) });
     }
-  } else vfx.spawn('e', this.root.position.clone());
-  const hits = findEnemiesInRadius(this.root.position, ring[1])
+  } else vfx.spawn('e', center.clone());
+  const hits = findEnemiesInRadius(center, ring[1])
     .filter((h) => h.distance + getCollisionRadius(h.unit) >= lolRangeToWorld(ring[0]));
   for (const { unit } of hits) {
     if (!unit || unit.hp <= 0 || unit.isStructure) continue;
     const n = seq.hitCounts.get(unit) || 0;
     const mult = n === 0 ? 1 : (e.subsequentDamagePercent / 100);
     seq.hitCounts.set(unit, n + 1);
-    applyDamage(unit, { rawDamage: base * mult, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
-    if (n === 0) { _nautLolPlay(this, 'Nautilus_Base_E_impact_unit_tar', 'unit', { unit }); _nautLolPlay(this, 'Nautilus_Base_E_tar_02', 'unit', { unit, stopAfter: e.slowDecaySec }); } // 170차
+    // 204차(공식 위키): 몬스터는 처음 맞을 때 추가 마법 피해
+    const monsterBonus = (n === 0 && unit.isMonster && e.monsterBonusByLevel) ? skillVal(e.monsterBonusByLevel, seq.lvl) + (e.monsterBonusApRatio || 0) * (this.stats.abilityPower || 0) : 0;
+    applyDamage(unit, { rawDamage: base * mult + monsterBonus, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
+    if (n === 0) { _nautLolPlay(this, 'Nautilus_Base_E_impact_unit_tar', 'unit', { unit }); } // 170차
     applyStatus(unit, { id: 'nautilusE_slow', type: 'SLOW', duration: e.slowDecaySec, value: skillVal(e.slowPercentByLevel, seq.lvl) / 100, decayLinear: true, source: this });
+    if (n === 0) this._nautilusStatusFx('Nautilus_Base_E_tar_02', unit, 'nautilusE_slow', e.slowDecaySec); // 171차: 둔화가 일찍 풀리면 물방울도 끈다(상태를 건 뒤에 켠다)
   }
   if (!hits.length) debugSkillMiss('Nautilus E(역류)', '범위 내 대상 없음');
 };
@@ -427,8 +454,12 @@ CharacterController.prototype._nautilusTickRTravel = function(dt) {
   if (!t) return;
   const r = this._champData().R;
   const target = t.target;
-  if (!target || target.hp <= 0) { this._nautilus.rTravel = null; _nautLolStop(this, 'rInd'); _nautLolStop(this, 'rHead'); debugSkillMiss('Nautilus R(폭뢰)', '대상 소실'); return; }
-  const goal = getWorldPosition(target);
+  // 204차(공식 위키): 대상이 죽거나 사라져도 쫓기를 멈추지 않는다 - 마지막으로 본 자리까지 가서 터진다
+  const alive = !!(target && target.hp > 0 && !target.isDead);
+  const tp = alive ? getWorldPosition(target) : null;
+  if (tp) t.lastGoal = tp.clone();
+  if (!t.lastGoal) { this._nautilus.rTravel = null; _nautLolStop(this, 'rInd'); _nautLolStop(this, 'rHead'); debugSkillMiss('Nautilus R(폭뢰)', '대상 소실'); return; }
+  const goal = t.lastGoal.clone();
   const toGoal = new THREE.Vector3().subVectors(goal, t.pos).setY(0);
   const dist = toGoal.length();
   // 충격파는 처음엔 느리다가 점점 빨라진다(PC 위키: 275 + 초당 466.67 가속).
@@ -439,6 +470,7 @@ CharacterController.prototype._nautilusTickRTravel = function(dt) {
   if (!t.lol) vfx.spawn('hit', t.pos.clone(), undefined, { color: 0x3f7fa8 });
 
   const pathRaw = skillVal(r.pathDamageByLevel, t.lvl) + r.pathApRatio * (this.stats.abilityPower || 0);
+  const stunSec = skillVal(r.stunByLevel, t.lvl);
   // 경로 폭발(PC 위키): 0.264초마다 그 순간 충격파 위치에서 반경 225. 한 대상은 한 번만 맞는다.
   t.eruptAccum = (t.eruptAccum == null ? r.pathEruptionIntervalSec : t.eruptAccum) + dt;
   const erupt = t.eruptAccum >= (r.pathEruptionIntervalSec || 0.264);
@@ -449,26 +481,34 @@ CharacterController.prototype._nautilusTickRTravel = function(dt) {
     t.pathHit.add(u);
     applyDamage(u, { isUltimate: true, rawDamage: pathRaw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
     applyStatus(u, { id: 'nautilusR_pathKnockup', type: 'KNOCKUP', duration: r.pathKnockupSec, value: 1, source: this });
+    applyStatus(u, { id: 'nautilusR_pathStun', type: 'STUN', duration: stunSec, value: 1, source: this }); // 204차(공식 위키): 경로 폭발도 1/1.5/2초 기절
     debugSkillHit('Nautilus R(폭뢰 - 경로)', u);
   }
 
-  if (isInCircle(target, t.pos, BASE_UNIT * 0.2) || dist <= step) {
+  const tooFar = alive && r.maxChaseDist && dist > lolRangeToWorld(r.maxChaseDist); // 204차: 3000 넘게 멀어지면 그 자리에서 마지막 폭발
+  if ((alive && isInCircle(target, t.pos, BASE_UNIT * 0.2)) || dist <= step || tooFar) {
     this._nautilus.rTravel = null;
     const raw = skillVal(r.damageByLevel, t.lvl) + r.apRatio * (this.stats.abilityPower || 0);
-    applyDamage(target, { isUltimate: true, rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
-    applyStatus(target, { id: 'nautilusR_knockup', type: 'KNOCKUP', duration: skillVal(r.stunByLevel, t.lvl), value: 1, source: this });
+    const at = tooFar ? t.pos.clone() : goal;
+    const reached = alive && !tooFar;
+    if (reached) {
+      applyDamage(target, { isUltimate: true, rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
+      applyStatus(target, { id: 'nautilusR_knockup', type: 'KNOCKUP', duration: stunSec, value: 1, source: this });
+      applyStatus(target, { id: 'nautilusR_stun', type: 'STUN', duration: stunSec, value: 1, source: this }); // 204차(공식 위키): 같은 시간 기절
+    }
     // 81차: 대상 위치의 마지막 폭발은 반경 300(PC 위키 "225 / 300") - 주변 적도 경로 폭발과 같은 피해·에어본(경로에서 이미 맞은 적 제외).
     for (const u of getAllEnemyUnits()) {
       if (!u || u === target || u.hp <= 0 || u.isStructure || t.pathHit.has(u)) continue;
-      if (!isInCircle(u, getWorldPosition(target), lolRangeToWorld(r.finalEruptionRadius || 300))) continue;
+      if (!isInCircle(u, at, lolRangeToWorld(r.finalEruptionRadius || 300))) continue;
       t.pathHit.add(u);
       applyDamage(u, { isUltimate: true, rawDamage: pathRaw, damageType: DAMAGE_TYPE.MAGICAL, isCritical: false, critMultiplier: 1, source: this });
       applyStatus(u, { id: 'nautilusR_pathKnockup', type: 'KNOCKUP', duration: r.pathKnockupSec, value: 1, source: this });
+      applyStatus(u, { id: 'nautilusR_pathStun', type: 'STUN', duration: stunSec, value: 1, source: this });
       debugSkillHit('Nautilus R(폭뢰 - 마지막 폭발)', u);
     }
     _nautLolStop(this, 'rInd'); _nautLolStop(this, 'rHead');
-    if (!_nautLolPlay(this, 'Nautilus_Base_R_tar_impact', 'fixed', { position: goal.clone() })) vfx.spawn('r', goal.clone()); // 170차
-    debugSkillHit('Nautilus R(폭뢰)', target, { dmg: raw.toFixed(1) });
+    if (!_nautLolPlay(this, 'Nautilus_Base_R_tar_impact', 'fixed', { position: at.clone() })) vfx.spawn('r', at.clone()); // 170차
+    if (reached) debugSkillHit('Nautilus R(폭뢰)', target, { dmg: raw.toFixed(1) }); else debugSkillMiss('Nautilus R(폭뢰)', tooFar ? '대상이 3000 넘게 멀어짐' : '대상이 죽어 마지막 자리에서 폭발');
   }
 };
 
@@ -506,6 +546,7 @@ CharacterController.prototype._nautilusUpdate = function(dt) {
   }
   this._nautilusTickRTravel(dt);
   if (typeof nautLolVfxTick === 'function') nautLolVfxTick(this); // 170차: 애니메이션 이벤트(휘두름 궤적 등)
+  this._nautilusTickStatusFx(); // 171차
 };
 
 CharacterController.prototype._nautilusReset = function() {
@@ -578,4 +619,26 @@ CharacterController.prototype._nautilusUpdateChain = function() {
   const thick = lolRangeToWorld(6);
   ch.line.position.copy(from); ch.line.scale.set(thick, thick, len); ch.line.lookAt(to);
   ch.anchor.position.copy(to); ch.anchor.scale.setScalar(lolRangeToWorld(22));
+};
+
+// ---------------- 195차: 공용 평타 파일(controller_combat.js)에서 옮겨 온 코드 ----------------
+// 공용 평타 흐름 안의 동작(controller_combat.js CHAMPION_ATTACK_HOOKS 설명 참고).
+CHAMPION_ATTACK_HOOKS.nautilus = {
+  onHit(c, target) { c._nautilusOnBasicAttackHit(target); },
+  beforeAttackPick(c, target) { c._nautilusArmPassiveAnim(target); },
+};
+
+// 196차: 캐릭터 본체(character_controller.js) 안의 노틸러스 동작(CHAMPION_CONTROLLER_HOOKS 설명 참고).
+CHAMPION_CONTROLLER_HOOKS.nautilus = {
+  update(c, dt) { c._nautilusUpdate(dt); },
+  onDeath(c) { // 197차에 사망 처리(controller_lifecycle.js)에서 옮겼다
+    if (typeof c._nautilusLolStopAll === 'function') c._nautilusLolStopAll(); // 170차
+    if (typeof c._nautilusReset === 'function') c._nautilusReset();
+  },
+};
+
+// ---------------- 200차: 행동 데이터(action_timing.js buildActionData)에서 옮겨 온 클립 선택 ----------------
+// 평타 클립은 Attack1~3이고 Attack4는 W(타이탄의 분노) 전용이다. 자동 채점은 GLB 순서대로 Attack4를 1번 평타로 골랐다 - DB의 3종만 쓴다.
+CHAMPION_ACTION_DATA_HOOKS.nautilus = {
+  attackClips(resolver) { const v = actionDbClips('nautilus', 'attackAnimationNames', resolver); return v.length ? v : null; },
 };

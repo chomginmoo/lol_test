@@ -36,6 +36,11 @@ CYAN = [0.5, 0.95, 1.0]
 BLUE = [0.45, 0.7, 1.0]
 VIOLET = [0.75, 0.55, 1.0]
 RAINBOW = [PINK, GREEN, CYAN, VIOLET, GOLD]
+# 207차 4차: Q 속박 고리의 진한 색(공식 Q1 영상)
+QPINK = [1.0, 0.25, 0.85]
+QVIOLET = [0.62, 0.3, 1.0]
+QGREEN = [0.35, 1.0, 0.45]
+QCYAN = [0.3, 0.9, 1.0]
 
 
 def em(name, texture, **k):
@@ -65,12 +70,14 @@ def hring(name, texture, r, y, **k):
     return em(name, texture, prim='quad', size=[r, r, r], rot=[90, 0, 0], local=True, pos=[0, y, 0], **k)
 
 
-def motes(prefix, n, life, size, sphere, speed=0, pos=None, texture='Lux_Base_E_Mote', single=False, up=0.0, colors=RAINBOW, a=1.0):
+def motes(prefix, n, life, size, sphere, speed=0, pos=None, texture='Lux_Base_E_Mote', single=False, up=0.0, colors=RAINBOW, a=1.0, lifetime=None):
     """무지개 반짝이: 색마다 에미터 하나(원작은 색 텍스처로 입자마다 색을 고르지만 이 엔진 형식으로는 색별 에미터가 간단하다)."""
     out = []
     for i, rgb in enumerate(colors):
         k = dict(single=single, rate=n, life=life, life_rnd=[0.6, 1.2], size=[size, size, size], size_rnd=[[0.5, 1.3], None, None],
                  sphere=sphere, color=fade(rgb, a, 0.1, 0.5))
+        if lifetime is not None:  # 212차: 내보내기를 멈출 시각 - 없으면 시스템을 끌 때까지 계속 나온다(끄지 않는 이펙트는 영원히 남았다)
+            k['lifetime'] = lifetime
         if speed:
             k['vel'] = [speed, 0, 0]
             k['vel_rnd'] = [[-1.0, 1.0], [-1.0, 1.0], [-1.0, 1.0]]
@@ -119,13 +126,14 @@ def build():
     # ---------- 평타 ----------
     # 탄(공식 P1 영상): 작은 흰빛·분홍 별이 반짝이를 흘리며 날아간다
     add('Lux_Base_BA_mis', [
-        em('Core', 'Lux_Base_Q_Spark', life=5, size=[40, 40, 40], bind=1, linger=0.05, color=COL([(0, WHITE + [1]), (1, WHITE + [1])])),
-        em('Glow', 'Lux_Base_Soft-Glow', life=5, size=[45, 45, 45], bind=1, linger=0.05, color=COL([(0, PINK_W + [0.7]), (1, PINK_W + [0.7])])),
+        # 4차(맵을 켠 녹화와 공식 P1 대조): 공식 탄은 보랏빛 별 - 1차는 작은 흰 점이라 거의 안 보였다
+        em('Core', 'Lux_Base_Q_Spark', life=5, size=[50, 50, 50], bind=1, linger=0.05, color=COL([(0, WHITE + [1]), (1, WHITE + [1])])),
+        em('Glow', 'Lux_Base_Soft-Glow', life=5, size=[75, 75, 75], bind=1, linger=0.05, color=COL([(0, QVIOLET + [0.9]), (1, QVIOLET + [0.9])])),
         em('Flare', 'Lux_Base_E_Flare', life=5, size=[35, 35, 35], bind=1, linger=0.05, spin=[400, 0, 0], color=COL([(0, WHITE + [0.9]), (1, WHITE + [0.9])])),
     ] + motes('Mote', 18, 0.3, 6, 8, colors=[PINK, CYAN, GREEN]))
     add('Lux_Base_BA_tar', [
         em('Flash', 'Lux_Base_HitEffect', life=0.2, size=[60, 60, 60], pos=[0, 90, 0], color=flash(WHITE)),
-        em('Glow', 'Lux_Base_Soft-Glow', life=0.25, size=[55, 55, 55], pos=[0, 90, 0], color=flash(PINK_W, 0.8)),
+        em('Glow', 'Lux_Base_Soft-Glow', life=0.3, size=[90, 90, 90], pos=[0, 90, 0], color=flash(QVIOLET, 0.9)),
     ] + burst('Bit', 2, 160, 6, pos=[0, 90, 0], colors=[PINK, CYAN]))
     add('Lux_Base_BA_tar_crit', [
         em('Flash', 'Lux_Base_HitEffect', life=0.25, size=[95, 95, 95], pos=[0, 90, 0], color=flash(WHITE)),
@@ -183,22 +191,27 @@ def build():
         em('Capsule', 'Lux_Base_Q_Buf_Cylinder', life=0.45, size=[115, 150, 115], nonuniform=True, pos=[0, 110, 0], bind=1, color=fade(GOLD_W, 0.8, 0.05, 0.4)),
         em('CapsuleGlow', 'Lux_Base_Soft-Glow', life=0.45, size=[130, 170, 130], nonuniform=True, pos=[0, 110, 0], bind=1, color=fade(GOLD_W, 0.4, 0.05, 0.4)),
         # 3차: 공식 고리는 선명하다 - 무지개 W_Prism을 진하게, 번지는 W_Glow_Outer는 옅게
-        hring('RingLow', 'Lux_Base_W_Glow_Outer', 125, 6, life=2.0, bind=1, color=cycle(0.6)),
-        hring('RingLowPrism', 'Lux_Base_W_Prism', 118, 6, life=2.0, bind=1, color=fade(WHITE, 0.95, 0.05, 0.85)),
-        hring('RingHigh', 'Lux_Base_W_Glow_Outer', 120, 200, life=2.0, bind=1, color=cycle(0.6, [GREEN, CYAN, VIOLET, GREEN, CYAN, VIOLET, GREEN])),
-        hring('RingHighPrism', 'Lux_Base_W_Prism', 113, 200, life=2.0, bind=1, color=fade(WHITE, 0.95, 0.05, 0.85)),
+        # 4차(맵을 켠 녹화와 공식 Q1 대조): 공식 고리는 진한 분홍·보라 / 초록·하늘색이고 금빛이 거의 없다 - 색 고리를 진하게, 무지개(금빛 섞임) 고리는 옅게
+        hring('RingLow', 'Lux_Base_W_Glow_Outer', 125, 6, life=2.0, bind=1, color=cycle(1.0, [QPINK, QVIOLET, QPINK, QVIOLET, QPINK, QVIOLET, QPINK])),
+        hring('RingLow2', 'Lux_Base_W_Glow_Outer', 112, 6, life=2.0, bind=1, color=cycle(0.8, [QVIOLET, QPINK, QVIOLET, QPINK, QVIOLET, QPINK, QVIOLET])),
+        hring('RingLowPrism', 'Lux_Base_W_Prism', 118, 6, life=2.0, bind=1, color=fade(PINK_W, 0.45, 0.05, 0.85)),
+        hring('RingHigh', 'Lux_Base_W_Glow_Outer', 120, 200, life=2.0, bind=1, color=cycle(1.0, [QGREEN, QCYAN, QGREEN, QCYAN, QGREEN, QCYAN, QGREEN])),
+        hring('RingHigh2', 'Lux_Base_W_Glow_Outer', 108, 200, life=2.0, bind=1, color=cycle(0.8, [QCYAN, QGREEN, QCYAN, QGREEN, QCYAN, QGREEN, QCYAN])),
+        hring('RingHighPrism', 'Lux_Base_W_Prism', 113, 200, life=2.0, bind=1, color=fade(GREEN_W, 0.45, 0.05, 0.85)),
         em('Body', 'Lux_Base_Soft-Glow', life=2.0, size=[100, 130, 100], nonuniform=True, pos=[0, 100, 0], bind=1, color=fade(PINK_W, 0.2, 0.05, 0.8)),
-    ] + streaks + motes('Mote', 6, 0.6, 9, 90, pos=[0, 100, 0], up=60))
+    ] + streaks + motes('Mote', 6, 0.6, 9, 90, pos=[0, 100, 0], up=60, lifetime=1.85))
 
     # ---------- W 프리즘 보호막 ----------
     # 지팡이(공식 W1 영상): 흰 반짝이 구 둘이 초록 꼬리를 끌며 갔다가 돌아온다
     wand = [
-        em('Core', 'Lux_Base_W_Star_Flash', life=5, size=[50, 50, 50], bind=1, linger=0.05, spin=[500, 0, 0], color=COL([(0, WHITE + [1]), (1, WHITE + [1])])),
-        em('Core2', 'Lux_Base_W_Spark', life=5, size=[40, 40, 40], bind=1, linger=0.05, pos=[0, 0, -45], color=COL([(0, WHITE + [1]), (1, WHITE + [1])])),
-        em('Glow', 'Lux_Base_W_Glow', life=5, size=[55, 55, 55], bind=1, linger=0.05, color=COL([(0, CYAN + [0.8]), (1, CYAN + [0.8])])),
-        em('Trail', 'Lux_Base_Q_Trail', single=False, rate=60, life=0.3, size=[22, 22, 22], prim='ctrail', cutoff=300, tile=300, linger=0.3,
-           color=COL([(0, GREEN_W + [0.9]), (1, GREEN + [0])])),
-    ] + motes('Mote', 30, 0.45, 7, 15, colors=[GREEN, CYAN, GREEN_W])
+        # 4차(맵을 켠 녹화와 공식 W1 대조): 공식 지팡이는 크고 밝은 흰 구 둘(약 70 떨어짐)과 굵은 연두 꼬리 - 1차는 작고 흐렸다
+        em('Core', 'Lux_Base_W_Star_Flash', life=5, size=[75, 75, 75], bind=1, linger=0.05, spin=[500, 0, 0], color=COL([(0, WHITE + [1]), (1, WHITE + [1])])),
+        em('Core2', 'Lux_Base_W_Star_Flash', life=5, size=[60, 60, 60], bind=1, linger=0.05, pos=[0, 0, -70], spin=[-400, 0, 0], color=COL([(0, WHITE + [1]), (1, WHITE + [1])])),
+        em('Glow', 'Lux_Base_W_Glow', life=5, size=[80, 80, 80], bind=1, linger=0.05, color=COL([(0, CYAN + [1]), (1, CYAN + [1])])),
+        em('Glow2', 'Lux_Base_Soft-Glow', life=5, size=[70, 70, 70], bind=1, linger=0.05, pos=[0, 0, -70], color=COL([(0, GREEN_W + [0.8]), (1, GREEN_W + [0.8])])),
+        em('Trail', 'Lux_Base_Q_Trail', single=False, rate=60, life=0.45, size=[40, 40, 40], prim='ctrail', cutoff=450, tile=450, linger=0.45,
+           color=COL([(0, WHITE + [1]), (0.3, GREEN_W + [0.9]), (1, GREEN + [0])])),
+    ] + motes('Mote', 45, 0.55, 9, 25, colors=[GREEN, CYAN, GREEN_W, PINK])
     add('Lux_Base_W_mis', wand)
     add('Lux_Base_W_mis_return', wand)
     # 보호막(공식 W1 영상): 처음 0.4초 무지개 거품(크게 번쩍)이 몸을 감싸고, 그 뒤 금빛 테두리 거품이 2.5초 남는다
@@ -206,12 +219,15 @@ def build():
         em('Flash', 'Lux_Base_W_Flash', life=0.3, size=[144, 144, 144], bind=1, pos=[0, 100, 0], color=flash(WHITE, 0.8)),
         em('Prism', 'Lux_Base_W_Prism', life=0.7, size=[138, 138, 138], bind=1, pos=[0, 100, 0], scale=[(0, [0.7] * 3), (0.3, [1] * 3), (1, [1] * 3)],
            color=COL([(0, WHITE + [0]), (0.08, WHITE + [1]), (0.5, WHITE + [0.7]), (1, WHITE + [0])])),
-        em('RainbowFill', 'Lux_Base_W_BW_Shield_2D', life=0.7, size=[126, 126, 126], bind=1, pos=[0, 100, 0],
-           color=COL([(0, PINK_W + [0]), (0.08, GREEN_W + [0.6]), (0.5, CYAN + [0.4]), (1, PINK + [0])])),
+        # 4차(공식 W1 0.5초): 처음 0.6초는 진한 무지개 거품(분홍·초록·하늘)이 금빛 테두리보다 앞선다 - 금빛은 그 뒤에 차오른다
+        em('RainbowFill', 'Lux_Base_W_BW_Shield_2D', life=0.8, size=[130, 130, 130], bind=1, pos=[0, 100, 0],
+           color=COL([(0, PINK_W + [0]), (0.06, QPINK + [0.75]), (0.35, QGREEN + [0.65]), (0.65, QCYAN + [0.5]), (1, PINK + [0])])),
+        em('RainbowRim', 'Lux_Base_W_Glow_Outer', life=0.8, size=[138, 138, 138], bind=1, pos=[0, 100, 0],
+           color=COL([(0, QPINK + [0]), (0.06, QPINK + [0.9]), (0.35, QGREEN + [0.9]), (0.65, QCYAN + [0.8]), (1, QPINK + [0])])),
         em('Bubble', 'Lux_Base_W_BW_Shield_2D', life=2.5, size=[120, 120, 120], bind=1, pos=[0, 100, 0],
-           color=COL([(0, GOLD_W + [0]), (0.1, GOLD_W + [0.45]), (0.85, GOLD_W + [0.4]), (1, GOLD_W + [0])])),
+           color=COL([(0, GOLD_W + [0]), (0.2, GOLD_W + [0.1]), (0.32, GOLD_W + [0.4]), (0.85, GOLD_W + [0.4]), (1, GOLD_W + [0])])),
         em('Rim', 'Lux_Base_W_Glow_Outer', life=2.5, size=[134, 134, 134], bind=1, pos=[0, 100, 0],
-           color=COL([(0, GOLD + [0]), (0.1, GOLD + [0.9]), (0.85, GOLD + [0.8]), (1, GOLD + [0])])),
+           color=COL([(0, GOLD + [0]), (0.2, GOLD + [0.2]), (0.32, GOLD + [0.85]), (0.85, GOLD + [0.8]), (1, GOLD + [0])])),
     ] + motes('Mote', 6, 0.7, 6, 80, pos=[0, 100, 0], colors=[GOLD_W, GREEN, PINK], a=0.8))
 
     # ---------- E 광휘의 특이점 ----------
@@ -230,12 +246,14 @@ def build():
         return [
             em('Ring', ring_tex, mesh='Lux_Base_E_Indicator', blend=4, life=60, size=[20.1, 20.1, 20.1], ground=True, linger=0.15,
                scale=[(0, [0.3] * 3), (0.002, [1] * 3), (1, [1] * 3)], color=hold([1, 1, 1], 1.0)),
-            gquad('Glow', 'Lux_Base_Soft-Glow', 300, 300, life=60, linger=0.15, color=hold(GREEN_W, 0.27)),
+            # 4차(맵을 켠 녹화와 공식 E1 대조): 공식은 테두리 가까이까지 연두빛 노란빛이 차 있다 - 1차는 가운데만 밝았다
+            gquad('Glow', 'Lux_Base_Soft-Glow', 330, 330, life=60, linger=0.15, color=hold([0.85, 1.0, 0.6], 0.42)),
+            gquad('Fill', 'Lux_Base_E_Glow', 300, 300, life=60, linger=0.15, color=hold([0.8, 1.0, 0.55], 0.16)),
             # 2차: 공식은 소용돌이가 돈다(1차는 멈춘 동심원) - 판을 돌리고 연두빛을 조금 진하게
             # 3차: 2차는 판 가장자리가 또렷한 초록 원판이 됐다(텍스처가 불투명 원판) - 아주 옅게
-            gquad('Swirl', 'Lux_Base_Ring_00_Erosion', 290, 290, life=60, linger=0.15, spin=[0, 0, 40], color=hold(GREEN, 0.09)),
-            gquad('Swirl2', 'Lux_Base_Ring_00_Erosion', 220, 220, life=60, linger=0.15, rot=[90, 0, 60], spin=[0, 0, -70], color=hold(GREEN_W, 0.07)),
-            gquad('Inner', 'Lux_Base_E_Glow', 120, 120, life=60, linger=0.15, color=hold(WHITE, 0.35)),
+            gquad('Swirl', 'Lux_Base_Ring_00_Erosion', 290, 290, life=60, linger=0.15, spin=[0, 0, 40], color=hold(GREEN, 0.16)),
+            gquad('Swirl2', 'Lux_Base_Ring_00_Erosion', 220, 220, life=60, linger=0.15, rot=[90, 0, 60], spin=[0, 0, -70], color=hold(GREEN_W, 0.12)),
+            gquad('Inner', 'Lux_Base_E_Glow', 170, 170, life=60, linger=0.15, color=hold(WHITE, 0.35)),
             em('Core', 'Lux_Base_E_Flare', life=60, size=[55, 55, 55], pos=[0, 40, 0], spin=[40, 0, 0], linger=0.15, color=hold(WHITE, 0.9)),
             em('CoreGlow', 'Lux_Base_Soft-Glow', life=60, size=[70, 70, 70], pos=[0, 40, 0], linger=0.15, color=hold(GOLD_W, 0.5)),
         ] + motes('Mote', 14, 1.0, 9, 260, pos=[0, 20, 0], up=60, texture='Lux_Base_E_Mote', colors=[WHITE, GREEN_W, PINK_W], a=0.8)
@@ -274,7 +292,7 @@ def build():
     # 2차: 1차 선이 너무 굵고 진했다 - 공식(zR1)은 양옆이 아주 가는 옅은 연두 선, 가운데는 주황 선이 점점 굵은 노란 연두 빛 → 끝에 분홍빛 흰색
     side = COL([(0, GREEN + [0]), (0.15, GREEN + [0.35]), (0.8, GREEN_W + [0.5]), (1, GREEN_W + [0])])
     add('Lux_Base_R_mis_beam_middle', [
-        fquad('Center', 'Lux_Base_R_Beam_Core_Mult', 3.5, L, life=1.0, color=COL([(0, ORANGE + [0]), (0.15, ORANGE + [0.9]), (0.55, [1.0, 0.9, 0.3, 1]), (0.85, PINK_W + [1]), (1, WHITE + [0.6])])),
+        fquad('Center', 'Lux_Base_R_Beam_Core_Mult', 3.5, L, life=1.08, color=COL([(0, ORANGE + [0]), (0.15, ORANGE + [0.9]), (0.55, [1.0, 0.9, 0.3, 1]), (0.85, PINK_W + [1]), (1, WHITE + [0.6])])),
         fquad('SideL', 'Lux_Base_R_Beam_Core_Mult', 2, L, x=-100, life=1.0, color=side),
         fquad('SideR', 'Lux_Base_R_Beam_Core_Mult', 2, L, x=100, life=1.0, color=side),
         fquad('Grow', 'Lux_Base_R_RedBeam_Mask', 45, L, y=5, life=1.0, scale=[(0, [1, 0.2, 1]), (0.5, [1, 0.7, 1]), (1, [1, 1, 1])],
@@ -285,13 +303,18 @@ def build():
     # 2차: 공식(zR1) 순서 - 분홍빛 흰 기둥(폭 약 200)이 번쩍 → 아주 넓은 노란 빛(폭 약 400)과 가운데 선 → 좁은 노란 기둥이 흐려지며 무지개 반짝이
     sparkles = []
     for i, z in enumerate((300, 900, 1500, 2100, 2700, 3200)):
-        sparkles += motes('Spark%d_' % i, 10, 0.5, 10, 110, pos=[0, 60, z], speed=120, colors=[PINK, GREEN, CYAN, GOLD_W])
+        sparkles += motes('Spark%d_' % i, 10, 0.5, 10, 110, pos=[0, 60, z], speed=120, colors=[PINK, GREEN, CYAN, GOLD_W], lifetime=0.6)
+    # 3차(207차, 공식 R1 영상 10fps): 흰 섬광 → 아주 짧은 빨간 기둥(약 0.15초, 가운데 흰 선) → 넓은 노란 흰빛 기둥 → 노란 빛이 0.4초쯤 남으며 흐려진다.
+    #   예전엔 빨간 단계가 없었고 노란 기둥이 0.5초 만에 사라졌다.
+    RED = [1.0, 0.18, 0.15]
     add('Lux_Base_R_mis_beam', [
-        fquad('Blast', 'Lux_Base_R_LazurBeam04', 110, L, y=44, life=0.18, color=COL([(0, PINK_W + [1]), (0.5, WHITE + [0.9]), (1, WHITE + [0])])),
-        fquad('Wide', 'Lux_Base_R_RedBeam_Mask', 230, L, y=42, life=0.5, color=COL([(0, GOLD_W + [0]), (0.15, [1.0, 0.95, 0.35, 0.9]), (0.5, GOLD + [0.45]), (1, GOLD + [0])])),
-        fquad('Main', 'Lux_Base_R_LazurBeam01', 95, L, y=46, life=0.55, color=COL([(0, GOLD_W + [1]), (0.4, [1.0, 0.92, 0.3, 0.9]), (1, GOLD + [0])])),
-        fquad('Core', 'Lux_Base_R_LazurBeam04', 28, L, y=48, life=0.5, color=COL([(0, WHITE + [1]), (0.5, WHITE + [0.8]), (1, GOLD_W + [0])])),
-        fquad('Edge', 'Lux_Base_R_LazurBeam02', 120, L, y=47, life=0.45, color=fade(GREEN_W, 0.45, 0.05, 0.5)),
+        fquad('Blast', 'Lux_Base_R_LazurBeam04', 110, L, y=44, life=0.12, color=COL([(0, PINK_W + [1]), (0.5, WHITE + [0.9]), (1, WHITE + [0])])),
+        fquad('Red', 'Lux_Base_R_LazurBeam01', 80, L, y=45, life=0.36, color=COL([(0, RED + [0]), (0.12, RED + [1]), (0.65, RED + [1]), (0.85, [1.0, 0.5, 0.3, 0.5]), (1, RED + [0])])),
+        fquad('RedCore', 'Lux_Base_R_LazurBeam04', 14, L, y=49, life=0.36, color=COL([(0, WHITE + [0]), (0.15, WHITE + [0.9]), (0.7, PINK_W + [0.8]), (1, WHITE + [0])])),
+        fquad('Wide', 'Lux_Base_R_RedBeam_Mask', 230, L, y=42, life=0.8, color=COL([(0, GOLD_W + [0]), (0.28, GOLD_W + [0]), (0.4, [1.0, 0.97, 0.55, 0.95]), (0.5, [1.0, 0.92, 0.4, 0.55]), (0.8, GOLD + [0.2]), (1, GOLD + [0])])),
+        fquad('Main', 'Lux_Base_R_LazurBeam01', 110, L, y=46, life=0.75, color=COL([(0, GOLD_W + [0]), (0.3, GOLD_W + [0]), (0.4, WHITE + [1]), (0.55, [1.0, 0.92, 0.3, 0.7]), (1, GOLD + [0])])),
+        fquad('Core', 'Lux_Base_R_LazurBeam04', 28, L, y=48, life=0.7, color=COL([(0, WHITE + [0]), (0.32, WHITE + [0]), (0.42, WHITE + [1]), (0.6, WHITE + [0.6]), (1, GOLD_W + [0])])),
+        fquad('Edge', 'Lux_Base_R_LazurBeam02', 120, L, y=47, life=0.7, color=COL([(0, GREEN_W + [0]), (0.3, GREEN_W + [0]), (0.4, GREEN_W + [0.45]), (1, GREEN_W + [0])])),
         em('Muzzle', 'Lux_Base_R_Glow', life=0.4, size=[200, 200, 200], pos=[0, 100, 40], color=flash(WHITE)),
         em('MuzzleStar', 'Lux_Base_StarFilter_01', life=0.4, size=[180, 180, 180], pos=[0, 100, 40], spin=[90, 0, 0], color=flash(WHITE)),
     ] + sparkles)

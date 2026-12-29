@@ -3,7 +3,21 @@
    ============================================================ */
 const container = document.getElementById('canvas-container');
 
-const renderer = new THREE.WebGLRenderer({ antialias:true });
+// 233차: 전용 서버 시뮬레이션 페이지는 화면을 그리지 않는다 - WebGL 문맥(소프트웨어 GPU 프로세스 ~90MB)을 만들지 않고 같은 모양의 빈 렌더러를 쓴다.
+//   그림(텍스처)도 풀지 않는다(1×1 빈 캔버스로 대신 - 게임 규칙은 그림을 읽지 않는다). Render 무료 서버 메모리(512MB) 때문.
+function _netSimStubRenderer() {
+  const noop = () => {};
+  return { isSimStub: true, domElement: document.createElement('canvas'), info: { render: { frame: 0, calls: 0, triangles: 0 }, memory: { geometries: 0, textures: 0 }, programs: [], reset: noop },
+    capabilities: { getMaxAnisotropy: () => 1, isWebGL2: true, maxTextureSize: 4096 }, shadowMap: { enabled: false, type: 0 }, outputColorSpace: '', toneMapping: 0,
+    setPixelRatio: noop, getPixelRatio: () => 1, setSize: noop, render: noop, initTexture: noop, compile: noop, dispose: noop, setClearColor: noop, getContext: () => null };
+}
+if (NET_SIM_SKIP_VISUALS) {
+  const blank = () => { const c = document.createElement('canvas'); c.width = c.height = 1; return c; };
+  const fake = function(url, onLoad) { const c = blank(); setTimeout(() => { if (onLoad) onLoad(c); }, 0); return c; };
+  if (THREE.ImageLoader) THREE.ImageLoader.prototype.load = fake;
+  if (THREE.ImageBitmapLoader) THREE.ImageBitmapLoader.prototype.load = fake;
+}
+const renderer = NET_SIM_SKIP_VISUALS ? _netSimStubRenderer() : new THREE.WebGLRenderer({ antialias:true });
 // 151차(최적화): 고해상도 화면(배율 2)에서 픽셀 수가 4배가 되어 가장 큰 GPU 부담이었다 - 기본 상한을 1.5로(옵션 '해상도 배율'로 더 낮출 수 있다)
 const RENDER_PIXEL_RATIO_CAP = 1.5;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER_PIXEL_RATIO_CAP));
@@ -36,6 +50,26 @@ labelRenderer.domElement.style.position = 'absolute';
 labelRenderer.domElement.style.top = '0px';
 labelRenderer.domElement.style.pointerEvents = 'none';
 container.appendChild(labelRenderer.domElement);
+// 209차: 머리 위 표시(체력 바·이름표 - CSS2DObject)는 조상이 숨겨져 있으면 그리지 않는다.
+// three.js CSS2DRenderer는 그 물체 자신의 visible만 보고 부모는 보지 않는다. 그래서 시야(vision_system.js)가 부쉬·안개 속 상대의
+// 몸(root)을 숨겨도, 다른 코드(예: 죽음 화면 처리의 "살아 있으면 체력 바 보이기")가 체력 바의 visible을 다시 켜면 몸 없이 바만 보였다.
+// 그리기 직전에 숨겨진 조상 아래의 CSS2D만 잠깐 끄고, 그린 뒤 되돌린다(다른 코드가 정한 값은 바꾸지 않는다).
+const _labelHiddenTmp = [];
+function _collectLabelsUnderHidden(o, hidden) {
+  const ch = o.children;
+  for (let i = 0; i < ch.length; i++) {
+    const c = ch[i], h = hidden || !c.visible;
+    if (h && c.isCSS2DObject && c.visible) { c.visible = false; _labelHiddenTmp.push(c); }
+    if (c.children.length) _collectLabelsUnderHidden(c, h);
+  }
+}
+function renderLabels(sceneObj, cam) {
+  _labelHiddenTmp.length = 0;
+  _collectLabelsUnderHidden(sceneObj, false);
+  labelRenderer.render(sceneObj, cam);
+  for (const c of _labelHiddenTmp) c.visible = true;
+  _labelHiddenTmp.length = 0;
+}
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0d1117);
@@ -48,7 +82,7 @@ const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerH
 // applyCameraDistanceForChampion() (추가 수정사항 12) once a GLB loads;
 // these are just sane defaults for before anything is loaded.
 const cameraRig = {
-  yaw: Math.PI * 0.25,
+  yaw: (typeof GAME_MAP_ID !== 'undefined' && GAME_MAP_ID === 'sr') ? Math.PI * 1.25 : Math.PI * 0.25, // 247차: 협곡은 225°에서 본다(화면에서 원작처럼 파랑 왼쪽 아래)
   pitch: THREE.MathUtils.degToRad(56), // 73차: 원작 카메라 각도(약 56°)
   distance: 19.45, // 73차: 원작 최대 거리 2,250 LoL(챔피언을 불러오면 applyCameraDistanceForChampion이 정확히 다시 맞춘다)
   minDistance: 10.7,
@@ -81,7 +115,12 @@ function cameraFocusPoint(champPos, dt) {
       const up = new THREE.Vector3(-Math.sin(cameraRig.yaw), 0, -Math.cos(cameraRig.yaw));
       const step = cameraRig.distance * CAMERA_EDGE_SPEED_PER_DIST * (cameraRig.edgeSpeedMul || 1) * dt; // 72차: 설정 창 "카메라 이동 속도"
       cameraRig.freePos.addScaledVector(right, sx * step).addScaledVector(up, -sy * step);
-      if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap && howlingAbyssMap.clampPosition) cameraRig.freePos.copy(howlingAbyssMap.clampPosition(cameraRig.freePos.clone()));
+      if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap && howlingAbyssMap.cameraBoundsLol && typeof srWorldToLol === 'function') {
+        // 250차: 협곡은 원작 map11.bin Camera 상수(cam_MinX 300 ~ cam_MaxX 14400, cam_MinY 520 ~ cam_MaxY 14765) 안에서 벽 위로도 움직인다
+        const B = howlingAbyssMap.cameraBoundsLol, [lx, lz] = srWorldToLol(cameraRig.freePos);
+        const w = srLolToWorld([Math.max(B.minX, Math.min(B.maxX, lx)), Math.max(B.minY, Math.min(B.maxY, lz))]);
+        cameraRig.freePos.x = w.x; cameraRig.freePos.z = w.z;
+      } else if (typeof howlingAbyssMap !== 'undefined' && howlingAbyssMap && howlingAbyssMap.clampPosition) cameraRig.freePos.copy(howlingAbyssMap.clampPosition(cameraRig.freePos.clone()));
     }
   }
   return cameraRig.freePos;
@@ -92,7 +131,14 @@ function toggleCameraLock() {
 }
 
 function updateCameraTransform(targetPos, dt) {
-  cameraRig.followPos.lerp(targetPos, Math.min(1, dt * 6));
+  // 250차: 원작 고정 카메라는 챔피언을 늦지 않게 그대로 따라간다(설정 "카메라 부드럽게"는 기본 꺼짐) - 예전엔 따라가는 지연이 있어
+  // 움직이면 챔피언이 화면 가운데에서 밀려났다. 고정을 풀고 가장자리로 움직일 때·미니맵으로 볼 때만 부드럽게 옮긴다.
+  const rigid = (cameraRig.locked || cameraRig.centerHeld) && !cameraRig.minimapFocus;
+  const k = rigid ? 1 : Math.min(1, dt * 6);
+  // 256차: 협곡 우물 단상 위에서는 원작처럼 단상 높이를 본다
+  const lift = (typeof srStand !== 'undefined') ? srStand.liftWorld(targetPos.x, targetPos.z) : 0;
+  if (lift) targetPos = new THREE.Vector3(targetPos.x, targetPos.y + lift, targetPos.z);
+  cameraRig.followPos.lerp(targetPos, k);
   const d = cameraRig.distance;
   const offset = new THREE.Vector3(
     Math.sin(cameraRig.yaw) * Math.cos(cameraRig.pitch) * d,
@@ -100,8 +146,9 @@ function updateCameraTransform(targetPos, dt) {
     Math.cos(cameraRig.yaw) * Math.cos(cameraRig.pitch) * d
   );
   const desired = cameraRig.followPos.clone().add(offset);
-  camera.position.lerp(desired, Math.min(1, dt * 6));
-  camera.lookAt(cameraRig.followPos.x, cameraRig.followPos.y + BASE_UNIT * 0.65, cameraRig.followPos.z);
+  camera.position.lerp(desired, rigid ? 1 : Math.min(1, dt * 6));
+  // 250차: 원작 카메라는 챔피언 발밑(바닥 위치)을 화면 가운데에 둔다 - 예전엔 0.65 위를 봐서 챔피언이 가운데보다 아래에 있었다
+  camera.lookAt(cameraRig.followPos.x, cameraRig.followPos.y, cameraRig.followPos.z);
 }
 
 // 순간이동(리스폰·귀환) 뒤 카메라를 천천히 따라가지 않고 바로 옮긴다 - 원작도 리스폰·귀환하면 카메라가 챔피언 위로 바로 간다.

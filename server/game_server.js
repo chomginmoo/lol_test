@@ -18,6 +18,12 @@
  *   → {t:'msg', d}                  시뮬레이션에게 {t:'msg', from: 내 pid, d}
  *   → {t:'ping', at} → {t:'pong', at}
  *   ← {t:'msg', d} {t:'error', msg} {t:'room-closed'}
+ * 278차: 웹소켓 중계 방(브라우저끼리 - 판정은 방장 브라우저, 이 서버는 메시지만 넘긴다. relay.js와 같은 약속에 몇 가지를 더했다)
+ *   → {t:'create', name, code}      방장: 방 코드(code)를 정해서 연다(직접 연결·MQTT와 같은 코드) → {t:'created', code}
+ *   → {t:'probe', code, at}         참가자: 길 재기 - 방장에게 {t:'probe', pid, at} → 방장 {t:'probe-ok', pid, at} → 참가자 {t:'probe-ok', at}
+ *   → {t:'join', code, name, cid}   참가(cid가 같으면 끊겼다 다시 온 같은 사람 - 예전 연결을 바꿔 준다) → {t:'joined', code, host:{name}}, 방장에게 {t:'peer-join', name}
+ *   → {t:'msg', d} {t:'kick'}       상대에게 넘긴다 / 방장이 참가자를 내보낸다
+ *   ← {t:'peer-leave'} {t:'room-closed'}
  * 시뮬레이션 페이지
  *   → {t:'sim', code, key}          자리 차지 → 대기 중인 플레이어들을 들인다
  *   → {t:'msg', to, d}              to = pid(문자) / pid 배열 / 없으면 방 전체
@@ -29,9 +35,11 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { Readable } = require('stream');
 const { WsConn, WS_GUID, CONTENT_TYPES, ROOT } = require('./relay.js');
 
-const ROOM_IDLE_MS = 90000;      // 아무도 없는 방은 90초 뒤 닫는다
+const MAX_RELAY_ROOMS = Number(process.env.MAX_RELAY_ROOMS) || 60; // 278차: 웹소켓 중계 방(메시지만 넘기므로 가볍다)
+const ROOM_IDLE_MS = 90000;      // 아무도 들어오지 않은 방은 90초 뒤 닫는다(나간 경우는 leaveCloseMs - 225차)
 const SIM_BOOT_MS = 90000;       // 시뮬레이션이 이 안에 자리를 차지하지 못하면 실패
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
@@ -39,33 +47,73 @@ const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
 // 기본 시뮬레이션 실행기: Playwright로 머리 없는 Chromium 한 개를 띄우고 판마다 페이지 하나(화면을 그리지 않는다).
 function playwrightLauncher({ log }) {
   let browserP = null;
-  return async (room, { simUrl }) => {
+  const getBrowser = async () => {
     const pw = require(process.env.PLAYWRIGHT || 'playwright');
     if (!browserP) {
       const exe = process.env.CHROMIUM_PATH || (fs.existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
       browserP = pw.chromium.launch({ headless: true, executablePath: exe,
-        args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox', '--disable-dev-shm-usage',
+        // 233차: 시뮬레이션 페이지는 그리지 않는다(WebGL 없이 빈 렌더러) - GPU를 끈다.
+        // 234차: --single-process는 뺐다 - 판 도중 다음 판 예비 페이지를 열면 Chromium 전체가 죽었다.
+        // 235차: 보조 프로세스(네트워크·GPU)를 본체에 합치고 페이지를 렌더러 하나에 모은다(대기 438MB → 387MB). Render에서 판 시작 때 512MB를 넘겨 서버가 꺼졌다.
+        args: ['--disable-gpu', '--disable-software-rasterizer', '--no-zygote', '--in-process-gpu', '--renderer-process-limit=1',
+          '--enable-features=NetworkServiceInProcess2,NetworkServiceInProcess', '--disable-site-isolation-trials',
+          '--disable-features=IsolateOrigins,site-per-process,AudioServiceOutOfProcess',
+          '--no-sandbox', '--disable-dev-shm-usage', '--disable-extensions', '--mute-audio',
           '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
       browserP.catch((e) => { log('Chromium을 띄우지 못했습니다: ' + e.message); browserP = null; });
     }
-    const browser = await browserP;
+    return browserP;
+  };
+  const openPage = async (tag, simUrl) => {
+    const browser = await getBrowser();
     const ctx = await browser.newContext({ viewport: { width: 320, height: 200 } });
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => log(`[sim ${room.code}] 오류 ${e.message}`));
-    page.on('console', (m) => { if (m.type() === 'error') log(`[sim ${room.code}] ${m.text().slice(0, 300)}`); });
+    page.on('pageerror', (e) => log(`[sim ${tag()}] 오류 ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error') log(`[sim ${tag()}] ${m.text().slice(0, 300)}`); });
     await page.goto(simUrl, { waitUntil: 'load', timeout: 120000 });
     return { page, close: () => ctx.close().catch(() => {}) };
   };
+  const launch = async (room, { simUrl }) => openPage(() => room.code, simUrl);
+  // 221차: 예비 시뮬레이션 페이지 - 방이 없을 때 미리 게임을 다 불러 둔다(무료 서버의 느린 CPU에서 방 만들기가 30초쯤 걸렸다).
+  //   방이 생기면 attach로 그 방에 붙인다(페이지를 새로 열지 않는다).
+  launch.spare = async ({ simUrl }) => {
+    const label = { code: '예비' };
+    const h = await openPage(() => label.code, simUrl);
+    h.attach = async (room, { wsUrl }) => {
+      label.code = room.code;
+      const until = Date.now() + SIM_BOOT_MS;
+      while (Date.now() < until) {
+        const ok = await h.page.evaluate((a) => !!(window.__netSimAttach && window.__netSimAttach(...a)), [wsUrl, room.code, room.key, room.size]);
+        if (ok) return h;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      throw new Error('예비 시뮬레이션이 준비되지 않았습니다');
+    };
+    return h;
+  };
+  return launch;
 }
 
-function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRooms = Number(process.env.MAX_ROOMS) || 3, lagMs = 0, threeDir = process.env.THREE_DIR || '', simBase = '' } = {}) {
+function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRooms = Number(process.env.MAX_ROOMS) || 3, lagMs = 0, threeDir = process.env.THREE_DIR || '', simBase = '', gameBase = process.env.GAME_BASE || '', leaveCloseMs = 3000 } = {}) {
   const rooms = new Map(); // code → room
+  const relays = new Map(); // 278차: code → { code, host, guest, createdAt } - 웹소켓 중계 방
   const badJoins = new Map(); // 주소 → 틀린 코드를 넣은 시각들
   const conns = new Set();
   const launcher = launchSim || playwrightLauncher({ log });
+  // 221차: 예비 시뮬레이션(launcher.spare가 있을 때만) - 방이 maxRooms보다 적으면 하나를 미리 띄워 둔다
+  let spare = null; // { p: Promise<handle>, h: handle|null, failed }
+  const ensureSpare = () => {
+    if (!launcher.spare || spare || server.closing || !server.listening || rooms.size >= maxRooms) return;
+    const port = server.address().port;
+    const simUrl = `${simBase || `http://127.0.0.1:${port}`}/index.html?nolobby&sim=spare&spare=1`;
+    const s = spare = { h: null, p: null };
+    s.p = Promise.resolve(launcher.spare({ simUrl, port })).then((h) => { s.h = h; if (spare !== s) h.close(); log('예비 시뮬레이션 준비됨'); return h; })
+      .catch((e) => { log('예비 시뮬레이션 실패: ' + e.message); if (spare === s) spare = null; return null; });
+  };
+  const takeSpare = () => { const s = spare; spare = null; return s; };
   const send = (conn, obj) => { if (conn && !conn.closed) conn.send(JSON.stringify(obj)); };
   const sendText = (conn, text) => { if (!conn || conn.closed) return; if (lagMs > 0) setTimeout(() => { if (!conn.closed) conn.send(text); }, lagMs); else conn.send(text); };
-  const newCode = () => { for (let i = 0; i < 1000; i++) { let c = ''; for (let k = 0; k < 4; k++) c += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]; if (!rooms.has(c)) return c; } return null; };
+  const newCode = () => { for (let i = 0; i < 1000; i++) { let c = ''; for (let k = 0; k < 4; k++) c += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]; if (!rooms.has(c) && !relays.has(c)) return c; } return null; };
   const closeRoom = (room, why) => {
     if (room.closed) return; room.closed = true;
     rooms.delete(room.code);
@@ -74,6 +122,7 @@ function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRo
     if (room.sim) { room.sim.room = null; room.sim.close(1000, 'room closed'); }
     if (room.handle) room.handle.close();
     log(`방 닫힘 ${room.code} (${why})`);
+    setTimeout(ensureSpare, 1000);
   };
   const admit = (room, conn) => {
     const pid = 'p' + (++room.seq);
@@ -82,12 +131,32 @@ function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRo
     send(room.sim, { t: 'peer-join', pid, name: conn.name });
     log(`참가 ${room.code} ${pid} ${conn.name}`);
   };
+  // 225차: 사람이 모두 나가면 방을 곧 닫는다(예전엔 90초 남아 동시 방 수(MAX_ROOMS)를 차지해, 실수로 나간 뒤 새 방을 만들 수 없었다).
+  //   새로 고침·잠깐 끊김으로 바로 다시 들어오는 경우를 위해 LEAVE_CLOSE_MS만 기다린다.
+  const closeIfEmpty = (room) => {
+    if (room.closed || room.players.size || room.pending.length) return;
+    setTimeout(() => { if (!room.closed && !room.players.size && !room.pending.length) closeRoom(room, '모두 나가 방을 닫음'); }, leaveCloseMs);
+  };
+  // 278차: 웹소켓 중계 방 나가기 - 방장이 나가면 방이 닫히고, 참가자가 나가면 방장에게 알린다
+  const relayLeave = (conn) => {
+    const room = conn.relay; conn.relay = null;
+    if (room.host === conn) {
+      relays.delete(room.code);
+      if (room.guest) { send(room.guest, { t: 'room-closed' }); room.guest.relay = null; }
+      log(`중계 방 닫힘 ${room.code}`);
+    } else if (room.guest === conn) { room.guest = null; send(room.host, { t: 'peer-leave' }); }
+  };
+  const badCode = (conn) => { const ip = conn.ip || '', now = Date.now(), tries = (badJoins.get(ip) || []).filter((x) => now - x < 60000); badJoins.set(ip, tries); return tries; };
   const leave = (conn) => {
-    const room = conn.room; if (!room) { for (const r of rooms.values()) r.pending = r.pending.filter((c) => c !== conn); return; }
+    if (conn.relay) { relayLeave(conn); return; }
+    const room = conn.room;
+    if (!room) { for (const r of [...rooms.values()]) { const n = r.pending.length; r.pending = r.pending.filter((c) => c !== conn); if (r.pending.length !== n) closeIfEmpty(r); } return; }
     conn.room = null;
     if (conn.isSim) { closeRoom(room, '서버의 대전이 멈췄습니다'); return; }
     room.players.delete(conn.pid);
     send(room.sim, { t: 'peer-leave', pid: conn.pid });
+    log(`나감 ${room.code} ${conn.pid} (남은 ${room.players.size}명)`);
+    closeIfEmpty(room);
   };
   const startRoom = (conn, m) => {
     if (rooms.size >= maxRooms) return send(conn, { t: 'error', msg: `서버가 꽉 찼습니다(동시에 ${maxRooms}판) - 잠시 뒤 다시 시도하세요` });
@@ -101,7 +170,10 @@ function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRo
     const port = server.address().port;
     const wsUrl = `ws://127.0.0.1:${port}/ws`;
     const simUrl = `${simBase || `http://127.0.0.1:${port}`}/index.html?nolobby&sim=${code}&key=${room.key}&size=${size}&ws=${encodeURIComponent(wsUrl)}`;
-    Promise.resolve(launcher(room, { simUrl, wsUrl, port })).then((h) => { room.handle = h; if (room.closed && h) h.close(); })
+    const sp = takeSpare();
+    const boot = sp ? sp.p.then((h) => (h ? h.attach(room, { wsUrl }) : launcher(room, { simUrl, wsUrl, port }))) : launcher(room, { simUrl, wsUrl, port });
+    if (sp) log(`방 ${code}: 미리 띄운 예비 시뮬레이션을 씀`);
+    Promise.resolve(boot).then((h) => { room.handle = h; if (room.closed && h) h.close(); setTimeout(ensureSpare, 1000); })
       .catch((e) => { log(`시뮬레이션 실패 ${code}: ${e.message}`); closeRoom(room, '서버가 대전을 준비하지 못했습니다'); });
   };
   const onMessage = (conn, text) => {
@@ -130,8 +202,44 @@ function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRo
         return;
       }
       case 'dcreate': leave(conn); return startRoom(conn, m);
-      case 'create': return send(conn, { t: 'error', msg: '전용 서버에서는 dcreate로 방을 만듭니다' });
+      case 'create': { // 278차: 웹소켓 중계 방(방장 브라우저가 판정)
+        leave(conn);
+        if (relays.size >= MAX_RELAY_ROOMS) return send(conn, { t: 'error', msg: '중계 방이 꽉 찼습니다 - 잠시 뒤 다시 시도하세요' });
+        const want = String(m.code || '').toUpperCase();
+        const code = /^[A-Z0-9]{4}$/.test(want) ? want : newCode();
+        if (!code || rooms.has(code) || relays.has(code)) return send(conn, { t: 'error', msg: '이 방 코드는 이미 쓰이고 있습니다' });
+        const room = { code, host: conn, guest: null, createdAt: Date.now() };
+        relays.set(code, room); conn.relay = room; conn.name = String(m.name || '방장').slice(0, 24);
+        log(`중계 방 만듦 ${code}`);
+        return send(conn, { t: 'created', code });
+      }
+      case 'probe': { // 278차: 참가자의 길 재기를 방장에게 넘긴다
+        if (badCode(conn).length >= 10) return;
+        const room = relays.get(String(m.code || '').toUpperCase().trim());
+        if (!room) { badCode(conn).push(Date.now()); return send(conn, { t: 'probe-none' }); }
+        if (room.guest && room.guest !== conn && room.guest.cid !== m.cid) return send(conn, { t: 'error', msg: '방이 가득 참' });
+        conn.probing = room; conn.pid = conn.pid || 'q' + crypto.randomBytes(4).toString('hex');
+        room.probers = room.probers || new Map(); room.probers.set(conn.pid, conn);
+        return send(room.host, { t: 'probe', pid: conn.pid, at: m.at });
+      }
+      case 'probe-ok': { const room = conn.relay; if (room && room.host === conn && room.probers) send(room.probers.get(m.pid), { t: 'probe-ok', at: m.at }); return; }
       case 'join': {
+        const relay = relays.get(String(m.code || '').toUpperCase().trim());
+        if (relay) { // 278차: 웹소켓 중계 방
+          if (relay.host === conn) return send(conn, { t: 'error', msg: '자기 방에는 참가할 수 없음' });
+          const old = relay.guest;
+          if (old && old !== conn) {
+            if (!m.cid || old.cid !== m.cid) return send(conn, { t: 'error', msg: '방이 가득 참' });
+            old.relay = null; old.close(1000, 'replaced'); // 끊겼다 다시 온 같은 사람 - 예전 연결은 닫는다(방장에게는 나감을 알리지 않는다)
+          }
+          leave(conn);
+          relay.guest = conn; conn.relay = relay; conn.cid = m.cid || ''; conn.name = String(m.name || '참가자').slice(0, 24);
+          if (relay.probers) relay.probers.delete(conn.pid);
+          send(conn, { t: 'joined', code: relay.code, host: { name: relay.host.name } });
+          if (!old) send(relay.host, { t: 'peer-join', name: conn.name });
+          log(`중계 방 참가 ${relay.code}`);
+          return;
+        }
         // 방 코드 무작위 대입 막기: 한 주소에서 1분에 틀린 코드 10번까지
         const ip = conn.ip || '', now = Date.now(), tries = (badJoins.get(ip) || []).filter((x) => now - x < 60000);
         if (tries.length >= 10) { badJoins.set(ip, tries); return send(conn, { t: 'error', msg: '잘못된 코드를 너무 많이 넣었습니다 - 1분 뒤 다시 시도하세요' }); }
@@ -143,9 +251,15 @@ function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRo
         return admit(room, conn);
       }
       case 'msg': {
+        if (conn.relay) { const r = conn.relay, to = r.host === conn ? r.guest : r.host; sendText(to, JSON.stringify({ t: 'msg', d: m.d })); return; }
         const room = conn.room; if (!room || !room.sim) return;
         sendText(room.sim, JSON.stringify({ t: 'msg', from: conn.pid, d: m.d }));
         return;
+      }
+      case 'kick': { // 278차: 중계 방 방장이 참가자를 내보낸다
+        const r = conn.relay; if (!r || r.host !== conn || !r.guest) return;
+        const g = r.guest; r.guest = null; g.relay = null;
+        return send(g, { t: 'error', msg: '방장이 참가를 거절했습니다' });
       }
       case 'ping': return send(conn, { t: 'pong', at: m.at });
       case 'leave': return leave(conn);
@@ -155,7 +269,30 @@ function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRo
   const server = http.createServer((req, res) => {
     const url = decodeURIComponent((req.url || '/').split('?')[0]);
     if (url === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(`ok rooms=${rooms.size}/${maxRooms}`); }
-    if (url === '/status') { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); return res.end(JSON.stringify({ ok: true, rooms: rooms.size, maxRooms, kind: 'dedicated' })); }
+    if (url === '/status') { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); return res.end(JSON.stringify({ ok: true, rooms: rooms.size, maxRooms, relayRooms: relays.size, relay: true, kind: 'dedicated', game: gameBase ? 'pages' : 'local', up: Math.round(process.uptime()) })); }
+    // 234차: 게임 파일은 GitHub Pages(GAME_BASE)에서 받아 그대로 넘긴다 - 게임을 고쳐도 서버를 다시 빌드할 필요가 없다(Render 빌드 시간),
+    //   플레이어와 시뮬레이션이 늘 같은 판을 쓴다. 받지 못하면(사이트 장애·없는 파일) 이 서버에 들어 있는 사본을 준다.
+    if (gameBase && !url.startsWith('/vendor/three/') && !url.includes('..')) return serveFromGameBase(url, res, () => serveLocal(url, res));
+    serveLocal(url, res);
+  });
+  const sendFile = (res, file, data) => {
+    if (threeDir && /(^|\/)index\.html$/.test(file)) data = Buffer.from(data.toString('utf8').split(THREE_CDN + 'build/').join('/vendor/three/build/').split(THREE_CDN + 'examples/jsm/').join('/vendor/three/examples/jsm/'));
+    res.writeHead(200, { 'content-type': CONTENT_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-cache' });
+    res.end(data);
+  };
+  const serveFromGameBase = (url, res, fallback) => {
+    const file = url === '/' || url.endsWith('/') ? url + 'index.html' : url;
+    fetch(gameBase.replace(/\/$/, '') + encodeURI(file), { signal: AbortSignal.timeout(20000) })
+      .then(async (r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (threeDir && /(^|\/)index\.html$/.test(file)) return sendFile(res, file, Buffer.from(await r.arrayBuffer())); // 점검용 three 주소 바꾸기
+        // 235차: 통째로 메모리에 담지 않고 받는 대로 흘려보낸다(큰 모델 파일 - Render 512MB)
+        res.writeHead(200, { 'content-type': CONTENT_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-cache' });
+        Readable.fromWeb(r.body).on('error', () => res.destroy()).pipe(res);
+      })
+      .catch((e) => { if (!res.headersSent) { if (/index\.html$/.test(file)) log(`게임 사이트에서 ${file}을(를) 받지 못해 서버 사본을 씁니다: ${e.message}`); fallback(); } });
+  };
+  const serveLocal = (url, res) => {
     let p;
     if (threeDir && url.startsWith('/vendor/three/')) p = path.join(threeDir, url.slice('/vendor/three/'.length));
     else { p = path.normalize(path.join(root, url === '/' ? 'index.html' : url)); if (!p.startsWith(root)) { res.writeHead(403); return res.end(); } }
@@ -163,12 +300,10 @@ function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRo
       if (!err && st.isDirectory()) p = path.join(p, 'index.html');
       fs.readFile(p, (e2, data) => {
         if (e2) { res.writeHead(404); return res.end('not found'); }
-        if (threeDir && (url === '/' || url.endsWith('index.html'))) data = Buffer.from(data.toString('utf8').split(THREE_CDN + 'build/').join('/vendor/three/build/').split(THREE_CDN + 'examples/jsm/').join('/vendor/three/examples/jsm/'));
-        res.writeHead(200, { 'content-type': CONTENT_TYPES[path.extname(p).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-cache' });
-        res.end(data);
+        sendFile(res, p, data);
       });
     });
-  });
+  };
   server.on('upgrade', (req, socket) => {
     const key = req.headers['sec-websocket-key'];
     if ((req.url || '').split('?')[0] !== '/ws' || !key || String(req.headers.upgrade || '').toLowerCase() !== 'websocket') { socket.destroy(); return; }
@@ -179,7 +314,7 @@ function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRo
     conn.ip = String(req.headers['x-forwarded-for'] || socket.remoteAddress || '').split(',')[0].trim();
     conns.add(conn);
     conn.onmessage = (text) => { try { onMessage(conn, text); } catch (e) { log('메시지 처리 오류 ' + e.message); } };
-    conn.onclose = () => { conns.delete(conn); leave(conn); };
+    conn.onclose = () => { conns.delete(conn); if (conn.probing && conn.probing.probers) conn.probing.probers.delete(conn.pid); leave(conn); };
   });
   const hb = setInterval(() => {
     for (const c of conns) { if (!c.alive) { c.close(1001, 'timeout'); continue; } c.alive = false; c.ping(); }
@@ -193,8 +328,9 @@ function createGameServer({ root = ROOT, log = () => {}, launchSim = null, maxRo
     }
   }, 5000);
   hb.unref();
-  server.on('close', () => { clearInterval(hb); for (const room of [...rooms.values()]) closeRoom(room, '서버 종료'); for (const c of conns) c.close(1001, 'server closing'); });
-  server.rooms = rooms;
+  server.on('listening', () => setTimeout(ensureSpare, 0));
+  server.on('close', () => { server.closing = true; const sp = takeSpare(); if (sp) sp.p.then((h) => h && h.close()); clearInterval(hb); for (const room of [...rooms.values()]) closeRoom(room, '서버 종료'); for (const c of conns) c.close(1001, 'server closing'); });
+  server.rooms = rooms; server.relays = relays;
   return server;
 }
 

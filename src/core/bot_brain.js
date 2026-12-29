@@ -7,6 +7,9 @@
  * 행동(생각 주기마다 하나):
  *  - 후퇴: 체력이 낮거나(난이도별 기준) 상대 포탑이 나를 노리면 아군 쪽으로 물러난다. 칼바람 나락은 우물 회복이 없어서
  *    아군 포탑 뒤에서 체력이 돌아올 때까지(재생·회복 유물) 기다린다. 아주 낮으면 점멸로 도망친다.
+ *    277차: 기지 회복이 없는 맵(칼바람·지금의 협곡)에서는 자기 쪽 회복 유물이 있으면 먹으러 가고, 포탑 뒤에서는 잠깐(BOT_NO_HEAL_WAIT_MS)만
+ *    기다린 뒤 그 체력으로 라인에 돌아간다(체력이 그보다 더 깎여야 다시 물러난다). 예전엔 체력 70%가 될 때까지 기다렸는데 자연 재생만으로는
+ *    몇 분이 걸려서 포탑 뒤에 서서 아무것도 하지 않았다. 물러나 있는 동안에도 아군 포탑 아래로 들어온 상대 챔피언은 맞서 싸운다.
  *  - 교전: 상대 챔피언이 교전 거리 안에 보이면(봇 팀 시야) 스킬 → 평타. 상대 포탑 아래로는 쫓아 들어가지 않는다
  *    (상대가 빈사이고 내가 건강하면 예외).
  *  - 라인: 아군 미니언 무리 바로 뒤에 서서 막타(평타 한 방이면 죽는 미니언)를 친다. 아군 미니언이 포탑을 치고 있으면 포탑도 친다.
@@ -25,7 +28,38 @@ const BOT_DIFFICULTY = {
 };
 const BOT_SKILL_ORDER = ['Q', 'E', 'W'];
 const BOT_LEVEL_ORDER = ['R', 'Q', 'E', 'W'];
+// 215차: 싸움을 여는 궁극기 - 교전이 시작되면 바로 쓴다(마무리용 궁극기는 상대 체력이 깎인 뒤).
+const BOT_ENGAGE_ULTS = new Set(['mordekaiser', 'nautilus', 'ornn', 'sett', 'rammus', 'lissandra', 'blitzcrank', 'leesin', 'olaf', 'renekton', 'shen', 'masteryi', 'wukong', 'diana', 'yone', 'gwen', 'aatrox', 'nilah', 'vex', 'ashe', 'varus', 'lux']);
 const BOT_SAFE_RECOVER_PCT = 0.7; // 후퇴 뒤 이만큼 회복하면 다시 라인으로
+// 277차: 기지 회복이 없을 때 포탑 뒤에 도착해서 기다리는 시간(ms)과, 그 뒤 받아들인 체력에서 얼마나 더 깎여야 다시 물러나는지
+const BOT_NO_HEAL_WAIT_MS = 5000;
+const BOT_ACCEPT_HP_DROP = 0.1;
+const BOT_NO_HEAL_MAX_RETREAT_MS = 20000; // 277차: 길이 막혀 도착하지 못해도 이만큼 물러나 있었으면 라인으로
+// 277차: 기지(우물)에서 체력이 회복되는가 - turret_system.js 우물 회복과 같은 조건(구조물을 세운 맵은 회복하지 않는다)
+function botBaseHeals() { return typeof mapHasFountainHeal === 'function' ? mapHasFountainHeal() : !(typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned); } // 279차: 협곡은 회복한다
+// 277차: 우리 팀의 살아 있는 포탑 중 이 위치를 사거리에 두는 것
+function botAlliedTurretCovering(bot, pos, extraLol = 0) {
+  if (typeof turrets === 'undefined') return null;
+  const r = _botW(TURRET_ATTACK_RANGE_LOL + extraLol);
+  for (const t of turrets) {
+    if (!t || t.destroyed || t.team !== bot.team || !t.isStructure) continue;
+    if (getHorizontalDistance(getWorldPosition(t), pos) <= r) return t;
+  }
+  return null;
+}
+// 277차: 먹으러 갈 회복 유물 - 우리 쪽(같은 팀 진영)에 떠 있고, 상대 챔피언이 나보다 가깝지 않은 것
+function botPickRelic(bot, enemies) {
+  if (typeof aramRelics === 'undefined' || !aramRelics.length) return null;
+  const me = _botPos(bot);
+  let best = null, bd = Infinity;
+  for (const r of aramRelics) {
+    if (!r || !r.active || r.team !== bot.team) continue;
+    const d = getHorizontalDistance(me, r.pos);
+    if ((enemies || []).some((e) => getHorizontalDistance(_botPos(e), r.pos) < d)) continue;
+    if (d < bd) { bd = d; best = r; }
+  }
+  return best;
+}
 // 직선·지점 스킬의 대략적인 탄속(LoL 단위/초) - 예측 사격용. 스킬 데이터에 speed가 있으면 그것을 쓴다.
 const BOT_DEFAULT_SKILL_SPEED_LOL = 1600;
 
@@ -43,7 +77,9 @@ function botCanSee(bot, unit) {
 }
 // 상대 팀 챔피언(살아 있고 대상 지정 가능, 봇 팀에게 보임) - 가까운 순.
 function botEnemyChampions(bot) {
-  return listChampionUnits()
+  // 192차: 오공 분신도 챔피언으로 본다(봇은 진짜와 분신을 가려내지 못한다 - 원작에서 사람이 속는 것과 같은 효과).
+  const clones = typeof liveWukongClones === 'function' ? liveWukongClones() : [];
+  return listChampionUnits().concat(clones)
     .filter((c) => c && c !== bot && c.team !== bot.team && isChampionAlive(c) && !c.isUntargetable && !(typeof gwenMistHides === 'function' && gwenMistHides(c, bot)) && botCanSee(bot, c)
       && (typeof canRealmInteract !== 'function' || canRealmInteract(bot, c)))
     .sort((a, b) => _botDist(bot, a) - _botDist(bot, b));
@@ -151,9 +187,9 @@ function botPlanSkill(bot, slot, target, opts = {}) {
 //  암살자: 빈사 적에 더 끌리고(체력 가중치↑) 조금 더 멀리서도 들어간다.
 //  원거리·마법사: 일찍 물러난다(+5%p). 원거리 거리 유지(_kiteStep)는 평타 사거리로 따로 정해진다.
 const BOT_ROLE = {
-  nautilus: 'tank', rammus: 'tank', shen: 'tank', chogath: 'tank',
-  yasuo: 'assassin', yone: 'assassin', masteryi: 'assassin', leesin: 'assassin', nilah: 'assassin',
-  ezreal: 'marksman', ashe: 'marksman', varus: 'marksman', ahri: 'mage', lux: 'mage', vex: 'mage',
+  nautilus: 'tank', rammus: 'tank', shen: 'tank', chogath: 'tank', blitzcrank: 'tank', // 175차
+  yasuo: 'assassin', yone: 'assassin', masteryi: 'assassin', leesin: 'assassin', nilah: 'assassin', diana: 'assassin', // 260차
+  ezreal: 'marksman', ashe: 'marksman', varus: 'marksman', ahri: 'mage', lux: 'mage', vex: 'mage', lissandra: 'mage', // 181차
 };
 const BOT_ROLE_TUNING = {
   tank: { retreatPct: -0.1, engageExtraLol: 100, hpWeight: 0.4 },
@@ -178,6 +214,8 @@ class BotBrain {
     this.lateral = (Math.random() - 0.5) * 2; // 라인에서 서는 옆 위치(-1~1)
     this.lastOrder = '';
     this.retreatSince = 0;
+    this.restSince = 0; // 277차: 물러날 곳에 도착한 시각
+    this.acceptedHp = null; // 277차: 기지 회복이 없어 이 체력으로 다시 나갔다(이보다 BOT_ACCEPT_HP_DROP 더 깎여야 다시 물러난다)
     this.slotBackoff = {}; // 시전했는데 재사용 대기가 안 걸린 스킬(대상별 쿨다운·중첩 부족 등) - 잠시 다시 시도하지 않는다
     this.lastAttempt = null;
   }
@@ -190,7 +228,7 @@ class BotBrain {
     const b = this.bot;
     if (typeof gameEnded !== 'undefined' && gameEnded) return;
     this._spendSkillPoints();
-    if (!isChampionAlive(b)) { this.mode = 'DEAD'; this._shop(); return; }
+    if (!isChampionAlive(b)) { this.mode = 'DEAD'; this.acceptedHp = null; this._shop(); return; }
     if (this.mode === 'DEAD') { this.mode = 'LANE'; this._shop(); }
     if (typeof isPositionInBaseZone === 'function' && isPositionInBaseZone(b.root.position, b.team)) this._shop(); // 기지에 있으면 산다(1초에 한 번)
     this._tickCharge();
@@ -218,11 +256,17 @@ class BotBrain {
 
     if (this._dodgeStep()) return null; // 113차: 날아오는 스킬샷 피하기(보통·어려움)
     // 후퇴 판단
-    if (this.mode !== 'RETREAT' && (hpPct < cfg.retreatPct || (turretOnMe && (!target || hpPct < 0.6)))) { this.mode = 'RETREAT'; this.retreatSince = now; }
+    if (this.acceptedHp != null && hpPct >= cfg.retreatPct + 0.15) this.acceptedHp = null; // 277차: 충분히 회복하면 원래 기준으로
+    const retreatLine = this.acceptedHp != null ? Math.min(cfg.retreatPct, this.acceptedHp - BOT_ACCEPT_HP_DROP) : cfg.retreatPct;
+    if (this.mode !== 'RETREAT' && (hpPct < retreatLine || (turretOnMe && (!target || hpPct < 0.6)))) { this.mode = 'RETREAT'; this.retreatSince = now; this.restSince = 0; }
     if (this.mode === 'RETREAT') {
       const safeEnough = hpPct >= BOT_SAFE_RECOVER_PCT || (!turretOnMe && hpPct >= cfg.retreatPct + 0.15 && (!target || _botDist(b, target) > _botW(1400)));
-      if (safeEnough && !turretOnMe) this.mode = 'LANE';
-      else return this._retreat(target, hpPct, axis, turretOnMe);
+      // 279차: 기지에서 회복 중이면 거의 다 찰 때까지 있는다(협곡 우물)
+      const healingAtBase = botBaseHeals() && typeof isPositionInBaseZone === 'function' && isPositionInBaseZone(b.root.position, b.team) && hpPct < 0.95;
+      if (safeEnough && !turretOnMe && !healingAtBase) { this.mode = 'LANE'; this.acceptedHp = null; }
+      else if (target && !turretOnMe && this._defendUnderTower(target)) return this._fight(target); // 277차: 아군 포탑 아래로 들어온 상대와는 싸운다
+      else if (!turretOnMe && !botBaseHeals() && ((this.restSince && now - this.restSince >= BOT_NO_HEAL_WAIT_MS) || now - this.retreatSince >= BOT_NO_HEAL_MAX_RETREAT_MS)) { this.mode = 'LANE'; this.acceptedHp = hpPct; } // 277차
+      else return this._retreat(target, hpPct, axis, turretOnMe, enemies);
     }
     // 교전 판단
     if (target && this._shouldEngage(target, hpPct, axis)) { this.mode = 'FIGHT'; return this._fight(target); }
@@ -337,7 +381,10 @@ class BotBrain {
     if (now >= this.nextCastAt && !this.charge && Math.random() < cfg.skillChance) {
       const order = [...BOT_SKILL_ORDER];
       const tPct = target.hp / Math.max(1, target.maxHp);
-      if (tPct < 0.55 || b.hp / Math.max(1, b.maxHp) < 0.45) order.unshift('R'); // 궁극기는 마무리·위기 때
+      // 215차: 예전엔 상대 55%·자신 45% 아래에서만 R을 눌러, 짧게 주고받고 빠지는 싸움에서는 R을 거의 쓰지 않았다.
+      //   싸움을 여는 궁극기(모데카이저 죽음의 세계·노틸러스·오른 등)는 교전이 시작되면 바로, 나머지는 상대 70%·자신 50% 아래에서 쓴다.
+      const engageR = BOT_ENGAGE_ULTS.has(b.championId);
+      if (engageR || tPct < 0.7 || b.hp / Math.max(1, b.maxHp) < 0.5) order.unshift('R');
       for (const slot of order) {
         if ((this.slotBackoff[slot] || 0) > now) continue;
         if (this.lastAttempt && this.lastAttempt.slot === slot) continue; // 결과를 보기 전(300ms)에는 같은 스킬을 다시 누르지 않는다(96차 - 예전엔 계속 덮어써 헛시도 방지가 안 걸렸다)
@@ -376,7 +423,13 @@ class BotBrain {
       this._order('release' + c.slot, () => b.castAbility(c.slot, t));
     }
   }
-  _retreat(target, hpPct, axis, turretOnMe) {
+  // 277차: 물러나 있는 동안 맞설 상대 - 아군 포탑 사거리 안에 들어와 내 평타 사거리 근처에 있는 상대 챔피언
+  _defendUnderTower(target) {
+    const b = this.bot;
+    if (!isChampionAlive(target) || !botAlliedTurretCovering(b, _botPos(target), -50)) return false;
+    return _botDist(b, target) <= botAttackRangeWorld(b) + _botW(150);
+  }
+  _retreat(target, hpPct, axis, turretOnMe, enemies) {
     const b = this.bot;
     // 아주 위험하면 점멸로 도망친다.
     if (target && hpPct < 0.15 && _botDist(b, target) < _botW(500) && b.summoners) {
@@ -386,8 +439,28 @@ class BotBrain {
         castSummonerSpell(b, slot, home, null);
       }
     }
+    // 279차: 우물에서 회복하는 맵(협곡): 안전하면 귀환하고, 위험하거나 귀환이 끊긴 직후면 기지로 걸어간다
+    if (axis && botBaseHeals() && typeof turrets !== 'undefined' && turrets.some((t) => t && t.isStructure && !t.destroyed)) {
+      const now = this._now();
+      const danger = !!turretOnMe || (target && _botDist(b, target) < _botW(1200));
+      const inBase = typeof isPositionInBaseZone === 'function' && isPositionInBaseZone(b.root.position, b.team);
+      if (b.state === STATE.RECALL) {
+        if (!danger) return null; // 귀환 중
+        if (typeof b.cancelRecall === 'function') { b.cancelRecall(); b.setState && b.setState(STATE.IDLE); }
+      }
+      if (!danger && !inBase && typeof b.startRecall === 'function' && !(now - (this.recallTriedAt || 0) < 9000)) {
+        this.recallTriedAt = now;
+        this._order('recall', () => b.startRecall());
+        if (b.state === STATE.RECALL) return null;
+      }
+      const home = getTeamSpawnPosition(b.team);
+      if (getHorizontalDistance(b.root.position, home) > _botW(60)) return this._move('home', home);
+      return null;
+    }
     let dest;
-    if (axis) {
+    const relic = axis && !turretOnMe && !botBaseHeals() ? botPickRelic(b, enemies || (target ? [target] : [])) : null;
+    if (relic) dest = relic.pos.clone(); // 277차: 기지 회복이 없으면 우리 쪽 회복 유물부터
+    else if (axis) {
       // 아군 포탑(가장 앞 것) 뒤쪽으로. 없으면 분수.
       const own = (typeof turrets !== 'undefined' ? turrets : []).filter((t) => t && !t.destroyed && t.team === b.team && t.isStructure);
       const progs = own.map((t) => botLaneProgress(axis, getWorldPosition(t)));
@@ -398,7 +471,10 @@ class BotBrain {
       if (away.lengthSq() < 1e-6) away.set(0, 0, 1);
       dest = b.root.position.clone().addScaledVector(away.normalize(), _botW(800));
     }
-    if (getHorizontalDistance(b.root.position, dest) > _botW(60)) return this._move('retreat', dest);
+    const d = getHorizontalDistance(b.root.position, dest);
+    // 277차: 물러날 곳 가까이(300) 오면 기다리기 시작 - 다른 유닛·구조물에 밀려 딱 그 자리에 못 서도 시계가 돈다
+    if (relic || d > _botW(300)) this.restSince = 0; else if (!this.restSince) this.restSince = this._now();
+    if (d > _botW(60)) return this._move(relic ? 'relic' : 'retreat', dest);
     return null;
   }
   // 곧장 가는 길이 구조물(포탑·억제기·넥서스)을 지나면 그 옆으로 먼저 간다 - 이동은 직선이라 구조물에 막혀 멈췄다(길찾기 없음).

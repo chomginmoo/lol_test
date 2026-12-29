@@ -43,7 +43,8 @@ function applyMatchStart(ctrl) {
   if (!ctrl) return;
   if (typeof dummy !== 'undefined' && dummy && typeof removeDummyVisual === 'function') { removeDummyVisual(dummy); dummy = null; }
   if (typeof clearPlacedDummies === 'function') clearPlacedDummies();
-  if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && ctrl.champLevel < 3) { ctrl.champLevel = 3; ctrl.currentExp = 0; ctrl.recomputeStats(); ctrl.hp = ctrl.maxHp; ctrl.mp = ctrl.maxMp; }
+  // 281차: 3레벨 시작은 칼바람만(협곡은 1레벨)
+  if (isHowlingAbyssMatch() && ctrl.champLevel < 3) { ctrl.champLevel = 3; ctrl.currentExp = 0; ctrl.recomputeStats(); ctrl.hp = ctrl.maxHp; ctrl.mp = ctrl.maxMp; }
   ctrl.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; ctrl.skillPoints = ctrl.champLevel || 1;
   if (typeof getTeamSpawnPosition === 'function' && ctrl.root) { ctrl.root.position.copy(getTeamSpawnPosition(ctrl.team || PLAYER_TEAM)); ctrl.targetPos = null; if (typeof snapCameraTo === 'function') snapCameraTo(ctrl.root.position); }
   if (typeof updateBars === 'function') updateBars(ctrl);
@@ -94,6 +95,13 @@ const ATTACK_RANGE = 5.5 * BASE_UNIT / 1.0;
 const WORLD_DISTANCE_SCALE = (ATTACK_RANGE / 175) * 0.25 * 1.10; // 표시/실효과만 +10%; CHAMPION_DATA 원본 수치는 변경하지 않음
 // LoL 원본 수치(사거리/속도) → 이 월드의 Three.js 거리로 변환.
 function lolRangeToWorld(lolRange) { return (lolRange || 0) * WORLD_DISTANCE_SCALE; }
+// 247차: 맵 선택 - 주소 ?map=sr 이면 소환사의 협곡(src/world/summoners_rift.js), 아니면 칼바람 나락. 로비 "맵" 선택이 주소를 바꿔 다시 연다.
+const GAME_MAP_ID = (() => { try { return new URLSearchParams(location.search).get('map') === 'sr' ? 'sr' : 'ha'; } catch (e) { return 'ha'; } })();
+// 281차: 칼바람 나락 실전인가 - 구조물을 세웠고 맵이 협곡이 아니다. 예전엔 "구조물을 세웠는가"만 보아서 소환사의 협곡(247차)에도
+//   칼바람 규칙(3레벨 시작·챔피언 보정·칼바람 오라·부활 시간)이 걸렸다. 구조물이 없는 연습 공간은 칼바람 실전이 아니다.
+function isHowlingAbyssMatch() {
+  return typeof howlingAbyssStructuresSpawned !== 'undefined' && !!howlingAbyssStructuresSpawned && GAME_MAP_ID !== 'sr';
+}
 // 역변환 - 디버그 패널 등에서 "지금 이 월드 거리가 LoL 기준 몇 유닛인지" 표시할 때 사용.
 function worldDistanceToLol(worldDistance) { return (worldDistance || 0) / WORLD_DISTANCE_SCALE; }
 
@@ -107,37 +115,50 @@ function worldDistanceToLol(worldDistance) { return (worldDistance || 0) / WORLD
      (패치 4.20 무렵 게임 파일 - 그 뒤 바뀌었으면 반영 안 됨).
    - pathing: 지형·구조물 충돌 반경(LoL) - 같은 파일의 PathfindingCollisionRadius. 닐라 32는 원래 코드 값(실제 bin 확인).
    - selection: 클릭 판정 반경(LoL) - 같은 파일의 SelectionRadius. 닐라 120은 원래 코드 값.
-   - skinScale: 원작 스킨 배율(같은 데이터의 Skins/Base SkinScale). 모델 크기 = GLB 원본 × 100 × skinScale(LoL 단위).
-     이 저장소 GLB는 원작 모델 좌표를 1/100로 내보낸 것이다(뼈대 Root 높이 ≈ 1.0 = 원작 약 100유닛).
-     4.20 이후 모델이 바뀐 챔피언(아리 등)이나 그 뒤 나온 챔피언(세트·요네·닐라·벡스), 4.20 값을 쓰면 크기가 원작
-     선택 높이와 크게 어긋나는 챔피언(리 신 1.82, 초가스 0.6)은 원작 값을 확인하지 못해 원작 기본값 1.0을 쓴다(미확인).
-     레넥톤 GLB는 내보낼 때 스킨 배율 1.3675가 이미 들어가 있어(Renekton_ModelScaleRoot 노드) 1.0으로 둔다.
+   - selHeight: 클릭 판정 높이(LoL, 239차) - 발밑부터 이 높이까지의 원기둥(반경 selection)을 누르면 그 챔피언이 잡힌다.
+     239차: 선택 반경·높이·판정 반경은 CommunityDragon 최신 게임 데이터(<챔피언>.bin CharacterRecords/Root의 selectionRadius·
+     selectionHeight·overrideGameplayCollisionRadius(없으면 65)·pathfindingCollisionRadius)로 맞췄다. 예전 4.20 값과 다른 곳:
+     가렌·야스오 선택 75→120, 다리우스 판정 80→65·선택 125→120, 모데카이저 판정 80·선택 125, 세트·요네·벡스(벡스 판정 55·이동 30).
+   - skinScale: 원작 스킨 배율(CommunityDragon <챔피언>/skins/skin0.bin의 skinMeshProperties.skinScale, 244차에 27명 모두 최신 값).
+     모델 크기 = GLB 원본 ÷ glbScale × 100 × skinScale(LoL 단위). glbScale = GLB 내보내기 배율(GLB_EXPORT_SCALE 0.85).
+     레넥톤 GLB는 내보낼 때 1.3675가 더 들어가 있어(Renekton_ModelScaleRoot 노드) glbScale 0.85 × 1.3675 = 1.1624.
+   - 244차 대조(원작 .skn 메시 정점 높이 vs GLB): 판정 반경·이동 반경·선택 반경·선택 높이는 27명 모두 원작과 같았다.
+     스킨 배율이 달랐던 챔피언: 아트록스 1.0→1.09, 초가스 1.0→0.8, 다리우스 1.0→1.05, 마스터 이 1.55→1.5, 람머스 1.5→1.6,
+     레넥톤(실제 1.37)→1.61, 세트 1.0→1.25, 쉔 1.0→1.1, 요네 1.0→0.93.
    ============================================================ */
-const UNIT_SIZE_DEFAULT_LOL = { gameplay: 65, pathing: 35, selection: 100, skinScale: 1.0, verified: false };
+// 244차: 저장소 GLB 내보내기 배율. CommunityDragon 원작 .skn 메시(숨김 부속 제외)와 three로 푼 GLB 바인드 자세 정점 높이를
+//   27명 모두 비교했더니 GLB = 원작 × 0.85 / 100으로 일정했다(0.844~0.855). 예전엔 1/100로 가정해 모든 챔피언이 원작의 85%였다.
+const GLB_EXPORT_SCALE = 0.85;
+const UNIT_SIZE_DEFAULT_LOL = { gameplay: 65, pathing: 35, selection: 100, skinScale: 1.0, glbScale: GLB_EXPORT_SCALE, verified: false };
 const CHAMPION_UNIT_SIZE_LOL = {
-  garen:       { pathing: 35, selection: 75, skinScale: 1.0, verified: true },
-  darius:      { gameplay: 80, pathing: 25.7666, selection: 125, skinScale: 1.0, verified: true },
-  masteryi:    { pathing: 35, selection: 125, skinScale: 1.55, verified: true },
-  leesin:      { pathing: 35, selection: 102.7778 },
-  nautilus:    { gameplay: 80, pathing: 50, selection: 125, skinScale: 1.1, verified: true },
-  // 39차: LeagueSandbox-Default Stats/Rammus.json(4.20) - SkinScale 1.5·SelectionRadius 120·Pathfinding 35. 이 GLB(키 0.856)
-  // × 100 × 1.5 = 128로 같은 파일의 SelectionHeight 130과 맞는다. 예전엔 등록이 없어 기본 1.0(원작의 2/3 크기)이었다.
-  rammus:      { pathing: 35, selection: 120, skinScale: 1.5, verified: true },
-  shen:        { gameplay: 65, pathing: 35, selection: 100, verified: true }, // 105차: 위키 Shen(판정 65·이동 35·선택 100·선택 높이 175 - GLB 키 1.83 × 100과 맞아 스킨 배율 1.0)
-  gwen:        { gameplay: 65, pathing: 35, selection: 100 }, // 107차: 위키 Gwen(이동 35·선택 100·선택 높이 120). 판정은 원작 기본 65, 스킨 배율은 미확인(기본 1.0)
-  ornn:        { gameplay: 80, pathing: 25.7666, selection: 125, skinScale: 0.95, verified: true }, // 126차: CommunityDragon ornn.bin(판정 80·이동 25.77·선택 125)·skin0.bin(skinScale 0.95)
-  aatrox:      { gameplay: 65, pathing: 35, selection: 135 }, // 107차: 위키 Aatrox(이동 35·선택 135·선택 높이 180). 판정은 원작 기본 65, 스킨 배율은 미확인(기본 1.0)
-  lux:         { pathing: 35, selection: 100, skinScale: 1.5, verified: true }, // 47차: LeagueSandbox Lux.json SkinScale 1.5(기본 1.0이라 작아 보였다)
-  yasuo:       { pathing: 32, selection: 75, skinScale: 0.93, verified: true },
-  mordekaiser: {},
-  renekton:    { gameplay: 80, pathing: 50, selection: 125 },
-  chogath:     { gameplay: 80, pathing: 50, selection: 130 },
-  ezreal:      { pathing: 35, selection: 115, skinScale: 1.1, verified: true },
-  ashe:        { pathing: 35, selection: 120, skinScale: 1.1, verified: true },
-  varus:       { pathing: 35, selection: 120, skinScale: 1.55, verified: true },
-  ahri:        { pathing: 35, selection: 100 },
-  nilah:       { pathing: 32, selection: 120 },
-  sett: {}, yone: {}, vex: {},
+  garen:       { selHeight: 188.9, pathing: 35, selection: 120, skinScale: 1.0, verified: true },
+  darius:      { selHeight: 155, gameplay: 65, pathing: 25.7666, selection: 120, skinScale: 1.05, verified: true },
+  masteryi:    { selHeight: 155, pathing: 35, selection: 125, skinScale: 1.5, verified: true },
+  leesin:      { selHeight: 225, pathing: 35, selection: 102.7778, skinScale: 1.0, verified: true },
+  nautilus:    { selHeight: 180, gameplay: 80, pathing: 50, selection: 125, skinScale: 1.1, verified: true },
+  rammus:      { selHeight: 130, pathing: 35, selection: 120, skinScale: 1.6, verified: true },
+  shen:        { selHeight: 175, gameplay: 65, pathing: 35, selection: 100, skinScale: 1.1, verified: true },
+  gwen:        { selHeight: 120, gameplay: 65, pathing: 35, selection: 100, skinScale: 1.0, verified: true },
+  olaf:        { selHeight: 191.7, pathing: 35, selection: 111.1, skinScale: 1.2, verified: true },
+  lissandra:   { selHeight: 250, pathing: 35, selection: 120, skinScale: 1.12, verified: true },
+  wukong:      { selHeight: 122.2, pathing: 35, selection: 100, skinScale: 1.2, verified: true },
+  diana:       { selHeight: 188.9, pathing: 35, selection: 120, skinScale: 1.2, verified: true }, // 260차: diana.bin·skin0.bin
+  blitzcrank:  { selHeight: 170, gameplay: 80, pathing: 50, selection: 140, skinScale: 1.35, verified: true },
+  ornn:        { selHeight: 155, gameplay: 80, pathing: 25.7666, selection: 125, skinScale: 0.95, verified: true },
+  aatrox:      { selHeight: 180, gameplay: 65, pathing: 35, selection: 135, skinScale: 1.09, verified: true },
+  lux:         { selHeight: 85, pathing: 35, selection: 100, skinScale: 1.5, verified: true },
+  yasuo:       { selHeight: 180, pathing: 32, selection: 120, skinScale: 0.93, verified: true },
+  mordekaiser: { selHeight: 190, gameplay: 80, pathing: 35, selection: 125, skinScale: 1.0, verified: true },
+  renekton:    { selHeight: 155, gameplay: 80, pathing: 50, selection: 125, skinScale: 1.61, glbScale: 1.1624, verified: true },
+  chogath:     { selHeight: 150, gameplay: 80, pathing: 50, selection: 130, skinScale: 0.8, verified: true },
+  ezreal:      { selHeight: 170, pathing: 35, selection: 115, skinScale: 1.1, verified: true },
+  ashe:        { selHeight: 155, pathing: 35, selection: 120, skinScale: 1.1, verified: true },
+  varus:       { selHeight: 155, pathing: 35, selection: 120, skinScale: 1.55, verified: true },
+  ahri:        { selHeight: 135, pathing: 35, selection: 100, skinScale: 1.0, verified: true },
+  nilah:       { selHeight: 180, pathing: 32, selection: 120, skinScale: 1.0, verified: true },
+  sett:        { selHeight: 100, pathing: 35, selection: 100, skinScale: 1.25, verified: true },
+  yone:        { selHeight: 180, pathing: 32, selection: 120, skinScale: 0.93, verified: true },
+  vex:         { selHeight: 100, gameplay: 55, pathing: 30, selection: 100, skinScale: 1.0, verified: true },
 };
 function getChampionUnitSize(championId) {
   return { ...UNIT_SIZE_DEFAULT_LOL, ...(CHAMPION_UNIT_SIZE_LOL[championId] || {}) };
@@ -287,10 +308,35 @@ const STATE = {
 
 const Q_COOLDOWN = 4, W_COOLDOWN = 8, E_COOLDOWN = 6, R_COOLDOWN = 20;
 const Q_MANA = 15, W_MANA = 20, E_MANA = 15, R_MANA = 50;
-const RECALL_DURATION = 4.0;
+const RECALL_CAST_TIME = 0.5; // 283차: PC 위키 Recall - 정신 집중 전 시전 시간 0.5초
+const RECALL_EMPOWERED_DURATION = 4.0; // 283차: 강화된 귀환(내셔 남작의 손길이 있으면) 4초
+// 283차: 이번 귀환에 걸리는 시간(시전 + 정신 집중). 남작 버프(rift_systems.js _rift.baron)가 있으면 강화된 귀환.
+function recallTotalSec(c) {
+  const h = c && c._rift, now = typeof riftNow === 'function' ? riftNow() : 0;
+  const empowered = !!(h && h.baron && h.baron.until > now);
+  return RECALL_CAST_TIME + (empowered ? RECALL_EMPOWERED_DURATION : RECALL_DURATION);
+}
+const RECALL_DURATION = 8.0; // 281차: PC 위키 Recall - 8초 정신 집중(예전 4초는 강화된 귀환 값). 칼바람에는 귀환이 없어 협곡·연습 공간에서만 쓴다
 const RESPAWN_WAIT = 3.0; // (레벨 표가 없을 때의 기본값)
 // 83차: 칼바람 나락 부활 대기 시간은 레벨로만 정해진다(PC 위키 Death/ARAM - 3레벨 11초 … 18레벨 40초).
 const ARAM_DEATH_TIMER_BY_LEVEL = [0, 10, 10, 11, 13, 15, 17, 19, 21, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40];
+// 281차: 소환사의 협곡 부활 대기(PC 위키 Death) - 기본 대기(BRW) 레벨별 + 15분부터 시간 증가 계수(TIF, 30초마다 오르고 최대 50%).
+//   전체 = BRW × (1 + TIF). TIF: 15~30분 30초마다 0.425%, 30~45분 0.30%, 45분부터 1.45%.
+const SR_DEATH_BRW_BY_LEVEL = [0, 10, 10, 12, 12, 14, 16, 20, 25, 28, 32.5, 35, 37.5, 40, 42.5, 45, 47.5, 50, 52.5];
+function srDeathTimeIncreaseFactor(gameSec) {
+  const m = (gameSec || 0) / 60;
+  let pct;
+  if (m < 15) pct = 0;
+  else if (m < 30) pct = Math.ceil(2 * (m - 15)) * 0.425;
+  else if (m < 45) pct = 12.75 + Math.ceil(2 * (m - 30)) * 0.30;
+  else pct = 21.75 + Math.ceil(2 * (m - 45)) * 1.45;
+  return Math.min(50, pct) / 100;
+}
+function getDeathTimerSec(level, gameSec) {
+  const lv = Math.max(1, Math.min(18, level || 1));
+  if (GAME_MAP_ID === 'sr') return SR_DEATH_BRW_BY_LEVEL[lv] * (1 + srDeathTimeIncreaseFactor(gameSec));
+  return ARAM_DEATH_TIMER_BY_LEVEL[lv] || RESPAWN_WAIT;
+}
 const E_COMBO_WINDOW = 1.2;
 // 커스텀(사용자 정의 다중 애니메이션 시퀀스) Q/W/E/R용 비용/데미지 테이블.
 // 슬롯 이름으로만 조회하는 범용 테이블이라 어떤 챔피언에도 동일하게 적용된다.
@@ -346,6 +392,13 @@ function getWorldPosition(entity) {
 }
 // Collision Radius ≠ Mesh Scale. collisionRadius가 명시적으로 없으면
 // 기존에 쓰이던 radius 필드(더미의 bodyRadius 등)로 안전하게 폴백한다.
+// 180차: 유닛의 추가 체력(기본 체력 밖의 최대 체력). 챔피언은 bonusHealth 칸이 없어 예전 코드(세트·리 신 R)는 늘 0으로 계산했다.
+//   챔피언은 최대 체력 계산(character_controller.js recomputeStats)에 더하는 세 값을 합치고, 허수아비처럼 bonusHealth가 있으면 그 값을 쓴다.
+function getUnitBonusHealth(u) {
+  if (!u) return 0;
+  if (typeof u.bonusHealth === 'number') return Math.max(0, u.bonusHealth);
+  return Math.max(0, (u.bonusMaxHp || 0) + (u.itemBonusMaxHp || 0) + (u.runeMaxHp || 0));
+}
 function getCollisionRadius(entity) {
   if (!entity) return 0;
   if (entity.collisionRadius != null) return entity.collisionRadius;
@@ -494,7 +547,7 @@ function isRangedAttacker(unit) {
   return lol > 300;
 }
 // 평타 투사체 속도(LoL 단위/초 - 위키 기본 공격 미사일 속도). 목록에 없으면 2000.
-const BASIC_ATTACK_MISSILE_SPEED_LOL = { ashe: 2000, varus: 2000, ezreal: 2000, ahri: 1750, vex: 1600, lux: 1400 }; // 럭스 1400은 추정
+const BASIC_ATTACK_MISSILE_SPEED_LOL = { ashe: 2000, varus: 2000, ezreal: 2000, ahri: 1750, vex: 1600, lux: 1600, lissandra: 2200 }; // 181차: 리산드라 2200은 게임 데이터 LissandraBasicAttack // 207차: 럭스 1600(위키 Module:ChampionData missile_speed)
 function basicAttackMissileSpeedWorld(unit) {
   return lolRangeToWorld(BASIC_ATTACK_MISSILE_SPEED_LOL[unit && unit.championId] || 2000);
 }
@@ -585,6 +638,9 @@ function resolveDamageSource(source, target) {
 }
 // 95차: 적 챔피언 봇 목록(world/enemy_bot.js가 채운다) - 메인 루프가 그 파일보다 먼저 시작하므로 여기서 만든다.
 const enemyBots = [];
+// 192차: 오공 분신(W) 유닛 - 적이 대상으로 잡고 때릴 수 있다(wukong.js). 적 대상 목록·적 봇·미니언·포탑·시야·온라인 식별자가 이 목록을 본다.
+const wukongCloneUnits = [];
+function liveWukongClones() { return wukongCloneUnits.filter((u) => u && u.hp > 0 && u.mesh && u.mesh.parent); }
 // 95차: 지금 판정하는 쪽 - 적 챔피언 봇이 행동 중이면 그 봇(00_game_clock.js의 전투 행위자), 아니면 플레이어(전역 controller).
 function combatPerspective() {
   const a = typeof __combatActor !== 'undefined' ? __combatActor : null;
@@ -698,6 +754,7 @@ function calculateDamage({ rawDamage, damageType = DAMAGE_TYPE.PHYSICAL, isCriti
   // 71차: 심연의 가면(받는 마법 피해 증가), 실체화 장비(강화 중 스킬 피해 증가)
   if (damageType === DAMAGE_TYPE.MAGICAL && typeof getMagicVulnerablePercent === 'function') dmg *= (1 + getMagicVulnerablePercent(target));
   if (typeof getItemExtraOutgoingAmp === 'function') dmg *= (1 + getItemExtraOutgoingAmp(ampSource, isBasicAttack));
+  if (typeof riftOutgoingAmp === 'function') dmg *= (1 + riftOutgoingAmp(ampSource)); // 253차: 화학공학 드래곤 영혼
   // 36차: 소환사 주문 탈진 - 탈진에 걸린 공격자가 입히는 모든 피해 감소(summoner_spells.js).
   if (typeof getOutgoingDamageReductionPercent === 'function') dmg *= 1 - getOutgoingDamageReductionPercent(ampSource);
   // 83차: 칼바람 나락 규칙(챔피언 → 챔피언 피해에만).
@@ -732,6 +789,8 @@ function canDamageStructuresWith(result) {
 }
 function applyDamage(target, result) {
   if (!target) return 0;
+  if (typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealAttacker && result) visionSystem.revealAttacker(result.source, target, result); // 283차: 안개 속 공격자 드러내기
+  if (target.isJunglePlant) return 0; // 254차: 식물은 스킬·피해를 받지 않는다(Special_UntargetableBySpells) - 기본 공격만 junglePlantHit()
   if (target.isWard) return 0; // 32차: 와드는 스킬 피해를 받지 않는다 - 기본 공격만 wardSystem.hitWard()로 체력 1씩(원작)
   // 요청 문서 20절(챔피언↔미니언/구조물 상호작용) - 미니언/포탑/억제기/
   // 넥서스는 각자 전용 피해 처리 함수를 갖고 있다(방패/이중갑옷/요새화,
@@ -740,6 +799,7 @@ function applyDamage(target, result) {
   // 대상 종류만 보고 전용 함수로 넘겨주면 지금까지 만든 모든 챔피언의
   // 모든 스킬(직선/범위/AOE)에 새 대상 종류가 자동으로 적용된다 - 개별
   // 스킬 코드를 하나도 건드릴 필요가 없다(요청 20-C와 동일한 원칙).
+  if (target.isJungleMonster) return applyDamageToJungleMonster(target, result); // 248차: 협곡 정글 몬스터
   if (target.isMinion) return applyDamageToMinion(target, result, true); // applyDamage()는 항상 챔피언(플레이어) 스킬/공격 경로에서만 호출됨
   // 59차: 원작처럼 챔피언 스킬 피해는 구조물(포탑·억제기·넥서스)에 들어가지 않는다 - 기본 공격(과 그 적중 효과)만 들어간다.
   // 예전엔 범위 스킬이 전부 이 공용 진입점을 거쳐 포탑까지 깎았다. 예외는 피해 정보에 canDamageStructures를 붙인 효과
@@ -759,6 +819,7 @@ function applyDamage(target, result) {
     if (typeof itemOnDamageDealtToTurret === 'function' && turretDmgSource && typeof turretDmgSource.championId === 'string') {
       itemOnDamageDealtToTurret(turretDmgSource, target, turretFinalDmg);
     }
+    if (typeof riftOnStructureDamaged === 'function' && turretFinalDmg > 0) riftOnStructureDamaged(turretDmgSource, target, result); // 253차: 공허의 손길
     return turretFinalDmg;
   }
   if (target.isInhibitor) return applyDamageToInhibitor(target, result);
@@ -789,9 +850,10 @@ function applyDamage(target, result) {
   // 원칙 - killMinion()의 전역 controller 참조 참고).
   const dmgSource = resolveDamageSource(result.source, target);
   // 59차 도움 요청: 적 챔피언이 아군 챔피언(허수아비 포함)에게 피해를 주면 근처 포탑·미니언이 그 챔피언을 노린다.
-  if (target.isChampion && dmgSource && dmgSource !== target && (dmgSource.isChampion || typeof dmgSource.championId === 'string')
+  // 192차: 오공 분신(isWukongClone)은 대상 지정상 챔피언이지만 실제 챔피언이 아니다 - 도움 요청·처치 관여·처치 효과를 일으키지 않는다.
+  if (target.isChampion && !target.isWukongClone && dmgSource && dmgSource !== target && (dmgSource.isChampion || typeof dmgSource.championId === 'string')
       && typeof notifyChampionAttackedChampion === 'function') notifyChampionAttackedChampion(dmgSource, target);
-  if (target.isChampion && typeof recordChampionContribution === 'function') recordChampionContribution(target, dmgSource); // 95차: 처치·어시스트 관여
+  if (target.isChampion && !target.isWukongClone && typeof recordChampionContribution === 'function') recordChampionContribution(target, dmgSource); // 95차: 처치·어시스트 관여
   // 83차: 흡혈은 대상의 피해 감소까지 적용된 피해(보호막 흡수 전) 기준. takeDamage가 있는 대상(플레이어)은 피해 감소를
   // takeDamage 안에서 곱하므로 여기서 같은 비율로 맞춘다(예전엔 감소 전 피해로 흡혈해 과다 회복).
   let vampBase = finalDmg;
@@ -819,7 +881,7 @@ function applyDamage(target, result) {
   if (typeof leesinOmnivampOnDamage === 'function') leesinOmnivampOnDamage(dmgSource, target, vampBase, result); // 94차: 리 신 W2 모든 피해 흡혈
   if (typeof aatroxOnDamageDealt === 'function') aatroxOnDamageDealt(dmgSource, target, vampBase, result); // 107차: 아트록스 E 기본 지속(챔피언 피해 회복)
   const lethal = hpBefore > 0 && (target.hp <= 0 || (target.isTrainingDummy && !wasFloored && isFlooredTrainingDummy(target) && finalDmg >= hpBefore));
-  if (lethal) {
+  if (lethal && !target.isWukongClone) {
     markExecute(target, finalDmg);
     // 아리 패시브(정기 흡수) 챔피언 처치 관여 회복 + R 재사용 횟수 회복.
     if (result.source && result.source.championId === 'ahri' && typeof result.source._ahriOnChampionTakedown === 'function') result.source._ahriOnChampionTakedown(target);

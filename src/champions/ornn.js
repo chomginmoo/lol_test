@@ -689,3 +689,29 @@ CharacterController.prototype._ornnReset = function() {
   this._ornnFx = { qTravels: [], pendingPillars: [], wave: null };
   this._ornn = { w: null, r: null };
 };
+
+// ---------------- 195차: 공용 평타 파일(controller_combat.js)에서 옮겨 온 코드 ----------------
+// 공용 평타 흐름 안의 동작(controller_combat.js CHAMPION_ATTACK_HOOKS 설명 참고).
+CHAMPION_ATTACK_HOOKS.ornn = {
+  onHit(c, target) { c._ornnOnBasicAttackHit(target); }, // 126차: 불안정한 대상 밀어내기
+};
+
+// 196차: 캐릭터 본체(character_controller.js) 안의 오른 동작(CHAMPION_CONTROLLER_HOOKS 설명 참고).
+CHAMPION_CONTROLLER_HOOKS.ornn = {
+  // 126차: 패시브 - 추가 방어력·마법 저항력 10% 증가
+  adjustResists(c, base) {
+    if (typeof ornnPassiveResistBonus !== 'function') return;
+    const ob = ornnPassiveResistBonus(c, c.stats.armor, base.armor, c.stats.magicResist, base.magicResist);
+    c.stats.armor += ob.armor; c.stats.magicResist += ob.mr;
+  },
+  update(c, dt) { c._ornnUpdate(dt); },
+  onDeath(c) { if (typeof c._ornnOnDeath === 'function') c._ornnOnDeath(); }, // 126차: W·Q 균열·R 재시전 창 정리(197차에 옮김)
+};
+
+// ---------------- 200차: 행동 데이터(action_timing.js buildActionData)에서 옮겨 온 클립 선택 ----------------
+// 126차: 이름에 idle/run/attack이 들어간 전환·변신·감정 표현 클립(Attack1_To_Idle, Attack1_Ult, Idle_In, Run_Haste 등)이 많아
+// 자동 채점이 엉뚱한 것을 고를 수 있다 - DB에 적은 진짜 평타·대기·이동 클립으로 고정한다.
+CHAMPION_ACTION_DATA_HOOKS.ornn = {
+  attackClips(resolver) { const v = actionDbClips('ornn', 'attackAnimationNames', resolver); return v.length ? v : null; },
+  adjust(data, resolver) { pinDbIdleMove(data, 'ornn', resolver); },
+};

@@ -218,18 +218,20 @@ def build():
     add('Nautilus_Base_E_cas', [
         em('Flash', 'Nautilus_Base_E_Impact_Flash', life=0.3, size=[160] * 3, pos=[0, 60, 0], color=flash(GREEN, 0.9)),
     ])
-    # 폭발 한 자리(공식 E1 영상): 초록 섬광 → 검은 구덩이(테두리 초록) + 솟는 물기둥 + 물방울. 파동마다 고리 위 여러 자리에 낸다
+    # 폭발 한 자리(공식 E1 영상): 옅은 섬광 → 검은 구덩이(테두리 초록) + 솟는 흰 물기둥 + 옅은 초록 안개. 파동마다 고리 위 여러 자리에 낸다
+    # 204차(공식 E1 영상 1.5~2초와 다시 비교): 섬광·테두리 빛이 진한 형광 초록 공처럼 보였다 - 원작은 검은 구덩이와 흰 물기둥이 주인공이고
+    #   초록은 옅은 안개뿐이다. 섬광을 작고 옅게, 테두리 빛을 줄이고, 물기둥을 높였다.
     add('Nautilus_Base_E_impact', [
-        em('Flash', 'Nautilus_Base_E_Impact_Flash', life=0.35, size=[95] * 3, pos=[0, 25, 0], color=flash([0.85, 1.0, 0.75], 0.85)),
-        em('Core', 'Nautilus_Base_W_Ping_Light_03', life=0.3, size=[55] * 3, pos=[0, 20, 0], color=flash([0.9, 1.0, 0.7])),
+        em('Flash', 'Nautilus_Base_E_Impact_Flash', life=0.25, size=[60] * 3, pos=[0, 25, 0], color=flash([0.85, 1.0, 0.85], 0.4)),
+        em('Core', 'Nautilus_Base_W_Ping_Light_03', life=0.2, size=[35] * 3, pos=[0, 20, 0], color=flash([0.9, 1.0, 0.9], 0.5)),
         gquad('Hole', 'Nautilus_Base_E_Ground_Hole2', 60, blend=1, life=0.9, scale=[(0, [0.5] * 3), (0.15, [1] * 3), (1, [1.05] * 3)],
-              color=COL([(0, [1, 1, 1, 0]), (0.1, [1, 1, 1, 0.95]), (0.6, [1, 1, 1, 0.8]), (1, [1, 1, 1, 0])])),
-        gquad('Rim', 'Nautilus_Base_E_GroundBurn', 66, life=0.8, color=fade(GREEN, 1.0, 0.08, 0.5)),
-        gquad('RimGlow', 'Nautilus_Base_E_Impact_Flash', 70, life=0.7, color=fade(GREEN, 0.8, 0.1, 0.5)),
-        gquad('Haze', 'Nautilus_Base_W_Blue_Green_Light_01', 110, life=1.0, color=fade(GREEN_D, 0.35, 0.15, 0.5)),
-        geyser('Spike', 110, 42, life=0.6, a=0.75),
+              color=COL([(0, [1, 1, 1, 0]), (0.1, [1, 1, 1, 0.95]), (0.6, [1, 1, 1, 0.85]), (1, [1, 1, 1, 0])])),
+        gquad('Rim', 'Nautilus_Base_E_GroundBurn', 66, life=0.8, color=fade(GREEN, 0.6, 0.08, 0.5)),
+        gquad('RimGlow', 'Nautilus_Base_E_Impact_Flash', 64, life=0.5, color=fade(GREEN, 0.3, 0.1, 0.5)),
+        gquad('Haze', 'Nautilus_Base_W_Blue_Green_Light_01', 110, life=1.0, color=fade(GREEN_D, 0.4, 0.15, 0.5)),
+        geyser('Spike', 150, 40, life=0.65, a=0.85),
         em('Bolts', 'Nautilus_Base_E_Tar_Spikey', rate=3, life=0.4, size=[18, 40, 18], nonuniform=True, sphere=18, pos=[0, 40, 0], frames=(2, 2, 4, 0),
-           rand_frame=True, vel=[0, 120, 0], color=fade(TEAL, 0.9, 0.05, 0.4)),
+           rand_frame=True, vel=[0, 120, 0], color=fade(TEAL_W, 0.6, 0.05, 0.4)),
         splash('Drops', TEAL_W, 6, 200, 8, pos=[0, 20, 0], a=0.7),
     ])
     add('Nautilus_Base_E_impact_unit_tar', [
@@ -254,9 +256,12 @@ def build():
     ind = [
         gquad('Blue', 'Nautilus_Base_W_Blue_Green_Light_01', 85, life=-1, bind=1, linger=0.15, color=hold(BLUE, 1.0)),
         gquad('Reticle', 'Nautilus_Base_R_Radar_Indicator_Test_12', 125, life=-1, bind=1, linger=0.15, scale=[(0, [1.5] * 3), (0.06, [1] * 3), (1, [1] * 3)],
-              color=hold(GREEN, 0.85)),
+              color=hold([0.7, 0.95, 0.8], 0.7)),  # 171차: 공식 R1 영상의 고리는 옅은 회록색
         gquad('Scan', 'Nautilus_Base_R_Radar_Scan_01', 120, life=-1, bind=1, linger=0.15, spin=[0, 0, 200], color=hold(GREEN, 0.35)),
-        em('Mark', 'Nautilus_Base_R_Radar_Flash_02', life=-1, size=[24] * 3, pos=[0, 260, 0], bind=1, linger=0.15, color=hold(GREEN, 1.0)),
+        # 171차: 머리 위 조준경을 또렷하게(공식 R1 영상 - 청록 십자 조준경이 잘 보인다)
+        em('Mark', 'Nautilus_Base_R_Radar_Indicator_Test_13', life=-1, size=[38] * 3, pos=[0, 260, 0], bind=1, linger=0.15, rot=[0, 0, 45],
+           color=hold([0.45, 1.0, 0.8], 1.0)),
+        em('MarkGlow', 'Nautilus_Base_R_Radar_Flash_02', life=-1, size=[30] * 3, pos=[0, 260, 0], bind=1, linger=0.15, color=hold(GREEN, 0.6)),
     ]
     for n in ('R_target_indicator', 'R_target_indicator_enemy', 'R_target_indicator_Start', 'R_target_indicator_Start_enemy'):
         add('Nautilus_Base_' + n, ind)
@@ -281,8 +286,8 @@ def build():
         gquad('Crater', 'Nautilus_Base_E_Ground_Hole2', 150, blend=1, life=1.8, scale=[(0, [0.5] * 3), (0.1, [1] * 3), (1, [1.05] * 3)],
               color=COL([(0, [1, 1, 1, 0]), (0.05, [1, 1, 1, 0.95]), (0.7, [1, 1, 1, 0.75]), (1, [1, 1, 1, 0])])),
         gquad('Ring', 'Nautilus_Base_R_GreenRing', 150, life=0.8, scale=[(0, [0.5] * 3), (1, [1.2] * 3)], color=fade(GREEN, 0.8, 0.05, 0.4)),
-        em('Ball', 'Nautilus_Base_R_Impact_Flash', life=0.55, size=[210] * 3, pos=[0, 60, 0], scale=[(0, [0.5] * 3), (0.2, [1] * 3), (1, [1.1] * 3)], color=flash(GREEN, 1.0)),
-        em('Core', 'Nautilus_Base_W_Sharp_Flash_12', life=0.3, size=[160] * 3, pos=[0, 60, 0], color=flash(WHITE)),
+        em('Ball', 'Nautilus_Base_R_Impact_Flash', life=0.55, size=[210] * 3, pos=[0, 60, 0], scale=[(0, [0.5] * 3), (0.2, [1] * 3), (1, [1.1] * 3)], color=flash(TEAL_W, 1.0)),  # 171차: 공식은 밝은 청록·흰 빛 덩어리
+        em('Core', 'Nautilus_Base_W_Sharp_Flash_12', life=0.35, size=[200] * 3, pos=[0, 60, 0], color=flash(WHITE)),
         geyser('Spike', 260, 40, life=1.1, rgb=WHITE, a=0.85),
         em('Smoke', 'Nautilus_Base_R_BurstSmoke', rate=6, life=1.0, size=[70] * 3, sphere=60, pos=[0, 40, 0], vel=[90, 60, 0], drag=[2, 2, 2],
            scale=[(0, [0.6] * 3), (1, [1.6] * 3)], blend=1, color=fade(DUST, 0.55, 0.1, 0.4)),
@@ -314,6 +319,11 @@ def main(skin_path, anim_path, out_path):
     # Q_mis의 초록 바닥 빛(GroundLight·Temp_GroundGlow·OverlayGlow·ground1)은 이 엔진에서 바닥에 눕지 않고 세로 판으로 서서 그려진다.
     #   공식 Q1 영상에서도 닻이 날아가는 동안 초록 빛은 보이지 않아 뺀다(원작은 바닥 장식 층 - navmesh 가림).
     drop['Nautilus_Base_Q_mis'] |= {'GroundLight', 'Temp_GroundGlow', 'Temp_GroundGlow1', 'OverlayGlow', 'ground1'}
+    # 171차 검토(공식 Q1 영상과 비교): 날아가는 닻 둘레의 청록 물보라 덩어리(Flecks·Flecks1 - 알파 섞기 판 15장이 겹친다)는 공식 영상에 없다.
+    #   대상에 박힌 닻줄의 흙먼지(dust_01 - 땅높이에서 생기는 지름 70~126 판 약 20장)는 땅에 아래쪽이 잘려 회색 네모로 보였다.
+    #   흙먼지는 손으로 쓴 Q_Impact·Q_DustTrail_01(작은 흙덩이·옅은 먼지)이 맡는다.
+    drop['Nautilus_Base_Q_mis'] |= {'Flecks', 'Flecks1'}
+    drop['Nautilus_Base_Q_mis_tar'] |= {'dust_01'}
     for v in data['vfx'].values():
         if not isinstance(v, dict) or v.get('__type') != 'VfxSystemDefinitionData':
             continue

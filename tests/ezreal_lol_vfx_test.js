@@ -29,8 +29,9 @@ const tex = new Set(JSON.stringify(d.vfx).match(/"ASSETS\/[^"]+\.(tex|dds)"/gi) 
 const noFile = [...tex].map((t) => 'assets/lolvfx/' + t.slice(1, -1).toLowerCase().replace(/\.(tex|dds)$/, '.png')).filter((f) => !fs.existsSync(path.join(ROOT, f)));
 assert(tex.size >= 20 && noFile.length === 0, `텍스처 ${tex.size}개가 모두 있다${noFile.length ? ' - 없음: ' + noFile.join(',') : ''}`);
 assert([...tex].every((t) => /ASSETS\/Characters\/Ezreal\/Skins\/Base\/Particles\//.test(t)), '텍스처는 모두 이즈리얼 원작 폴더(skins/base/particles)의 것');
-// 메시 입자는 쓰지 않는다(원작 메시도 공개되지 않았다)
-assert(!/VfxPrimitiveMesh/.test(JSON.stringify(d.vfx)), '메시 입자 없음');
+// 213차: 메시 입자는 원작 활 메시(ezreal_base_bow.skn - CommunityDragon OBJ)와 그것을 당긴 자세로 구부린 것만 쓴다
+const meshNames = [...new Set((JSON.stringify(d.vfx).match(/"mSimpleMeshName":"[^"]+"/g) || []).map((m) => m.split('/').pop().replace(/"$/, '').toLowerCase()))];
+assert(meshNames.length > 0 && meshNames.every((n) => n === 'ezreal_base_bow.skn' || n === 'ezreal_base_bow_drawn.skn'), '메시 입자는 원작 활 메시(Q: 그대로, R: 당긴 자세로 구부림)뿐: ' + meshNames.join(','));
 // 생성 도구가 같은 결과를 낸다(데이터를 손으로 고치지 않았다) - 표식 지속·R 초승달 크기 등 핵심 값
 const sysOf = (n) => d.vfx['Characters/Ezreal/Skins/Skin0/Particles/' + n];
 const emOf = (n, e) => sysOf(n).complexEmitterDefinitionData.find((x) => x.emitterName === e);
@@ -45,14 +46,14 @@ assert(/_ezLolStop\(this, 'wMark'\); \/\/ 162차/.test(src), 'W 표식이 시간
 assert(/!travel\.lol/.test(src), 'R: 원작 형식 탄이면 예전 잔상(0.05초마다 hit)을 찍지 않는다');
 assert(/ezrealLolVfxTick\(this\)/.test(src), '애니메이션 이벤트를 매 프레임 확인한다');
 // 평타: 원거리 평타 투사체 직후 연결
-assert(/this\.championId === 'ezreal' && typeof this\._ezrealBasicAttackFx === 'function'\) this\._ezrealBasicAttackFx\(baProj, !!willCrit\)/.test(read('src/core/controller_combat.js')), '평타 탄·적중(치명타 포함) 연결');
+assert(/attackProjectileFx\(c, proj, crit\) \{ if \(typeof c\._ezrealBasicAttackFx === 'function'\) c\._ezrealBasicAttackFx\(proj, crit\)/.test(read('src/champions/ezreal.js')) && /ah\.attackProjectileFx\(this, baProj, !!willCrit\)/.test(read('src/core/controller_combat.js')), '평타 탄·적중(치명타 포함) 연결');
 // 투사체: 숨긴 화살의 기본 적중 섬광을 끌 수 있다
 const ps = read('src/core/projectile_system.js');
 assert((ps.match(/if \(!proj\.quietHit\)/g) || []).length === 2, '투사체 quietHit - 직선·유도 적중 모두 기본 섬광을 끈다');
 // 런타임: 투사체를 따라가다 사라지면 멈춘다
 const rt = read('src/champions/ezreal_lol_vfx.js');
 assert(/at === 'proj'/.test(rt) && /sys\.stop\(false\)/.test(rt), "런타임 'proj' - 투사체를 따라가고 끝나면 멈춘다");
-assert(/ezrealLolFx\(c, name, 'bone', \{ bone \}\)/.test(rt), '애니메이션 이벤트는 원작 뼈에 붙는다');
+assert(/ezrealLolFx\(c, name, handR \? 'hand' : 'bone', \{ bone: handR \? 'l_gauntlet' : bone \}\)/.test(rt) && /at === 'hand'/.test(rt), '애니메이션 이벤트는 원작 뼈에 붙는다(213차: R 활은 왼손 장갑 위치 + 조준 방향)');
 // 빌드 목록·온라인 복제
 const man = read('src/build_manifest.json');
 assert(man.indexOf('src/champions/ezreal_lol_vfx.js') > man.indexOf('src/champions/ezreal.js'), '빌드 목록에 ezreal_lol_vfx.js(ezreal.js 뒤)');

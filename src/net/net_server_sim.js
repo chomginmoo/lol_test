@@ -130,6 +130,7 @@ function _netSimOnMessage(st, pid, d) {
       if (p.cmdTimes.length >= 60) return;
       p.cmdTimes.push(now);
       if (Number.isInteger(d.s) && d.s > p.ack) p.ack = d.s;
+      _netNoteViewLag(p, d, now);
       withCombatActor(bot, () => { try { gameSession._apply(bot, cmd); } catch (e) { console.error('[SIM] 명령 처리 오류', cmd, e); } });
     }
   }
@@ -175,6 +176,7 @@ async function _netSimStartMatch(st) {
     _netSimTeardown(st);
     const first = list.find((p) => p.team === 'BLUE') || list[0], h0 = first.hello || { champ: first.pick.champ || 'garen', spells: first.pick.spells, rune: null };
     // 첫 플레이어의 챔피언 = 이 페이지의 controller. 불러온 뒤 게임을 처음 상태로(같은 챔피언으로 다시 세워진다).
+    if (typeof window !== 'undefined') window.__matchMode = true; // 217차: 실전 시작 규칙(스킬 0·포인트 3)
     await _netLoadChampion(h0.champ, h0.spells, h0.rune);
     await _netResetGameAndWait();
     if (netState !== st) return;
@@ -187,7 +189,7 @@ async function _netSimStartMatch(st) {
       let c;
       if (p === first) {
         c = controller;
-        c.team = p.team; c.root.position.copy(pos); c.targetPos = null; c.currentTarget = null;
+        c.team = p.team; if (typeof applyMatchStart === 'function') applyMatchStart(c); c.root.position.copy(pos); c.targetPos = null; c.currentTarget = null;
         if (h.rune && typeof runeSetPage === 'function') runeSetPage(c, h.rune);
       } else {
         let champ = h.champ; if (!CHAMPION_MODEL_LIBRARY.some(([k]) => k === champ)) champ = 'garen';
@@ -212,7 +214,7 @@ async function _netSimStartMatch(st) {
 }
 function _netSimWelcome(st, p, resume) {
   return {
-    k: 'welcome', resume, dedicated: true, hostName: st.name, youId: entityId(p.remote), youTeam: p.team, youChamp: p.remote.championId, gt: _netRound(getTurretGameTimeSec()),
+    k: 'welcome', resume, map: GAME_MAP_ID, dedicated: true, hostName: st.name, youId: entityId(p.remote), youTeam: p.team, youChamp: p.remote.championId, gt: _netRound(getTurretGameTimeSec()),
     players: _netSimPlayers(st).filter((q) => q.remote).map((q) => ({ id: entityId(q.remote), champ: q.remote.championId, team: q.team, name: q.name, me: q === p ? 1 : 0 })),
     structs: _netStructures().map(([k, s]) => ({ id: entityId(s), k, tm: _netTeamCode(s.team), ty: s.type || null, x: _netRound(getWorldPosition(s).x), z: _netRound(getWorldPosition(s).z) })),
   };
@@ -294,10 +296,12 @@ function _netSimBoot() {
   const t0 = __gcRealNow();
   // 처음 열린 페이지에는 아직 챔피언이 없다(로비에서 고르기 전) - 미리 하나 불러 둔다(첫 판 준비가 빨라진다)
   if (!(typeof controller !== 'undefined' && controller) && typeof loadChampionFromLibrary === 'function') { try { loadChampionFromLibrary('garen'); } catch (e) { /* 판 시작 때 다시 */ } }
+  const spare = q.get('spare') === '1'; // 221차: 미리 띄워 둔 예비 페이지 - 게임만 불러 두고, 방이 생기면 서버가 __netSimAttach로 붙인다
   const wait = () => {
     if (typeof spawnEnemyBot === 'function' && typeof turrets !== 'undefined' && turrets.length) {
       _netWorkerTickerStart();
-      netSimStart(ws, code, key, size).catch((e) => console.error('[SIM] 서버 연결 실패', e));
+      window.__netSimReady = true;
+      if (!spare) netSimStart(ws, code, key, size).catch((e) => console.error('[SIM] 서버 연결 실패', e));
       return;
     }
     if (__gcRealNow() - t0 > 120000) { console.error('[SIM] 게임을 불러오지 못했습니다'); return; }
@@ -305,4 +309,10 @@ function _netSimBoot() {
   };
   wait();
 }
-if (typeof window !== 'undefined') { window.netSimStart = netSimStart; if (window.__netSimMode) { if (document.readyState === 'complete') _netSimBoot(); else window.addEventListener('load', _netSimBoot); } }
+// 221차: 예비 페이지를 방에 붙인다(game_server.js가 page.evaluate로 부른다). 게임이 다 뜬 뒤에만 true.
+function netSimAttach(ws, code, key, size) {
+  if (!window.__netSimReady) return false;
+  netSimStart(ws, code, key, size).catch((e) => console.error('[SIM] 서버 연결 실패', e));
+  return true;
+}
+if (typeof window !== 'undefined') { window.netSimStart = netSimStart; window.__netSimAttach = netSimAttach; if (window.__netSimMode) { if (document.readyState === 'complete') _netSimBoot(); else window.addEventListener('load', _netSimBoot); } }

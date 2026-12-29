@@ -1,3 +1,5 @@
+// 241차: 원작 형식 이펙트(yasuo_lol_vfx.js) - 데이터를 읽었으면 true(예전 단순 이펙트는 건너뛴다)
+const _yasuoLol = (c, name, at, opts) => typeof yasuoLolPlay === 'function' && yasuoLolPlay(c, name, at, opts);
 // Extracted from CharacterController: _yasuoLevelValue
 CharacterController.prototype._yasuoLevelValue = function(arr, lvl) {  return arr[Math.max(1, Math.min(arr.length, lvl)) - 1];
 };
@@ -82,6 +84,7 @@ CharacterController.prototype._yasuoApplyQHit = function(target, { tornado=false
     // 아이템 적중 시 효과·공격 시 효과를 적용한다(주문검 발동은 제외). 예전엔 전혀 적용되지 않았다.
     if ((first || circle) && typeof itemOnBasicAttackHit === 'function' && target.hp > 0) itemOnBasicAttackHit(this, target, crit, { fromAbility: true });
     if (tornado) applyStatus(target, { id:'yasuoQKnockup', type:'KNOCKUP', duration:q.knockupDuration, value:1 });
+    _yasuoLol(this, tornado ? 'Yasuo_Base_Q_wind_hit_tar' : 'Yasuo_Base_Q_hit_tar', 'unit', { unit: target });
     return raw;
 
 };
@@ -120,7 +123,9 @@ CharacterController.prototype._yasuoStartQ3Tornado = function(dir) {
     // 0으로 돌려서, 비행 중(약 1초)에 Q를 다시 쓰면 회오리가 또 나갔다.
     this._yasuo.qStacks = 0;
     if (typeof window !== 'undefined' && window.yasuoSetQStacks) window.yasuoSetQStacks(0);
-    vfx.spawn('q', origin.clone().addScaledVector(forward, 1.2), forward, { tornado: true, size: 1.25 });
+    // 241차: 원작 회오리(Q_wind_mis)가 판정과 같은 속도(1200)·거리(1100)로 날아간다
+    if (!_yasuoLol(this, 'Yasuo_Base_Q_wind_mis', 'path', { position: origin, dir: forward, length: this._yasuo.qTornadoTravel.maxDist, speed: this._yasuo.qTornadoTravel.speed }))
+      vfx.spawn('q', origin.clone().addScaledVector(forward, 1.2), forward, { tornado: true, size: 1.25 });
 };
 
 // Extracted from CharacterController: _yasuoTickQ3Tornado
@@ -192,6 +197,7 @@ CharacterController.prototype._yasuoCastQ = function(mouseWorldPoint, free=false
       this._yasuoQHitConsumed = false;
       this.playFirstAvailable(['Spell1_Dash'], { loop: THREE.LoopOnce, fade: 0.03, clampWhenFinished: true });
       this._yasuo.eqPending = { tornado: stackBefore >= 2, stackBefore, dir: dir.clone() };
+      _yasuoLol(this, 'Yasuo_Base_EQ_SwordGlow', 'unit', { height: 100, stopAfter: 0.4 });
       if (!free) this.cooldowns.Q = abilityHasteCooldown(this, this._yasuoQCooldown());
       return;
     }
@@ -209,6 +215,7 @@ CharacterController.prototype._yasuoCastQ = function(mouseWorldPoint, free=false
         this._yasuoStartQ3Tornado(dir);
         return;
       }
+      _yasuoLol(this, stackBefore === 1 ? 'Yasuo_Base_Q_windstrike_02' : 'Yasuo_Base_Q_WindStrike', 'fixed', { position: this.root.position.clone(), dir }); // 241차: 원작 찌르기(1타·2타)
       const unique = this._yasuoFindQTargets(dir, q.range);
       this._yasuoQCritRoll = Math.random() < (this.stats.critChance || 0);
       for (const t of unique) this._yasuoApplyQHit(t, { tornado:false, circle:false });
@@ -261,6 +268,10 @@ CharacterController.prototype._yasuoCreateWindwall = function(dir,width) {
     // 현재 위치라 야스오를 따라다녔다(projectile_system.js가 origin을 읽음).
     const w = this._champData().W;
     this._yasuo.windwall={dir:dir.clone(),origin:this.root.position.clone(),width:lolRangeToWorld(width),expiresAt:performance.now()+(w.duration||4)*1000,createdAt:performance.now()};
+    // 241차: 원작 바람 장막(레벨별 W_windwall1~5, 적 화면은 w_windwall_enemy_01~05 - yasuo_lol_vfx.js가 보는 사람 기준으로 고른다)
+    const wl = Math.max(1, Math.min(5, Number(this.skillLevels.W) || 1));
+    _yasuoLol(this, 'Yasuo_Base_W_windwall_activate', 'unit');
+    _yasuoLol(this, '#wall' + wl, 'wall', { position: this.root.position.clone(), dir: dir.clone(), duration: w.duration || 4 });
 
 };
 
@@ -286,6 +297,7 @@ CharacterController.prototype._yasuoApplyEDashDamage = function() {
         rawDamage: raw, damageType: DAMAGE_TYPE.MAGICAL,
         isCritical: false, critMultiplier: 1, source: this
       });
+      _yasuoLol(this, 'Yasuo_Base_E_dash_hit', 'unit', { unit: target });
     }
 
     if (key != null) {
@@ -409,6 +421,12 @@ CharacterController.prototype._yasuoCastE = function(mouseWorldPoint, free=false
     this.playFirstAvailable(['Spell3'], {
       loop: THREE.LoopOnce, fade: 0.03, clampWhenFinished: true
     });
+    // 241차: 원작 돌진(잔상·바람)과 대상 표식 고리(같은 대상 재사용 대기 10~6초 동안, 레벨별 E_timer1~5)
+    _yasuoLol(this, 'Yasuo_Base_E_Dash', 'unit', { stopAfter: this._yasuo.eDashDuration });
+    // 243차: 원작 Yasuo_Base_Q3_Indicator_Ring(배율 38 = 반지름 약 215 - EQ 원형 범위). 돌진 중 Q를 쓸 수 있으면 조종하는 사람에게만 보인다.
+    if (typeof controller !== 'undefined' && controller === this && typeof yasuoLolFx === 'function' && this.skillLevels && this.skillLevels.Q > 0 && !((this.cooldowns && this.cooldowns.Q) > this._yasuo.eDashDuration))
+      yasuoLolFx(this, 'Yasuo_Base_Q3_Indicator_Ring', 'unit', { stopAfter: this._yasuo.eDashDuration });
+    _yasuoLol(this, 'Yasuo_base_E_timer' + Math.max(1, Math.min(5, Number(lvl) || 1)), 'unit', { unit: target, stopAfter: this._yasuoLevelValue(e.targetCooldown, lvl) });
 
     // Independent completion timer: only finishes the dash state after the actual
     // dash duration. Q can overlay its animation without canceling this timer.
@@ -453,6 +471,7 @@ CharacterController.prototype._yasuoCastR = function(free=false) {
     // Move Yasuo to the anchor first, then arrange every airborne target in
     // front of him. They remain individual units; only their positions are
     // repositioned for the R strike.
+    const rStartPos = this.root.position.clone(); // 242차: R_dash 투사체 출발점(순간 이동 전 자리)
     const yasuoPos = anchorPos.clone();
     yasuoPos.y = this.root.position.y; // 27차: 대상의 공중 높이를 복사하지 않는다(예전엔 야스오도 그 높이에 떠 있었다)
     this.root.position.copy(yasuoPos);
@@ -497,6 +516,16 @@ CharacterController.prototype._yasuoCastR = function(free=false) {
       if (target._yasuoAirborne) target._yasuoAirborne.hold = true;
     });
 
+    // 241차: 원작 R - 순간 이동 잔상, 칼 빛(몸 덧칠), 대상마다 타격·착지
+    // 242차: 원작 yasuo.bin - YasuoR_TeleportVFX_Mis·YasuoRKnockUpComboVFX의 mMissileEffectKey가 Yasuo_R_dash다.
+    // 즉 R_dash는 몸에 붙는 것이 아니라 순간 이동 전 자리에서 대상마다 날아가는 투사체(FixedSpeedMovement 2000, 높이 100).
+    for (const t of targets) {
+      const tp = getWorldPosition(t); if (!tp) continue;
+      const d = new THREE.Vector3(tp.x - rStartPos.x, 0, tp.z - rStartPos.z), len = d.length();
+      if (len < 1e-4) continue;
+      _yasuoLol(this, 'Yasuo_Base_R_dash', 'path', { position: rStartPos, dir: d.normalize(), length: len, speed: lolRangeToWorld(2000), height: 100 });
+    }
+    _yasuoLol(this, 'Yasuo_Base_R_SwordGlow', 'model', { stopAfter: dur });
     this.currentActionKey='yasuoR';
     this.currentPhase='ACTIVE';
     this.setState(STATE.R_CAST);
@@ -544,7 +573,10 @@ CharacterController.prototype._yasuoCastR = function(free=false) {
         this._yasuo.rArmorBuffUntil=performance.now()+r.buffDuration*1000;
         this._yasuo.rTarget=anchor;
 
-        vfx.spawn('r', center.clone());
+        if (_yasuoLol(this, 'Yasuo_base_R_slash_cas', 'fixed', { position: this.root.position.clone(), dir })) {
+          targets.forEach((t) => { if (t && t.hp > 0) _yasuoLol(this, 'Yasuo_Base_R_impact_tar', 'unit', { unit: t }); });
+          this._champTimeout(() => targets.forEach((t) => { const tp = t && getWorldPosition(t); if (tp) _yasuoLol(this, 'Yasuo_Base_R_land_tar', 'fixed', { position: tp.clone().setY(this.root.position.y), dir }); }), Math.max(0.1, dur * 0.9) * 1000);
+        } else vfx.spawn('r', center.clone());
       }
     });
 
@@ -593,15 +625,15 @@ CharacterController.prototype._yasuoTick = function(dt) {
     // 극심한 렉으로 이어짐). 이제 명시적으로 championId==='yasuo'일 때만
     // 본문을 실행한다.
     if (this.championId !== 'yasuo' || !this._yasuo) return;
+    if (typeof yasuoLolVfxUpdate === 'function') yasuoLolVfxUpdate(this); // 241차: 원작 형식 이펙트(애니메이션 이벤트·Q3 준비·기류)
     // E 질풍검 돌진: Spell3 재생과 동시에 실제 월드 좌표를 연속 보간한다.
     if (this._yasuo.eDashStart && this._yasuo.eDashEnd && this._yasuo.eDashDuration > 0) {
       this._yasuo.eDashElapsed = Math.min(
         this._yasuo.eDashDuration,
         this._yasuo.eDashElapsed + Math.max(0, dt)
       );
-      const t = THREE.MathUtils.smoothstep(
-        this._yasuo.eDashElapsed / this._yasuo.eDashDuration, 0, 1
-      );
+      // 241차: 원작 돌진은 등속(속도 750 + 이동 속도 60%)이다. 예전 smoothstep은 처음·끝이 느리고 가운데가 빨랐다.
+      const t = this._yasuo.eDashElapsed / this._yasuo.eDashDuration;
       this.root.position.lerpVectors(this._yasuo.eDashStart, this._yasuo.eDashEnd, t);
       // 대상 위치를 지나는 순간(돌진 방향 투영 거리 기준) 피해를 준다.
       const tg = this._yasuo.eDashTarget;
@@ -637,6 +669,7 @@ CharacterController.prototype._yasuoOnTakeDamage = function(source) {
     if (!source || !(source.isChampion || source.isMonster || source.championId)) return; // 31차: 출처를 모르는 피해(예전 미니언 공격 등)로는 발동하지 않는다
     const amt = this._yasuoShieldAmount() * getShieldReceivedMultiplier(this);
     addShield(this, 'yasuoPassive', amt, this._champData().passive.shieldDurationSec || 1);
+    _yasuoLol(this, 'Yasuo_Base_Passive_Burst', 'unit');
     this._yasuo.flow = 0;
     updateBars(this);
 };
@@ -646,7 +679,8 @@ CharacterController.prototype._yasuoResolveEQ = function(eq) {
     const q = this._champData().Q;
     const unique = this._yasuoFindQTargets(eq.dir, q.range, q.circleRadius);
     // 27차: EQ 원형 베기 범위를 잠깐 보여 준다(예전엔 표시가 없어 EQ가 됐는지 알기 어려웠다).
-    if (typeof vfx.groundShockwave === 'function') vfx.groundShockwave(this.root.position, lolRangeToWorld(q.circleRadius), eq.tornado ? 0xc8f2ff : 0x8fe3ff, 0.35);
+    const lolEq = _yasuoLol(this, eq.tornado ? 'Yasuo_Base_EQ3_cas' : 'Yasuo_Base_EQ_cas', 'fixed', { position: this.root.position.clone(), dir: eq.dir }); // 241차: 원작 원형 베기(EQ3는 회오리)
+    if (!lolEq && typeof vfx.groundShockwave === 'function') vfx.groundShockwave(this.root.position, lolRangeToWorld(q.circleRadius), eq.tornado ? 0xc8f2ff : 0x8fe3ff, 0.35);
     this._yasuoQHitConsumed = false;
     this._yasuoQCritRoll = Math.random() < (this.stats.critChance || 0);
     for (const t of unique) this._yasuoApplyQHit(t, { tornado: eq.tornado, circle: true });
@@ -656,7 +690,7 @@ CharacterController.prototype._yasuoResolveEQ = function(eq) {
       this._yasuo.qStackExpiresAt = performance.now() + q.stackDuration * 1000;
     } else if (eq.tornado) this._yasuo.qStacks = 0;
     if (typeof window !== 'undefined' && window.yasuoSetQStacks) window.yasuoSetQStacks(this._yasuo.qStacks);
-    if (eq.tornado) vfx.spawn('q', this.root.position.clone(), eq.dir, { tornado: true, size: 1.25 });
+    if (eq.tornado && !lolEq) vfx.spawn('q', this.root.position.clone(), eq.dir, { tornado: true, size: 1.25 });
 };
 
 // Extracted from CharacterController: _yasuoPlayPostQMoveEntry
@@ -682,4 +716,62 @@ CharacterController.prototype._yasuoPlayPostQMoveEntry = function() {
 CharacterController.prototype._yasuoETargetLockLeft = function(target) {
   if (!this._yasuo || !target) return 0;
   return Math.max(0, ((this._yasuo.eTargetCooldowns.get(this._yasuoTargetKey(target)) || 0) - performance.now()) / 1000);
+};
+
+// ---------------- 195차: 공용 평타 파일(controller_combat.js)에서 옮겨 온 코드 ----------------
+// 공용 평타 흐름 안의 동작(controller_combat.js CHAMPION_ATTACK_HOOKS 설명 참고).
+CHAMPION_ATTACK_HOOKS.yasuo = {
+  // R 이후 15초: "치명타" 공격만 추가 방어력 일부 무시(예전엔 치명타가 아니어도 적용).
+  adjustAttackResult(c, result, willCrit) {
+    if (willCrit && c._yasuo.rArmorBuffUntil > performance.now()) result.bonusArmorIgnorePercent = c._champData().R.armorIgnoreBonusPercent;
+  },
+  // 241차: 원작 평타 적중(치명타는 BA_Crit_hit)
+  // 242차: 원작 yasuo.bin - YasuoBasicAttack/2/3/4의 mHitEffectKey가 BA_hit_tar_01~04, YasuoCritAttack/2/3/4가 BA_Crit_hit_01~04다.
+  // 즉 적중 이펙트 번호는 실제로 휘두른 평타 동작(Attack1~4) 번호를 따른다(치명타도 같은 순서 - CRIT_PRESERVES_SEQUENCE).
+  onAttackSwingStart(c, { key }) { const m = /^attack([1-4])$/.exec(key || ''); c._yasuoLolBaN = m ? +m[1] : 1; },
+  onHit(c, target, ctx) {
+    const n = c._yasuoLolBaN || 1;
+    _yasuoLol(c, ctx && ctx.isCritical ? 'Yasuo_Base_BA_Crit_hit_0' + n : 'Yasuo_base_BA_hit_tar_0' + n, 'unit', { unit: target });
+  },
+};
+
+// 196차: 캐릭터 본체(character_controller.js) 안의 야스오 동작(CHAMPION_CONTROLLER_HOOKS 설명 참고).
+CHAMPION_CONTROLLER_HOOKS.yasuo = {
+  setupAfterStats(c) {
+    c._yasuo.lastMovePosition = c.root.position.clone(); c.mp = 0;
+    c._applyPassiveCritDamage();
+  },
+  setupFinal(c) { c.mp = 0; }, // 기력(이동 누적 보호막)은 0에서 시작
+  adjustCrit(c) { c._applyIntentCrit(); },
+  // 기본 이동은 항상 Run1_Raw. Q 직후의 Run1_IN_Raw는 _yasuoPlayPostQMoveEntry()가 한 번 재생하는 동안만 임시 클립으로
+  // 등록되므로 일반 이동 로직이 IN 모션을 반복하지 않는다.
+  moveClips(c) {
+    return (c._locoHaste && typeof c._hasteMoveClipName === 'function' && c._hasteMoveClipName()) ? [c._hasteMoveClipName(), 'Run1_Raw'] : ['Run1_Raw'];
+  },
+  update(c, dt) { c._yasuoTick(dt); },
+  // 197차: 사망·피격·귀환 처리(controller_lifecycle.js)에서 옮겨 왔다.
+  recallInterruptIdleClips() { return ['Idle1_Raw']; }, // 귀환 중 맞아서 대기로 돌아갈 때
+  // 버그 수정(치명적 - 평타 시 멈춤, 예전): 이 호출은 원래 _onBasicAttackHit()(자신이 적을 때렸을 때)에 없는 actualHpLoss를
+  // 참조하는 채로 잘못 들어가 있어, 평타를 맞힐 때마다 ReferenceError로 야스오가 그 자리에서 멈췄다. 패시브(낭인의 길 -
+  // 기류 최대치에서 피격 시 보호막)는 "피해를 입었을 때"라 실제로 피해를 받는 지점(takeDamage)에서 부른다.
+  onTakeDamage(c, actualHpLoss, source) { if (actualHpLoss > 0) c._yasuoOnTakeDamage(source); },
+  // 행동이 끝나 이동·대기로 돌아갈 때: Q 직후 이동이면 Run1_IN_Raw를 한 번, 아니면 Run1_Raw / Idle1_Raw(없으면 공용 동작).
+  playLocomotion(c, moving) {
+    if (moving) {
+      if (c._yasuoPlayPostQMoveEntry()) return true;
+      if (!c.findAnimation('Run1_Raw')) return false;
+      c.playFirstAvailable(['Run1_Raw'], { loop: THREE.LoopRepeat, fade: 0.12 });
+      return true;
+    }
+    if (!c.findAnimation('Idle1_Raw')) return false;
+    c.playFirstAvailable(['Idle1_Raw'], { loop: THREE.LoopRepeat, fade: 0.2 });
+    return true;
+  },
+};
+
+// ---------------- 200차: 행동 데이터(action_timing.js buildActionData)에서 옮겨 온 클립 선택 ----------------
+CHAMPION_ACTION_DATA_HOOKS.yasuo = {
+  attackClips(resolver) { return ['Attack1', 'Attack2', 'Attack3', 'Attack4'].filter((n) => resolver.clipByName(n)); },
+  // 정지 모션은 사용자가 지정한 Idle1_Raw(요청 9: Idle1_IN_Raw는 절대 일반 Idle로 쓰지 않는다).
+  adjust(data, resolver) { if (resolver.clipByName('Idle1_Raw')) data.idle = { clips: ['Idle1_Raw'] }; },
 };

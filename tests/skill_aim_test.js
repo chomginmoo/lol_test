@@ -27,8 +27,8 @@ let now = 1000;
 const ctx = vm.createContext({ console, performance: { now: () => now }, THREE: { Vector3: Vec3, MathUtils: { degToRad: (d) => d * Math.PI / 180 } }, localStorage: { getItem: () => null, setItem() {} } });
 const src = ['src/core/00_global_constants.js', 'src/champions/champion_data.js', 'src/rendering/skill_aim_system.js']
   .map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
-vm.runInContext(src + '\nthis.CD = CHAMPION_DATA; this.computeSkillAim = computeSkillAim; this.skillAimIsInstant = skillAimIsInstant; this.SKILL_AIM = SKILL_AIM; this.W = lolRangeToWorld; this.BASE_UNIT = BASE_UNIT;', ctx);
-const { CD, computeSkillAim, skillAimIsInstant, SKILL_AIM, W } = ctx;
+vm.runInContext(src + '\nthis.CD = CHAMPION_DATA; this.computeSkillAim = computeSkillAim; this.skillAimIsInstant = skillAimIsInstant; this.SKILL_AIM = SKILL_AIM; this.skillAimHolds = skillAimHolds; this.W = lolRangeToWorld; this.BASE_UNIT = BASE_UNIT;', ctx);
+const { CD, computeSkillAim, skillAimIsInstant, SKILL_AIM, W, skillAimHolds } = ctx;
 
 function champ(id, extra = {}) {
   return Object.assign({ championId: id, root: { position: new Vec3(0, 0, 0), quaternion: {} }, skillLevels: { Q: 1, W: 1, E: 1, R: 1 },
@@ -81,7 +81,7 @@ for (const id of Object.keys(CD)) {
   const y1 = computeSkillAim(champ('yasuo', { _yasuo: { qStacks: 0 } }), 'Q', at(300));
   const y3 = computeSkillAim(champ('yasuo', { _yasuo: { qStacks: 2 } }), 'Q', at(300));
   assert(near(y1.segments[0].len, W(450)) && near(y1.segments[0].width, W(80)), '야스오 Q 1·2타 450 x 80(75차: PC 위키 Edge range 450)');
-  assert(near(y3.segments[0].len, W(1150)) && near(y3.segments[0].width, W(180)), '야스오 Q 3타 회오리 1150 x 180');
+  assert(near(y3.segments[0].len, W(1100)) && near(y3.segments[0].width, W(180)), '야스오 Q 3타 회오리 1100 x 180(게임 데이터 TornadoRange)');
   const yo = computeSkillAim(champ('yone', { _yone: { qStacks: 2 } }), 'Q', at(300));
   assert(yo.segments.length === 2 && near(yo.segments[0].len, W(450)) && near(yo.segments[0].width, W(200)) && near(yo.segments[1].len, W(600)) && near(yo.segments[1].width, W(160)), '요네 Q 강화: 450 x 200 + 600 x 160(120차: 돌풍 전체 1050 - 위키)');
 }
@@ -97,6 +97,12 @@ assert(near(computeSkillAim(champ('leesin'), 'Q', at(300)).segments[0].width, W(
   const len = (ms) => computeSkillAim(champ('varus', { _varus: { qCharge: { startedAt: now - ms } } }), 'Q', at(300)).segments[0].len;
   assert(near(len(0), W(895)) && near(len(750), W(1245)) && near(len(3000), W(1595)), '바루스 Q 충전 사거리 895 → 1595 (1.5초)');
   assert(computeSkillAim(champ('varus', { _varus: { qCharge: null } }), 'Q', at(300)).charging === false, '바루스 Q 충전 아님이면 charging=false');
+  // 228차: 원작 VarusQ 조준(varus.bin mTargeterDefinitions) - 사거리 원 1000 → 1600(1.5초), 최대 자리 어두운 원, 최대 길이 어두운 직선
+  const q = (ms) => computeSkillAim(champ('varus', { _varus: { qCharge: { startedAt: now - ms } } }), 'Q', at(300));
+  assert(near(q(0).ringWorld, W(1000)) && near(q(750).ringWorld, W(1300)) && near(q(3000).ringWorld, W(1600)), '바루스 Q: 사거리 원 1000 → 1600');
+  assert(near(q(0).ringMaxWorld, W(1600)) && near(q(0).ghost.len, W(1595)), '바루스 Q: 처음부터 최대 사거리 어두운 원(1600)과 최대 길이 어두운 직선(1595)');
+  const e = computeSkillAim(champ('varus'), 'E', at(2000));
+  assert(SKILL_AIM.varus.E.holdAim && near(e.center.z, W(925)) && near(e.radiusWorld, W(300)), '바루스 E: 누르는 동안 조준(holdAim), 범위 원은 최대 사거리 925로 당김');
 }
 // 11) 즉시 시전: 자기 강화는 항상, 재시전 창은 그 동안만.
 {
@@ -109,4 +115,47 @@ assert(near(computeSkillAim(champ('leesin'), 'Q', at(300)).segments[0].width, W(
 // 12) 초가스 R 사거리는 포식 중첩에 따라 늘어난다(175 + 2.5 x 중첩).
 assert(near(computeSkillAim(champ('chogath', { _chogath: { predationStacks: 4 } }), 'R', at(100)).rangeWorld, W(185)), '초가스 R 사거리 175 + 2.5x4');
 
+// 13) 205차: 올라프 Q는 원하는 거리로 던진다 - 그리는 길이 = 실제로 떨어지는 거리(olaf.js olafQLandDistLol: 최소 425, +50, 최대 1000),
+//     끝에 떨어질 때 판정 원(100). 206차: 최대 사거리 원은 띄우지 않는다
+{
+  const olafSrc = fs.readFileSync(path.join(ROOT, 'src/champions/olaf.js'), 'utf8');
+  const fnSrc = olafSrc.match(/function olafQLandDistLol\([\s\S]*?\n\}/)[0];
+  vm.runInContext(fnSrc + '\nthis.olafQLandDistLol = olafQLandDistLol;', ctx);
+  const len = (lol) => computeSkillAim(champ('olaf'), 'Q', at(lol)).segments[0].len;
+  assert(near(len(200), W(425)), '올라프 Q: 425보다 가까우면 425');
+  assert(near(len(600), W(650)), '올라프 Q: 600을 가리키면 650(+50)');
+  assert(near(len(980), W(1000)) && near(len(3000), W(1000)), '올라프 Q: 최대 1000');
+  const a = computeSkillAim(champ('olaf'), 'Q', at(600));
+  assert(a.type === 'lineToPoint' && near(a.segments[0].width, W(180)) && !a.showRange, '올라프 Q: 폭 180 직선, 최대 사거리(1000) 원은 없음(원작)');
+  assert(near(a.center.z, W(650)) && near(a.radiusWorld, W(100)), '올라프 Q: 떨어지는 자리에 반경 100 원');
+  assert(near(a.ringWorld, W(650)) && near(computeSkillAim(champ('olaf'), 'Q', at(200)).ringWorld, W(425)), '올라프 Q: 사거리 원은 지금 던질 거리(650·425)에');
+  assert(!skillAimIsInstant(champ('olaf'), 'Q', true), '올라프 Q: 키를 누르면 조준 표시(즉시 시전 아님)');
+}
+
+// 229차: 지점 지정 스킬은 시전 방식과 상관없이 누르는 동안 사거리 원 + 범위, 떼면 시전. 직선 스킬샷·즉시 스킬은 아니다.
+{
+  const holds = [['mordekaiser', 'E'], ['lux', 'E'], ['gwen', 'E'], ['aatrox', 'E'], ['rammus', 'R'], ['olaf', 'Q'], ['chogath', 'Q'], ['vex', 'E'], ['ezreal', 'E'], ['ahri', 'R'], ['varus', 'E'], ['ashe', 'E'], ['diana', 'Q']];
+  assert(holds.every(([id, s]) => skillAimHolds(SKILL_AIM[id][s], 'quick')), '지점 지정 스킬 13개(260차 다이애나 Q 포함)는 빠른 시전에서도 누르는 동안 조준(떼면 시전)');
+  const all = []; for (const id in SKILL_AIM) for (const s in SKILL_AIM[id]) if (skillAimHolds(SKILL_AIM[id][s], 'quick')) all.push(id + s);
+  assert(all.length === holds.length, `빠른 시전에서 누르는 동안 조준 스킬 목록(${all.join(',')})`);
+  // 230차: 일반·표시기 방식에서는 원작에 조준 표시가 있는 스킬 전부(즉시·충전형 제외)
+  assert(['normal', 'indicator'].every((m) => skillAimHolds(SKILL_AIM.ezreal.Q, m) && skillAimHolds(SKILL_AIM.darius.E, m) && skillAimHolds(SKILL_AIM.garen.R, m) && skillAimHolds(SKILL_AIM.yasuo.W, m) && skillAimHolds(SKILL_AIM.darius.Q, m)),
+    '일반·표시기: 직선·부채꼴·대상 지정·벽·자기 중심 범위도 누르는 동안 표시');
+  assert(!skillAimHolds(SKILL_AIM.garen.Q, 'normal') && !skillAimHolds(SKILL_AIM.varus.Q, 'normal') && !skillAimHolds(SKILL_AIM.ezreal.Q, 'quick'), '즉시·충전형은 아님, 빠른 시전의 직선은 바로');
+}
+// 231차: 원작에 TargeterDefinitionRange/Aoe가 있는 자기 중심 스킬 - 누르는 동안 원(판정 반경), 봇·빠른 시전은 즉시
+{
+  const circ = [['garen', 'E', 325], ['renekton', 'Q', 400], ['nilah', 'R', 450], ['nautilus', 'E', 590], ['gwen', 'W', 480], ['aatrox', 'R', 600],
+    ['lissandra', 'W', 450], ['wukong', 'R', 315], ['blitzcrank', 'R', 600], ['leesin', 'E', 450], ['vex', 'W', 475], ['ahri', 'W', 600], ['shen', 'W', 350]];
+  for (const [id, s, r] of circ) {
+    const a = computeSkillAim(champ(id), s, at(300));
+    assert(a.type === 'selfCircle' && near(a.radiusWorld, W(r)) && skillAimHolds(SKILL_AIM[id][s], 'normal') && !skillAimHolds(SKILL_AIM[id][s], 'quick'), `${id} ${s}: 누르는 동안 반경 ${r} 원`);
+    assert(skillAimIsInstant(champ(id), s, false) && !skillAimIsInstant(champ(id), s, true), `${id} ${s}: 봇·판정은 즉시, 플레이어는 표시`);
+  }
+  const sh = computeSkillAim(champ('shen', { _shenBladePos: () => ({ x: 3, z: -2 }) }), 'W', at(300));
+  assert(sh.center && sh.center.x === 3 && sh.center.z === -2, '쉔 W: 원은 검 자리 중심');
+  assert(skillAimIsInstant(champ('leesin', { _leesin: { eMarkHits: [{}], eMarkExpiresAt: now + 1000 } }), 'E', true), '리 신 E 두 번째 시전은 표시 없이 바로');
+  const wk = computeSkillAim(champ('wukong', { stats: { attackRange: W(175) } }), 'Q', at(300));
+  assert(near(wk.radiusWorld, W(175 + 135)), '오공 Q: 평타 사거리 + Q 추가 사거리(1레벨 135)');
+}
 console.log(process.exitCode ? '\nSOME CHECKS FAILED' : `\nALL CHECKS PASSED (${pass})`);

@@ -27,9 +27,12 @@ function getExpRequired(level) { return EXP_BASE_REQUIRED + level * EXP_PER_LEVE
 // 요청 4/9: 여러 챔피언이 동시에 경험치를 받을 때 단순 N분의 1이 아니라
 // LoL 방식 공유 배율을 적용한다. 싱글플레이라 participants는 사실상 항상
 // [controller] 하나지만, 인원수 기반 구조라 아군이 늘어도 그대로 쓸 수 있다.
-function shareExperience(amount, participants) {
+// 258차: 협곡 미니언 경험치 나눔(V26.01) - 1~6명이 각자 100/65/43.3/32.5/26/21.7%.
+const SR_MINION_EXP_SHARE = { 1: 1.0, 2: 0.65, 3: 0.433, 4: 0.325, 5: 0.26, 6: 0.217 };
+function shareExperience(amount, participants, kind) {
   const n = participants ? participants.length : 0;
   if (n <= 0) return 0;
+  if (kind === 'minion' && GAME_MAP_ID === 'sr') return amount * SR_MINION_EXP_SHARE[Math.min(6, n)];
   const mult = EXP_SHARE_MULTIPLIER[n] != null ? EXP_SHARE_MULTIPLIER[n] : EXP_SHARE_MULTIPLIER[5];
   return amount * mult;
 }
@@ -72,6 +75,7 @@ function checkLevelUp(champion) {
 // 골드와는 완전히 독립 - rewardMinionKill과 이 함수는 서로 관여하지
 // 않는다, 요청 11-2). getMinionGoldValue와 대응하는 경험치 버전이다.
 function getMinionExpValue(minion) {
+  if (GAME_MAP_ID === 'sr' && typeof SR_MINION_STATS !== 'undefined' && SR_MINION_STATS[minion.type]) return SR_MINION_STATS[minion.type].xp; // 258차: 원작 expGivenOnDeath
   const d = MINION_STATS[minion.type];
   return (d && d.xp) || 0;
 }
@@ -89,14 +93,14 @@ function awardMinionExperience(minion) {
     const ally = typeof nilah._nilahNearestAlly === 'function' ? nilah._nilahNearestAlly(EXP_RANGE_LOL) : null;
     if (ally) {
       const participants = [nilah, ally];
-      const sharedEach = shareExperience(baseExp, participants);
+      const sharedEach = shareExperience(baseExp, participants, 'minion');
       const lost = Math.max(0, baseExp - sharedEach);
       for (const p of participants) gainExperience(p, applyExperienceModifiers(sharedEach, 'minion', p, null));
       gainExperience(nilah, lost * (CHAMPION_DATA.nilah.passive.xpLostCompensationPercent / 100));
       return;
     }
   }
-  const shared = shareExperience(baseExp, near);
+  const shared = shareExperience(baseExp, near, 'minion');
   for (const p of near) gainExperience(p, applyExperienceModifiers(shared, 'minion', p, null));
 }
 
@@ -171,7 +175,38 @@ let minionSimTime = 0;
 // 94차: 미니언 AI 시각(추격 포기 4초·도움 요청 3초·챔피언 공격 기록)도 게임 루프 시간으로 잰다 - 일시정지가 4초를 넘으면 풀릴 때 대상을 포기하던 문제.
 function minionAiNowMs() { return minionSimTime * 1000; }
 let pendingMinionSpawns = [];
+// 247차: 협곡 웨이브 구성(map11.bin BarracksConfig) - 종류별 일정표에서 지금 시각의 구간을 골라 웨이브 번호로 돌아가며 센다
+// (공성: 처음엔 [0,0,1] = 3웨이브마다, 14:00부터 2웨이브마다, 25:00부터 매 웨이브). 슈퍼: 그 라인의 상대 억제기가 깨졌으면
+// 깨진 억제기 수에 따라 [1,1,2]마리. 슈퍼가 나오는 라인엔 공성이 나오지 않는다(원작).
+function srWaveComposition(team, lane, waveIndex, gameTimeSec) {
+  const count = (unit) => {
+    const sch = SR_WAVE.units[unit].schedule; let cur = sch[0];
+    for (const s of sch) if (gameTimeSec >= s.from) cur = s;
+    return cur.counts[(waveIndex - 1) % cur.counts.length];
+  };
+  const enemy = team === 'RED' ? 'BLUE' : 'RED';
+  const down = inhibitorBuildings.filter((i) => i.team === enemy && i.destroyed).length;
+  const laneDown = inhibitorBuildings.some((i) => i.team === enemy && i.lane === lane && i.destroyed);
+  const per = SR_WAVE.units.super.perInhibitorDown;
+  const supers = laneDown ? per[Math.min(per.length, down) - 1] : 0;
+  const out = [];
+  for (let i = 0; i < supers; i++) out.push(MINION_TYPE.SUPER);
+  for (let i = 0; i < count('melee'); i++) out.push(MINION_TYPE.MELEE);
+  if (!supers) for (let i = 0; i < count('siege'); i++) out.push(MINION_TYPE.SIEGE);
+  for (let i = 0; i < count('caster'); i++) out.push(MINION_TYPE.CASTER);
+  return out;
+}
 function spawnMinionWave(team, gameTimeSec) {
+  if (GAME_MAP_ID === 'sr') {
+    const waveIndex = team === 'RED' ? ++redMinionWaveCounter : ++minionWaveCounter;
+    for (const lane of SR_LANES) {
+      const pos = getMinionSpawnPoint(team, lane);
+      srWaveComposition(team, lane, waveIndex, gameTimeSec).forEach((type, i) => {
+        pendingMinionSpawns.push({ at: minionSimTime + i * SR_WAVE.MinionSpawnIntervalSecs, type, pos: pos.clone(), gameTimeSec, team, laneOffset: 0, lane });
+      });
+    }
+    return;
+  }
   const waveIndex = team === 'RED' ? ++redMinionWaveCounter : ++minionWaveCounter;
   const spawnPoint = getMinionSpawnPoint(team);
   const waypoints = getMinionLaneWaypoints(team);
@@ -254,13 +289,14 @@ function drawMinionHealthBar(minion) {
   const ratio = THREE.MathUtils.clamp(minion.hp / minion.maxHp, 0, 1); // 요청 21-C
   const ally = isAllyOfPlayer(minion);
   if (hb._ally !== ally) { hb._ally = ally; hb.el.classList.toggle('ally', ally); hb.el.classList.toggle('enemy', !ally); }
-  const pct = `${(ratio * 100).toFixed(1)}%`;
+  const pct = `calc(var(--barw, 100%) * ${ratio.toFixed(4)})`; // 259차: 원작 바 칸 폭(--barw) 기준
   hb.fill.style.width = pct;
   // 잔상: 줄어들 때만 늦게 따라간다(회복은 즉시).
   if (ratio >= hb.lastRatio) hb.trail.style.transition = 'none';
   else hb.trail.style.transition = '';
   hb.trail.style.width = pct;
   hb.lastRatio = ratio;
+  if (hb.val) { const t = String(Math.max(0, Math.ceil(minion.hp))); if (hb.val.textContent !== t) hb.val.textContent = t; } // 259차: 원작 몬스터 바 현재 체력 숫자(IncludeMaxHealth false)
 }
 function updateMinionHealthBarVisibility(minion) {
   const hb = minion.healthBar;
@@ -279,13 +315,13 @@ function disposeMinionHealthBar(minion) {
   if (hb.el && hb.el.parentNode) hb.el.parentNode.removeChild(hb.el);
 }
 
-function createMinion(type, position, gameTimeSec, team = 'BLUE') {
+function createMinion(type, position, gameTimeSec, team = 'BLUE', lane = null) {
   const stats = getMinionStats(type, gameTimeSec);
   const assetKey = team.toLowerCase() + type[0].toUpperCase() + type.slice(1);
   const asset = minionBuildingAssets[assetKey];
   let group, body, mixer = null, actions = null, usingRealModel = false, modelHeight = null;
   if (asset) {
-    const inst = instantiateMinionBuildingAsset(assetKey, null, true, STRUCTURE_MINION_GLB_SCALE()); // 61차: 원작 크기(원본 × LoL 100, SkinScale 1)
+    const inst = instantiateMinionBuildingAsset(assetKey, null, true, STRUCTURE_MINION_GLB_SCALE(assetKey)); // 245차: 원작 크기(GLB ÷ 0.85 × LoL 100 × 원작 skinScale)
     modelHeight = inst.height;
     // 59차: inst.root(키를 맞춘 배율이 걸린 모델)를 회전 전용 자식으로 두고, 바깥 group에는 위치·공통 배율·체력바만
     // 준다. 예전엔 group = inst.root라 아래 group.scale(1.82)이 키 맞춤 배율을 덮어썼고, 방향 전환(lookAt)도 스킨 메시
@@ -338,7 +374,17 @@ function createMinion(type, position, gameTimeSec, team = 'BLUE') {
   };
   // 59차: 지금 자리보다 앞(상대 진영 쪽)에 있는 첫 웨이포인트부터 따라간다 - 넥서스 앞에서 나온 미니언이 넥서스 쪽(뒤)의
   // 첫 지점으로 되돌아가거나, 라인 중간에 만든 미니언이 자기 기지로 걸어가지 않게.
-  { const wps = getMinionLaneWaypoints(team), dir = team === 'RED' ? -1 : 1; let i = 0;
+  minion.lane = lane;
+  if (lane) { // 247차(협곡): 경로가 꺾여 z만으로는 앞뒤를 알 수 없다 - 가장 가까운 구간의 끝 웨이포인트부터
+    const wps = getMinionLaneWaypoints(team, lane); let best = Infinity, bi = 0;
+    for (let i = 0; i + 1 < wps.length; i++) {
+      const a = wps[i], b = wps[i + 1], vx = b.x - a.x, vz = b.z - a.z, l2 = vx * vx + vz * vz || 1;
+      const t = Math.max(0, Math.min(1, ((position.x - a.x) * vx + (position.z - a.z) * vz) / l2));
+      const d = Math.hypot(a.x + vx * t - position.x, a.z + vz * t - position.z);
+      if (d < best) { best = d; bi = i + 1; }
+    }
+    minion.waypointIndex = bi;
+  } else { const wps = getMinionLaneWaypoints(team), dir = team === 'RED' ? -1 : 1; let i = 0;
     while (i < wps.length && (wps[i].z - position.z) * dir < 0.5) i++;
     minion.waypointIndex = Math.min(i, Math.max(0, wps.length - 1)); }
   drawMinionHealthBar(minion); // 요청 23: 생성 즉시 풀피 상태로 그려둔다
@@ -463,6 +509,7 @@ function getMinionEnemyChampions(minion) {
   let n = 0;
   for (let i = 0; i < out.length; i++) { const c = out[i]; if (c && c.team && c.team !== minion.team) out[n++] = c; }
   out.length = n;
+  if (typeof wukongCloneUnits !== 'undefined' && wukongCloneUnits.length) for (const u of liveWukongClones()) if (u.team !== minion.team) out.push(u); // 192차: 오공 분신도 챔피언처럼 노린다
   return out;
 }
 function closestAcquirable(minion, candidates) {
@@ -483,7 +530,7 @@ function closestAcquirable(minion, candidates) {
 // 돌아간다(원작 추격 제한 - 예전엔 인식 범위 안에만 있으면 어디까지든 따라왔다).
 const MINION_CHASE_LEASH_LOL = 700;
 const MINION_LEASH_IGNORE_MS = 2000;
-function isChampionLike(u) { return !!(u && (u.isChampion || typeof u.championId === 'string')); }
+function isChampionLike(u) { return !!(u && (u.isChampion || u.isWukongClone || typeof u.championId === 'string')); }
 function minionTargetRank(minion, u, now) {
   if (!u) return 99;
   const cfh = minion._callForHelp;
@@ -777,7 +824,7 @@ function updateMinionMovement(minion, dt) {
     const tp = getWorldPosition(target);
     dirX = tp.x - minion.mesh.position.x; dirZ = tp.z - minion.mesh.position.z;
   } else {
-    const waypoints = getMinionLaneWaypoints(minion.team);
+    const waypoints = getMinionLaneWaypoints(minion.team, minion.lane);
     // 117차: 싸우다 적이 없어지면 원작처럼 그 자리에서 계속 전진한다. 예전엔 전투로 앞으로 나간 뒤에도 지나간 웨이포인트로
     // 되돌아가(뒤로 걸어가) 줄을 다시 맞췄다 → 지금 위치가 이미 지난 웨이포인트는 건너뛴다(구간 방향으로 투영해 앞이면 통과).
     minionSkipPassedWaypoints(minion, waypoints);
@@ -824,6 +871,7 @@ function updateMinionMovement(minion, dt) {
 // 있었지만, 챔피언을 상대로는 이 감소가 아예 빠져 있었다) - 그래서
 // 미니언에게 맞으면 원래 AD 그대로(100%)가 들어가고 있었다.
 const MINION_CHAMPION_DAMAGE_PERCENT = 0.60;
+const MINION_SIEGE_TURRET_DAMAGE_PERCENT = 0.84; // 259차: 위키 Siege minion "deal 84% damage against turrets"
 function updateMinionAttack(minion, dt) {
   if (minion.isDead) return;
   if (minion._graceAt && minionSimTime >= minion._graceAt) { // 118차: 죽음 유예가 끝남 → 처음 치명타를 준 미니언에게 죽는다
@@ -871,7 +919,9 @@ function updateMinionAttack(minion, dt) {
       // 쓰이게 된다). 미니언→포탑 피해는 그냥 미니언 자신의 AD를 일반
       // 물리 피해로 적용한다 - 포탑 쪽 방어(방패/이중갑옷/요새화)는
       // applyDamageToTurret()이 이미 전부 처리해준다.
-      applyDamageToTurret(target, structDmg, { isMinion: true, source: minion });
+      // 259차(위키 Siege minion): 공성 미니언은 포탑에만 60% 대신 84% 피해를 준다.
+      const turretDmg = minion.type === MINION_TYPE.SIEGE ? { ...dmg, rawDamage: dmg.rawDamage * MINION_SIEGE_TURRET_DAMAGE_PERCENT } : structDmg;
+      applyDamageToTurret(target, turretDmg, { isMinion: true, source: minion });
     } else if (target.isInhibitor) {
       // 요청 12절: 억제기 포탑이 전부 파괴되면 억제기를 공격한다.
       minion.hasAttackedStructure = true;
@@ -985,16 +1035,17 @@ function minionOnScreen(minion) {
   if (f !== _minionFrustumFrame) { _minionFrustumFrame = f; _minionFrustumMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _minionFrustum.setFromProjectionMatrix(_minionFrustumMat); }
   _minionSphere.center.copy(minion.mesh.position); return _minionFrustum.intersectsSphere(_minionSphere);
 }
-function updateDyingMinions(dt) { for (const m of dyingMinions) safeMixerUpdate(m.mixer, dt, `dyingMinion:${m.team}:${m.type}`); }
+function updateDyingMinions(dt) { if (NET_SIM_SKIP_VISUALS) return; for (const m of dyingMinions) safeMixerUpdate(m.mixer, dt, `dyingMinion:${m.team}:${m.type}`); }
 function updateMinionCombat(minion, dt) {
-  if (minion.mesh) minion.mesh.visible = true;
-  if (minion.mixer) {
+  // 209차: 시야가 숨긴 미니언(안개 속 적)은 다시 켜지 않는다 - 예전엔 매 프레임 켜서 안개 속 적 미니언이 몸째 보였다(시야는 바뀔 때만 숨긴다)
+  if (minion.mesh && !(typeof visionSystem !== 'undefined' && visionSystem && visionSystem.isRenderHidden && visionSystem.isRenderHidden(minion))) minion.mesh.visible = true;
+  if (minion.mixer && !NET_SIM_SKIP_VISUALS) {
     // 151차(최적화): 화면 밖 미니언은 애니메이션을 4프레임에 한 번(지난 시간을 모아서) 갱신한다 - 31마리 믹서 갱신이 미니언 시간의 절반이었다
     minion._animAcc = (minion._animAcc || 0) + dt;
     const onScreen = minionOnScreen(minion);
     if (onScreen || minion._animAcc >= 0.066 * 2 || !(minion._animSkip = ((minion._animSkip || 0) + 1) % 4)) { safeMixerUpdate(minion.mixer, minion._animAcc, `minion:${minion.team}:${minion.type}`); minion._animAcc = 0; }
   }
-  updateMinionHealthBarVisibility(minion); // 요청 21-F/21-G: 거리/사망에 따라 표시 여부·투명도 갱신
+  if (!NET_SIM_SKIP_VISUALS) updateMinionHealthBarVisibility(minion); // 요청 21-F/21-G: 거리/사망에 따라 표시 여부·투명도 갱신
   // 버그 수정(운명의 재 발화를 추가하며 발견): tickStatusEffects()(DOT 틱 +
   // CC 만료 처리)가 지금까지 플레이어/더미에만 호출되고 미니언에는 한
   // 번도 호출된 적이 없었다 - 미니언에 DOT를 걸어도(다리우스 출혈이
@@ -1034,6 +1085,7 @@ function updateMinionCombat(minion, dt) {
 // 사라지고 골드/경험치를 줘야 하므로(killMinion) 그 경로를 타면 안 된다.
 function applyDamageToMinion(minion, result, fromPlayer = false) {
   if (!minion || minion.isDead) return 0;
+  if (!fromPlayer && typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealAttacker && result) visionSystem.revealAttacker(result.source, minion, result); // 283차: 미니언·포탑끼리의 공격도
   // 90차(QA): 플레이어 피해가 아닌데 공격자가 비어 있으면(구조물·환경 피해) 플레이어로 대체되지 않게 한다 - 대체되면 플레이어의
   // 피해 증폭 아이템·탈진 같은 상태가 그 피해에 붙었다(예: 우물 고정 피해 1000 → 쇼진 1200, 탈진 650).
   if (!fromPlayer && result && !result.source) result = { ...result, source: { isStructure: true } };
@@ -1045,7 +1097,11 @@ function applyDamageToMinion(minion, result, fromPlayer = false) {
   if (fromPlayer && result && result.isBasicAttack && (minion.type === 'siege' || minion.type === 'super')
       && champ && typeof isRangedAttacker === 'function' && !isRangedAttacker(champ)
       && typeof isAramRulesActive === 'function' && isAramRulesActive()) result = { ...result, rawDamage: (result.rawDamage || 0) * 1.2 };
-  const finalDmg = calculateDamage({ ...result, target: minion });
+  let finalDmg = calculateDamage({ ...result, target: minion });
+  if (!fromPlayer && result && result.source && result.source.isMinion && typeof srMinionPushingFactors === 'function') { // 259차: 미니언 밀기 버프(위키)
+    const pf = srMinionPushingFactors(result.source, minion, typeof getTurretGameTimeSec === 'function' ? getTurretGameTimeSec() : 0);
+    finalDmg = finalDmg * pf.damageMult / pf.damageDiv;
+  }
   minion._lastDamageTakenAmount = finalDmg;
   const hpBefore = minion.hp;
   minion.hp = Math.max(0, minion.hp - finalDmg);
@@ -1177,7 +1233,7 @@ function updateMinions(dt) {
     const due = pendingMinionSpawns.filter((p) => minionSimTime >= p.at);
     if (due.length) {
       pendingMinionSpawns = pendingMinionSpawns.filter((p) => minionSimTime < p.at);
-      for (const p of due) if (!gameEnded) { const m = createMinion(p.type, p.pos, p.gameTimeSec, p.team); m.laneOffset = p.laneOffset || 0; minions.push(m); }
+      for (const p of due) if (!gameEnded) { const m = createMinion(p.type, p.pos, p.gameTimeSec, p.team, p.lane || null); m.laneOffset = p.laneOffset || 0; minions.push(m); }
     }
   }
   const gameTimeSec = getTurretGameTimeSec();

@@ -84,6 +84,22 @@ const SKILL_TIMING_DATABASE = {
   lux: {
     R: { eventTime: 1, recovery: ENGINE_BUFFER, lockMove: true, lockAbility: true },
   },
+  // 185차: 올라프 GLB에도 Channel 클립이 있지만 R(라그나로크)은 즉시 시전(실제 시전은 olaf.js).
+  olaf: {
+    R: { eventTime: 0, recovery: ENGINE_BUFFER, lockMove: false, lockAbility: false },
+  },
+  // 181차: 리산드라 GLB에도 Channel 클립이 있지만 R(얼음 무덤)은 채널형이 아니다(실제 시전은 lissandra.js).
+  lissandra: {
+    R: { eventTime: 0.25, recovery: ENGINE_BUFFER, lockMove: true, lockAbility: true },
+  },
+  // 186차: 오공 GLB에도 Channel 클립이 있지만 R(회전격)은 채널형이 아니다(실제 시전은 wukong.js).
+  wukong: {
+    R: { eventTime: 0, recovery: ENGINE_BUFFER, lockMove: false, lockAbility: false },
+  },
+  // 260차: 다이애나 GLB에도 Channel·Channel_Wndup 클립이 있지만 R(달빛 낙하)은 0.25초 시전이다(실제 시전은 diana.js).
+  diana: {
+    R: { eventTime: 0.25, recovery: ENGINE_BUFFER, lockMove: true, lockAbility: true },
+  },
   // 105차: 쉔 R은 3초 정신 집중 뒤 순간 이동 - shen.js가 직접 처리(GLB Channel 클립으로 채널을 추정하지 않게 등록).
   shen: {
     R: { eventTime: 0, recovery: ENGINE_BUFFER, lockMove: true, lockAbility: true },
@@ -134,8 +150,10 @@ function applySkillTimingDatabase(data, championId) {
 // 챔피언 크기 표(CHAMPION_UNIT_SIZE_LOL·getChampionUnitSize)는 00_global_constants.js에 있다(25차).
 // 모델 크기 배율(GLB 원본 크기에 곱함) = 원작 크기(GLB × 100 × skinScale, LoL 단위)를 월드로 바꾼 값.
 // 예전엔 챔피언별로 눈대중 배율(가렌 1.37, 마스터 이 1.66, 다리우스 1.10, 세트 1.14, 나머지 1.0)이었다.
+// 244차: GLB는 원작 × 0.85 / 100으로 내보내져 있다(glbScale) - 나눠서 원작 크기로 되돌린다.
 function resolveModelScaleMultiplier(championId) {
-  return getChampionUnitSize(championId).skinScale * lolRangeToWorld(100);
+  const u = getChampionUnitSize(championId);
+  return u.skinScale * lolRangeToWorld(100) / (u.glbScale || GLB_EXPORT_SCALE);
 }
 
 // 파일명/노드명 등에서 이 표를 찾으면 championAbilityDatabase의 키로 정규화한다.
@@ -154,6 +172,10 @@ const CHAMPION_ALIASES = {
   'aatrox':'aatrox', '아트록스':'aatrox', 'ornn':'ornn', '오른':'ornn', // 126차
  
   'blitzcrank':'blitzcrank', '블리츠크랭크':'blitzcrank',
+  'lissandra':'lissandra', '리산드라':'lissandra',
+  'olaf':'olaf', '올라프':'olaf', // 185차 // 181차
+  'wukong':'wukong', '오공':'wukong', 'monkeyking':'wukong', // 186차
+  'diana':'diana', '다이애나':'diana', // 260차
   'leesin':'leesin', '리신':'leesin',
   'masteryi':'masteryi', '마스터이':'masteryi',
   'mel':'mel', '멜':'mel',
