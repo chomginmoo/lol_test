@@ -15,7 +15,7 @@ const fn = src.slice(src.indexOf('function parseSrGeo(buf) {'), src.indexOf('let
 const ctx = { DataView, Uint8Array, Uint16Array, Uint32Array, Float32Array, TextDecoder, JSON, String, Error };
 vm.createContext(ctx); vm.runInContext(fn + '\nthis.parse = parseSrGeo;', ctx);
 const dir = path.join(root, 'assets/maps/summoners_rift/geo');
-const b = fs.readFileSync(path.join(dir, 'sr_geo.bin'));
+const b = require('zlib').gunzipSync(fs.readFileSync(path.join(dir, 'sr_geo.bin.gz')));
 const groups = ctx.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
 const tris = groups.reduce((s, g) => s + g.ni / 3, 0);
 assert(groups.length > 100 && tris > 240000, `묶음 ${groups.length}, 삼각형 ${tris}`);
@@ -25,13 +25,13 @@ assert(groups.some((g) => /dragonpit/.test(g.tex)) && groups.some((g) => /grnd_t
 assert(!groups.some((g) => /sru_brush|\/srs\//.test(g.tex) || g.brush), '지형 파일에는 풀이 없다(풀은 sr_geo_brush.bin)');
 // 252차: 풀(VertexDeform) 따로, 원작 풀 색 지도·안개 덮개, 바닥 높이 격자, 맵 배치 이펙트
 {
-  const bb = fs.readFileSync(path.join(dir, 'sr_geo_brush.bin'));
+  const bb = require('zlib').gunzipSync(fs.readFileSync(path.join(dir, 'sr_geo_brush.bin.gz')));
   const bg = ctx.parse(bb.buffer.slice(bb.byteOffset, bb.byteOffset + bb.length));
   const btri = bg.reduce((s, g) => s + g.ni / 3, 0);
   assert(bg.length >= 1 && bg.every((g) => g.brush && g.tex === 'sru_brush' && (g.layers & 1)) && btri > 300000, `풀 메시 ${btri} 삼각형(원작 sru_brush, 레이어 ${bg.map((g) => g.layers)})`);
   // 257차: 원작 레이어별 풀 - 불 협곡(비트 1)에서는 레이어 125·253 풀이 사라진다
   assert(bg.some((g) => !(g.layers & 2)), '불 협곡에서 사라지는 풀 묶음(원작 레이어)');
-  const rb = fs.readFileSync(path.join(dir, 'sr_geo_rift.bin'));
+  const rb = require('zlib').gunzipSync(fs.readFileSync(path.join(dir, 'sr_geo_rift.bin.gz')));
   const rg = ctx.parse(rb.buffer.slice(rb.byteOffset, rb.byteOffset + rb.length));
   assert(rg.length > 30 && rg.every((g) => !(g.layers & 1) && (g.layers & 0x7e)), `원소 협곡 지형 묶음 ${rg.length}개(기본 비트 없음)`);
   assert(rg.some((g) => g.layers & 2) && rg.some((g) => g.layers & 4) && rg.some((g) => g.layers & 8), '불·대지·바다 협곡 메시');
@@ -59,3 +59,7 @@ assert(ymax < 700, `용 둥지 벽 최고 높이 ${ymax.toFixed(0)} < 700(원작
 const near = (g, x, z) => { for (let i = 0; i < g.nv; i++) if (Math.abs(g.pos[i * 3] - x) < 300 && Math.abs(g.pos[i * 3 + 2] - z) < 300) return Math.abs(g.pos[i * 3 + 1]) < 1; return true; };
 assert(groups.filter((g) => g.ground).every((g) => near(g, 7400, 7400) && near(g, 9866, 4414)), '미드·용 둥지 바닥 y=0');
 console.log(`sr_original_geo_test: ${pass} 통과`);
+
+// 282차: 지형 메시는 gzip(.bin.gz)으로만 둔다 - 압축 없는 .bin은 없어야 한다(GitHub Pages가 .bin을 압축하지 않아 로딩이 느렸다)
+assert(['sr_geo', 'sr_geo_brush', 'sr_geo_rift'].every((n) => fs.existsSync(path.join(dir, n + '.bin.gz')) && !fs.existsSync(path.join(dir, n + '.bin'))), '지형 메시는 .bin.gz로만 있다');
+assert(/DecompressionStream\('gzip'\)/.test(src) && /srFetchGeoBin\('sr_geo_rift\.bin'\)/.test(src), '브라우저가 받은 gzip을 풀어 쓴다(원소 협곡 지형도)');

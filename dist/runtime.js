@@ -7799,6 +7799,20 @@ function parseSrGeo(buf) {
     uv: deq(new Uint16Array(buf, base + g.uvOff, g.nv * 2), 2, g.uMin, g.uStep),
     idx: g.idx32 ? new Uint32Array(buf, base + g.idxOff, g.ni) : new Uint16Array(buf, base + g.idxOff, g.ni) }));
 }
+// 282차: 지형 메시 파일은 gzip으로 묶어 둔다(.bin.gz, 19.6MB → 8.6MB). GitHub Pages가 .bin을 압축하지 않고 보내 협곡 로딩이 오래 걸렸다.
+//   받은 바이트가 gzip(1f 8b)이면 브라우저 내장 DecompressionStream으로 푼다. 서버가 이미 풀어 보냈으면(Content-Encoding) 그대로 쓴다.
+function srFetchGeoBin(file) {
+  // 282차: index.html 머리의 미리 받기(__srGeoPrefetch)가 있으면 그것을 한 번 쓴다(실패했으면 다시 받는다)
+  const pre = typeof window !== 'undefined' && window.__srGeoPrefetch && window.__srGeoPrefetch[file];
+  if (pre) delete window.__srGeoPrefetch[file];
+  const again = () => fetch(SR_GEO_DIR + file + '.gz').then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+  return (pre ? pre.catch(again) : again()).then((buf) => {
+    const u = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+    if (!(u[0] === 0x1f && u[1] === 0x8b)) return buf;
+    if (typeof DecompressionStream !== 'function') throw new Error('이 브라우저는 gzip 풀기(DecompressionStream)를 지원하지 않습니다');
+    return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  });
+}
 let srOriginalGeometry = null; // { group, meshes, loaded }
 function loadSrOriginalGeometry(mapGroup, fogU, fogHook, onLoaded, onBrushLoaded) {
   if (typeof fetch !== 'function' || typeof document === 'undefined') return;
@@ -7836,7 +7850,7 @@ function loadSrOriginalGeometry(mapGroup, fogU, fogHook, onLoaded, onBrushLoaded
     srGeoShared.overlay = tl.load(SR_GEO_DIR + 'fogofwaroverlay.png'); srGeoShared.grassTint = tl.load(SR_GEO_DIR + 'grasstint_srx.png');
     srGeoShared.overlay.flipY = false; srGeoShared.grassTint.flipY = false; // 그림 맨 위 줄 = 북쪽(v = 1 - z/14850)
   }
-  const get = (f) => fetch(SR_GEO_DIR + f).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+  const get = srFetchGeoBin;
   get('sr_geo.bin').then((buf) => {
     addGroups(parseSrGeo(buf));
     mapGroup.add(holder); srOriginalGeometry.loaded = true;
@@ -7864,7 +7878,7 @@ function srRiftShiftLoadGeo() {
   const o = srOriginalGeometry;
   if (!o || !o.addGroups || o.riftLoaded || o.riftLoading || typeof fetch !== 'function') return;
   o.riftLoading = true;
-  fetch(SR_GEO_DIR + 'sr_geo_rift.bin').then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+  srFetchGeoBin('sr_geo_rift.bin')
     .then((b) => { const before = o.meshes.length; o.addGroups(parseSrGeo(b)); o.riftLoaded = true; srRiftShiftApplyMeshes(o.meshes.slice(before)); })
     .catch((e) => console.warn('[SR] 원소 협곡 지형을 받지 못했다', e && e.message));
 }

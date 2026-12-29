@@ -130,7 +130,9 @@ function writeGeo(groups, file) {
   // 풀은 따로(지형을 먼저 그리고 풀은 뒤이어 받는다)
   for (const [file, gs] of [['sr_geo.bin', groups.filter((g) => !g.brush && !g.rift)], ['sr_geo_brush.bin', groups.filter((g) => g.brush && !g.rift)], ['sr_geo_rift.bin', groups.filter((g) => g.rift)]]) {
     writeGeo(gs, path.join(OUT, file));
-    console.log(file, '묶음', gs.length, '삼각형', gs.reduce((s, g) => s + g.idx.length / 3, 0), '바이트', fs.statSync(path.join(OUT, file)).size);
+    // 282차: gzip으로 묶어 둔다(GitHub Pages가 .bin을 압축하지 않고 보낸다) - 게임은 srFetchGeoBin으로 풀어 쓴다
+    fs.writeFileSync(path.join(OUT, file + '.gz'), require('zlib').gzipSync(fs.readFileSync(path.join(OUT, file)), { level: 9 })); fs.unlinkSync(path.join(OUT, file));
+    console.log(file + '.gz', '묶음', gs.length, '삼각형', gs.reduce((s, g) => s + g.idx.length / 3, 0), '바이트', fs.statSync(path.join(OUT, file + '.gz')).size);
   }
 
   // 4) 텍스처: CommunityDragon .png → webp(최대 TEX_MAX px). 바닥 그림은 249차 sr_ground를 쓰지 않고 원작 메시 UV 그대로 각 타일을 쓴다.
