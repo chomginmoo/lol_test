@@ -342,7 +342,8 @@ function applyMatchStart(ctrl) {
   if (!ctrl) return;
   if (typeof dummy !== 'undefined' && dummy && typeof removeDummyVisual === 'function') { removeDummyVisual(dummy); dummy = null; }
   if (typeof clearPlacedDummies === 'function') clearPlacedDummies();
-  if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && ctrl.champLevel < 3) { ctrl.champLevel = 3; ctrl.currentExp = 0; ctrl.recomputeStats(); ctrl.hp = ctrl.maxHp; ctrl.mp = ctrl.maxMp; }
+  // 281차: 3레벨 시작은 칼바람만(협곡은 1레벨)
+  if (isHowlingAbyssMatch() && ctrl.champLevel < 3) { ctrl.champLevel = 3; ctrl.currentExp = 0; ctrl.recomputeStats(); ctrl.hp = ctrl.maxHp; ctrl.mp = ctrl.maxMp; }
   ctrl.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; ctrl.skillPoints = ctrl.champLevel || 1;
   if (typeof getTeamSpawnPosition === 'function' && ctrl.root) { ctrl.root.position.copy(getTeamSpawnPosition(ctrl.team || PLAYER_TEAM)); ctrl.targetPos = null; if (typeof snapCameraTo === 'function') snapCameraTo(ctrl.root.position); }
   if (typeof updateBars === 'function') updateBars(ctrl);
@@ -395,6 +396,11 @@ const WORLD_DISTANCE_SCALE = (ATTACK_RANGE / 175) * 0.25 * 1.10; // 표시/실�
 function lolRangeToWorld(lolRange) { return (lolRange || 0) * WORLD_DISTANCE_SCALE; }
 // 247차: 맵 선택 - 주소 ?map=sr 이면 소환사의 협곡(src/world/summoners_rift.js), 아니면 칼바람 나락. 로비 "맵" 선택이 주소를 바꿔 다시 연다.
 const GAME_MAP_ID = (() => { try { return new URLSearchParams(location.search).get('map') === 'sr' ? 'sr' : 'ha'; } catch (e) { return 'ha'; } })();
+// 281차: 칼바람 나락 실전인가 - 구조물을 세웠고 맵이 협곡이 아니다. 예전엔 "구조물을 세웠는가"만 보아서 소환사의 협곡(247차)에도
+//   칼바람 규칙(3레벨 시작·챔피언 보정·칼바람 오라·부활 시간)이 걸렸다. 구조물이 없는 연습 공간은 칼바람 실전이 아니다.
+function isHowlingAbyssMatch() {
+  return typeof howlingAbyssStructuresSpawned !== 'undefined' && !!howlingAbyssStructuresSpawned && GAME_MAP_ID !== 'sr';
+}
 // 역변환 - 디버그 패널 등에서 "지금 이 월드 거리가 LoL 기준 몇 유닛인지" 표시할 때 사용.
 function worldDistanceToLol(worldDistance) { return (worldDistance || 0) / WORLD_DISTANCE_SCALE; }
 
@@ -601,10 +607,27 @@ const STATE = {
 
 const Q_COOLDOWN = 4, W_COOLDOWN = 8, E_COOLDOWN = 6, R_COOLDOWN = 20;
 const Q_MANA = 15, W_MANA = 20, E_MANA = 15, R_MANA = 50;
-const RECALL_DURATION = 4.0;
+const RECALL_DURATION = 8.0; // 281차: PC 위키 Recall - 8초 정신 집중(예전 4초는 강화된 귀환 값). 칼바람에는 귀환이 없어 협곡·연습 공간에서만 쓴다
 const RESPAWN_WAIT = 3.0; // (레벨 표가 없을 때의 기본값)
 // 83차: 칼바람 나락 부활 대기 시간은 레벨로만 정해진다(PC 위키 Death/ARAM - 3레벨 11초 … 18레벨 40초).
 const ARAM_DEATH_TIMER_BY_LEVEL = [0, 10, 10, 11, 13, 15, 17, 19, 21, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40];
+// 281차: 소환사의 협곡 부활 대기(PC 위키 Death) - 기본 대기(BRW) 레벨별 + 15분부터 시간 증가 계수(TIF, 30초마다 오르고 최대 50%).
+//   전체 = BRW × (1 + TIF). TIF: 15~30분 30초마다 0.425%, 30~45분 0.30%, 45분부터 1.45%.
+const SR_DEATH_BRW_BY_LEVEL = [0, 10, 10, 12, 12, 14, 16, 20, 25, 28, 32.5, 35, 37.5, 40, 42.5, 45, 47.5, 50, 52.5];
+function srDeathTimeIncreaseFactor(gameSec) {
+  const m = (gameSec || 0) / 60;
+  let pct;
+  if (m < 15) pct = 0;
+  else if (m < 30) pct = Math.ceil(2 * (m - 15)) * 0.425;
+  else if (m < 45) pct = 12.75 + Math.ceil(2 * (m - 30)) * 0.30;
+  else pct = 21.75 + Math.ceil(2 * (m - 45)) * 1.45;
+  return Math.min(50, pct) / 100;
+}
+function getDeathTimerSec(level, gameSec) {
+  const lv = Math.max(1, Math.min(18, level || 1));
+  if (GAME_MAP_ID === 'sr') return SR_DEATH_BRW_BY_LEVEL[lv] * (1 + srDeathTimeIncreaseFactor(gameSec));
+  return ARAM_DEATH_TIMER_BY_LEVEL[lv] || RESPAWN_WAIT;
+}
 const E_COMBO_WINDOW = 1.2;
 // 커스텀(사용자 정의 다중 애니메이션 시퀀스) Q/W/E/R용 비용/데미지 테이블.
 // 슬롯 이름으로만 조회하는 범용 테이블이라 어떤 챔피언에도 동일하게 적용된다.
@@ -4109,7 +4132,7 @@ const ARAM_BALANCE = {
   chogath: { dmgTaken: 0.10 },
 };
 // 칼바람 규칙(밸런스 보정·원거리 감소·남에게 주는 치유 50%)은 칼바람 맵이 깔렸을 때만 적용한다.
-function isAramRulesActive() { return typeof howlingAbyssStructuresSpawned !== 'undefined' && !!howlingAbyssStructuresSpawned; }
+function isAramRulesActive() { return typeof isHowlingAbyssMatch === 'function' ? isHowlingAbyssMatch() : typeof howlingAbyssStructuresSpawned !== 'undefined' && !!howlingAbyssStructuresSpawned; } // 281차: 협곡은 아니다
 // 178차: 세트 W 수치 - 칼바람 나락이면 원작 ARAM 전용 값(투지 상한·투지 비례 피해)을 덮어쓴다
 function settWStats(w) { return w && w.aram && isAramRulesActive() ? Object.assign({}, w, w.aram) : w; }
 function getAramBalance(unit) {
@@ -21758,7 +21781,7 @@ CharacterController.prototype._die = function() {
     if (typeof rewardChampionKill === 'function') rewardChampionKill(this); // 95차: 처치·어시스트 골드·경험치
     vfx.spawn('death', this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0)));
     this.playFirstAvailable(this.actionData.death.clips, { loop:THREE.LoopOnce, fade:0.1, clampWhenFinished:true });
-    const waitSec = (typeof ARAM_DEATH_TIMER_BY_LEVEL !== 'undefined' && ARAM_DEATH_TIMER_BY_LEVEL[this.champLevel]) || RESPAWN_WAIT; // 83차: 레벨별 부활 시간
+    const waitSec = typeof getDeathTimerSec === 'function' ? getDeathTimerSec(this.champLevel, typeof getTurretGameTimeSec === 'function' ? getTurretGameTimeSec() : 0) : ((typeof ARAM_DEATH_TIMER_BY_LEVEL !== 'undefined' && ARAM_DEATH_TIMER_BY_LEVEL[this.champLevel]) || RESPAWN_WAIT); // 83차: 레벨별 부활 시간, 281차: 협곡은 협곡 표·시간 증가
     this._respawnAt = performance.now() + waitSec * 1000;
     const t = setTimeout(() => this._respawn(), waitSec * 1000);
     this._pendingTimeouts.push(t);
@@ -45232,8 +45255,7 @@ const BASE_ZONE_RADIUS = BASE_UNIT * 22;
 // 279차: 기지(우물)에서 회복하고 귀환할 수 있는 맵인가 - 칼바람 나락만 안 된다(원작). 예전엔 "구조물을 세웠는가"로 판정해서
 //   소환사의 협곡(247차, 같은 구조물 깃발을 쓴다)에서도 우물 회복·귀환이 꺼져 있었다. 구조물이 없는 연습 공간은 예전처럼 회복한다.
 function mapHasFountainHeal() {
-  const aramStructures = typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned;
-  return !aramStructures || (typeof howlingAbyssMap !== 'undefined' && !!howlingAbyssMap && howlingAbyssMap.id === 'sr');
+  return !isHowlingAbyssMatch(); // 281차: 칼바람 실전 판정을 하나로
 }
 function getTeamWell(team) { return turrets.find((t) => t.type === TURRET_TYPE.NEXUS_WELL && t.team === team); }
 // 요청("미니언은 넥서스에서 소환되게 해줘") - 스폰 지점 계산에 쓴다.
@@ -59730,7 +59752,7 @@ async function bootstrapChampion(gltf, fileName) {
   if (typeof spawnHowlingAbyssStructures === 'function') spawnHowlingAbyssStructures();
   if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && typeof grantStartingGold === 'function') grantStartingGold(controller); // 62차: 칼바람 시작 골드 1400
   // 83차: 칼바람 나락은 3레벨로 시작한다(원작). 스킬은 이 연습장 규칙대로 Q/W/E/R 모두 1랭크가 이미 있어(테스트 편의) 추가 스킬 포인트는 주지 않는다.
-  if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && controller.champLevel < 3) {
+  if (isHowlingAbyssMatch() && controller.champLevel < 3) { // 281차: 칼바람만(협곡은 1레벨)
     controller.champLevel = 3; controller.currentExp = 0;
     controller.recomputeStats(); controller.hp = controller.maxHp; controller.mp = controller.maxMp;
     updateBars(controller); if (typeof updateExpUI === 'function') updateExpUI(controller);
@@ -62074,7 +62096,7 @@ function _buildEnemyBot(gltf, championId, opts) {
 }
 // 게임 시작 상태(칼바람: 3레벨·1400골드, 상대 분수) - 처음 만들 때와 게임 초기화 때.
 function _botResetForGame(bot, opts = {}) {
-  const level = opts.level || ((typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned) ? 3 : bot.champLevel || 1);
+  const level = opts.level || (isHowlingAbyssMatch() ? 3 : (GAME_MAP_ID === 'sr' && howlingAbyssStructuresSpawned) ? 1 : bot.champLevel || 1); // 281차: 협곡은 1레벨
   bot.champLevel = Math.max(1, Math.min(18, level)); bot.currentExp = 0; bot.skillPoints = 0;
   if (typeof isMatchMode === 'function' && isMatchMode()) { bot.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; bot.skillPoints = bot.champLevel; if (bot.brain && bot.brain._spendSkillPoints) bot.brain._spendSkillPoints(); } // 117차: 플레이어와 같은 시작 규칙
   bot.items = []; bot.gold = 0; bot._startingGoldGiven = false; bot.score = { kills: 0, deaths: 0, assists: 0, cs: 0 }; bot._bounty = 0;

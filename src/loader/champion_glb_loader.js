@@ -392,7 +392,7 @@ async function bootstrapChampion(gltf, fileName) {
   if (typeof spawnHowlingAbyssStructures === 'function') spawnHowlingAbyssStructures();
   if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && typeof grantStartingGold === 'function') grantStartingGold(controller); // 62차: 칼바람 시작 골드 1400
   // 83차: 칼바람 나락은 3레벨로 시작한다(원작). 스킬은 이 연습장 규칙대로 Q/W/E/R 모두 1랭크가 이미 있어(테스트 편의) 추가 스킬 포인트는 주지 않는다.
-  if (typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned && controller.champLevel < 3) {
+  if (isHowlingAbyssMatch() && controller.champLevel < 3) { // 281차: 칼바람만(협곡은 1레벨)
     controller.champLevel = 3; controller.currentExp = 0;
     controller.recomputeStats(); controller.hp = controller.maxHp; controller.mp = controller.maxMp;
     updateBars(controller); if (typeof updateExpUI === 'function') updateExpUI(controller);

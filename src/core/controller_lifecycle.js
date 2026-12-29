@@ -137,7 +137,7 @@ CharacterController.prototype._die = function() {
     if (typeof rewardChampionKill === 'function') rewardChampionKill(this); // 95차: 처치·어시스트 골드·경험치
     vfx.spawn('death', this.root.position.clone().add(new THREE.Vector3(0, BASE_UNIT * 0.6, 0)));
     this.playFirstAvailable(this.actionData.death.clips, { loop:THREE.LoopOnce, fade:0.1, clampWhenFinished:true });
-    const waitSec = (typeof ARAM_DEATH_TIMER_BY_LEVEL !== 'undefined' && ARAM_DEATH_TIMER_BY_LEVEL[this.champLevel]) || RESPAWN_WAIT; // 83차: 레벨별 부활 시간
+    const waitSec = typeof getDeathTimerSec === 'function' ? getDeathTimerSec(this.champLevel, typeof getTurretGameTimeSec === 'function' ? getTurretGameTimeSec() : 0) : ((typeof ARAM_DEATH_TIMER_BY_LEVEL !== 'undefined' && ARAM_DEATH_TIMER_BY_LEVEL[this.champLevel]) || RESPAWN_WAIT); // 83차: 레벨별 부활 시간, 281차: 협곡은 협곡 표·시간 증가
     this._respawnAt = performance.now() + waitSec * 1000;
     const t = setTimeout(() => this._respawn(), waitSec * 1000);
     this._pendingTimeouts.push(t);

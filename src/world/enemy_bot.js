@@ -78,7 +78,7 @@ function _buildEnemyBot(gltf, championId, opts) {
 }
 // 게임 시작 상태(칼바람: 3레벨·1400골드, 상대 분수) - 처음 만들 때와 게임 초기화 때.
 function _botResetForGame(bot, opts = {}) {
-  const level = opts.level || ((typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned) ? 3 : bot.champLevel || 1);
+  const level = opts.level || (isHowlingAbyssMatch() ? 3 : (GAME_MAP_ID === 'sr' && howlingAbyssStructuresSpawned) ? 1 : bot.champLevel || 1); // 281차: 협곡은 1레벨
   bot.champLevel = Math.max(1, Math.min(18, level)); bot.currentExp = 0; bot.skillPoints = 0;
   if (typeof isMatchMode === 'function' && isMatchMode()) { bot.skillLevels = { Q: 0, W: 0, E: 0, R: 0 }; bot.skillPoints = bot.champLevel; if (bot.brain && bot.brain._spendSkillPoints) bot.brain._spendSkillPoints(); } // 117차: 플레이어와 같은 시작 규칙
   bot.items = []; bot.gold = 0; bot._startingGoldGiven = false; bot.score = { kills: 0, deaths: 0, assists: 0, cs: 0 }; bot._bounty = 0;

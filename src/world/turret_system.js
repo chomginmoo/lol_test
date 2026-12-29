@@ -914,8 +914,7 @@ const BASE_ZONE_RADIUS = BASE_UNIT * 22;
 // 279차: 기지(우물)에서 회복하고 귀환할 수 있는 맵인가 - 칼바람 나락만 안 된다(원작). 예전엔 "구조물을 세웠는가"로 판정해서
 //   소환사의 협곡(247차, 같은 구조물 깃발을 쓴다)에서도 우물 회복·귀환이 꺼져 있었다. 구조물이 없는 연습 공간은 예전처럼 회복한다.
 function mapHasFountainHeal() {
-  const aramStructures = typeof howlingAbyssStructuresSpawned !== 'undefined' && howlingAbyssStructuresSpawned;
-  return !aramStructures || (typeof howlingAbyssMap !== 'undefined' && !!howlingAbyssMap && howlingAbyssMap.id === 'sr');
+  return !isHowlingAbyssMatch(); // 281차: 칼바람 실전 판정을 하나로
 }
 function getTeamWell(team) { return turrets.find((t) => t.type === TURRET_TYPE.NEXUS_WELL && t.team === team); }
 // 요청("미니언은 넥서스에서 소환되게 해줘") - 스폰 지점 계산에 쓴다.
