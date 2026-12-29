@@ -31,10 +31,12 @@ const VISION_CONFIG = {
   fogOverlay: {
     enabled: true,
     textureSize: 256,
+    srTextureSize: 1024, // 283차
     darkness: 0.75,
     edgeSoftness: 0.4,
   },
 };
+const VISION_ATTACK_REVEAL = { radiusLol: 300, sec: 2 }; // 283차: PC 위키 Sight(예전 400·4.5초에서 줄어든 지금 값)
 const VISION_TEAM_BLUE = (typeof PLAYER_TEAM !== 'undefined') ? PLAYER_TEAM : 'BLUE';
 const VISION_TEAM_RED = (typeof ENEMY_TEAM !== 'undefined') ? ENEMY_TEAM : 'RED';
 
@@ -78,7 +80,9 @@ class VisionSystem {
   }
 
   _buildFogOverlay() {
-    const size = VISION_CONFIG.fogOverlay.textureSize;
+    // 283차: 협곡은 맵이 넓어 256칸이면 한 칸이 원작 거리 약 126(와드 시야 반지름 900이 7칸)이라 시야 경계·벽 그림자가 뭉개져
+    //   원작 화면과 모양이 달랐다. 협곡에서는 1024칸(한 칸 약 32)으로 그린다.
+    const size = (typeof GAME_MAP_ID !== 'undefined' && GAME_MAP_ID === 'sr') ? VISION_CONFIG.fogOverlay.srTextureSize : VISION_CONFIG.fogOverlay.textureSize;
     const canvas = document.createElement('canvas');
     canvas.width = size; canvas.height = size;
     this._fogCanvas = canvas;
@@ -108,6 +112,28 @@ class VisionSystem {
       position: position.clone(), lolRadius, team, revealsBrush: !!(opts && opts.revealsBrush),
       expiresAt: performance.now() + durationSec * 1000,
     });
+  }
+
+  // 283차: 공격자 드러내기(PC 위키 Sight - Standard sight): 안개 속에서 상대 유닛에게 기본 공격(대상 지정 스킬 포함)을 하면
+  //   공격자 둘레 300이 상대 팀에게 공격이 끝난 뒤 2초 동안 보인다. 공격자를 따라다니고, 다시 때리면 2초가 새로 시작된다.
+  //   (범위: 기본 공격과 targeted 표시가 있는 피해만 - 스킬마다 "대상 지정"인지 표시가 없어 다른 스킬은 넣지 않았다.)
+  revealAttacker(source, target, result) {
+    if (!this.enabled || !source || !target || !result || !(result.isBasicAttack || result.targeted)) return false;
+    const st = source.team, tt = target.team;
+    if ((st !== VISION_TEAM_BLUE && st !== VISION_TEAM_RED) || (tt !== VISION_TEAM_BLUE && tt !== VISION_TEAM_RED) || st === tt) return false;
+    if (source.isStructure) return false;
+    const pos = source.root && source.root.isObject3D ? source.root.position : source.mesh ? source.mesh.position : null;
+    if (!pos) return false;
+    this._attackReveal = this._attackReveal || new Map();
+    if (this._attackReveal.size > 64) { const t = performance.now(); for (const [k, v] of this._attackReveal) if (v.expiresAt <= t) this._attackReveal.delete(k); }
+    const key = source, now = performance.now();
+    let s = this._attackReveal.get(key);
+    if (s && s.team === tt && s.expiresAt > now) { s.expiresAt = now + VISION_ATTACK_REVEAL.sec * 1000; return true; }
+    if (this.isVisibleTo(tt, source)) return false; // 이미 보이는 공격자(안개 밖)는 드러낼 것이 없다
+    s = { position: pos, lolRadius: VISION_ATTACK_REVEAL.radiusLol, team: tt, revealsBrush: false, expiresAt: now + VISION_ATTACK_REVEAL.sec * 1000, attackReveal: true };
+    this._attackReveal.set(key, s);
+    this.temporarySources.push(s);
+    return true;
   }
 
   // 부쉬 규칙(PC 위키 Brush): 부쉬 안의 대상은 같은 부쉬 안의 공급원이나 부쉬를 드러내는 시야로만 보인다.

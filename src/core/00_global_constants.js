@@ -308,6 +308,14 @@ const STATE = {
 
 const Q_COOLDOWN = 4, W_COOLDOWN = 8, E_COOLDOWN = 6, R_COOLDOWN = 20;
 const Q_MANA = 15, W_MANA = 20, E_MANA = 15, R_MANA = 50;
+const RECALL_CAST_TIME = 0.5; // 283차: PC 위키 Recall - 정신 집중 전 시전 시간 0.5초
+const RECALL_EMPOWERED_DURATION = 4.0; // 283차: 강화된 귀환(내셔 남작의 손길이 있으면) 4초
+// 283차: 이번 귀환에 걸리는 시간(시전 + 정신 집중). 남작 버프(rift_systems.js _rift.baron)가 있으면 강화된 귀환.
+function recallTotalSec(c) {
+  const h = c && c._rift, now = typeof riftNow === 'function' ? riftNow() : 0;
+  const empowered = !!(h && h.baron && h.baron.until > now);
+  return RECALL_CAST_TIME + (empowered ? RECALL_EMPOWERED_DURATION : RECALL_DURATION);
+}
 const RECALL_DURATION = 8.0; // 281차: PC 위키 Recall - 8초 정신 집중(예전 4초는 강화된 귀환 값). 칼바람에는 귀환이 없어 협곡·연습 공간에서만 쓴다
 const RESPAWN_WAIT = 3.0; // (레벨 표가 없을 때의 기본값)
 // 83차: 칼바람 나락 부활 대기 시간은 레벨로만 정해진다(PC 위키 Death/ARAM - 3레벨 11초 … 18레벨 40초).
@@ -781,6 +789,7 @@ function canDamageStructuresWith(result) {
 }
 function applyDamage(target, result) {
   if (!target) return 0;
+  if (typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealAttacker && result) visionSystem.revealAttacker(result.source, target, result); // 283차: 안개 속 공격자 드러내기
   if (target.isJunglePlant) return 0; // 254차: 식물은 스킬·피해를 받지 않는다(Special_UntargetableBySpells) - 기본 공격만 junglePlantHit()
   if (target.isWard) return 0; // 32차: 와드는 스킬 피해를 받지 않는다 - 기본 공격만 wardSystem.hitWard()로 체력 1씩(원작)
   // 요청 문서 20절(챔피언↔미니언/구조물 상호작용) - 미니언/포탑/억제기/

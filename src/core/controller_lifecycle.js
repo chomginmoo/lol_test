@@ -35,7 +35,7 @@ CharacterController.prototype.startRecall = function() {
       if (this.state !== STATE.RECALL) return; // 그 사이 cancelRecall()로 취소된 경우
       this._teleportToTeamSpawn();
       this._returnToLocomotion();
-    }, RECALL_DURATION * 1000);
+    }, (typeof recallTotalSec === 'function' ? recallTotalSec(this) : RECALL_DURATION) * 1000); // 283차: 시전 0.5초 + 8초(남작 버프면 4초)
     this._recallTimer = t;
     this._pendingTimeouts.push(t);
 };

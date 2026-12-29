@@ -607,6 +607,14 @@ const STATE = {
 
 const Q_COOLDOWN = 4, W_COOLDOWN = 8, E_COOLDOWN = 6, R_COOLDOWN = 20;
 const Q_MANA = 15, W_MANA = 20, E_MANA = 15, R_MANA = 50;
+const RECALL_CAST_TIME = 0.5; // 283차: PC 위키 Recall - 정신 집중 전 시전 시간 0.5초
+const RECALL_EMPOWERED_DURATION = 4.0; // 283차: 강화된 귀환(내셔 남작의 손길이 있으면) 4초
+// 283차: 이번 귀환에 걸리는 시간(시전 + 정신 집중). 남작 버프(rift_systems.js _rift.baron)가 있으면 강화된 귀환.
+function recallTotalSec(c) {
+  const h = c && c._rift, now = typeof riftNow === 'function' ? riftNow() : 0;
+  const empowered = !!(h && h.baron && h.baron.until > now);
+  return RECALL_CAST_TIME + (empowered ? RECALL_EMPOWERED_DURATION : RECALL_DURATION);
+}
 const RECALL_DURATION = 8.0; // 281차: PC 위키 Recall - 8초 정신 집중(예전 4초는 강화된 귀환 값). 칼바람에는 귀환이 없어 협곡·연습 공간에서만 쓴다
 const RESPAWN_WAIT = 3.0; // (레벨 표가 없을 때의 기본값)
 // 83차: 칼바람 나락 부활 대기 시간은 레벨로만 정해진다(PC 위키 Death/ARAM - 3레벨 11초 … 18레벨 40초).
@@ -1080,6 +1088,7 @@ function canDamageStructuresWith(result) {
 }
 function applyDamage(target, result) {
   if (!target) return 0;
+  if (typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealAttacker && result) visionSystem.revealAttacker(result.source, target, result); // 283차: 안개 속 공격자 드러내기
   if (target.isJunglePlant) return 0; // 254차: 식물은 스킬·피해를 받지 않는다(Special_UntargetableBySpells) - 기본 공격만 junglePlantHit()
   if (target.isWard) return 0; // 32차: 와드는 스킬 피해를 받지 않는다 - 기본 공격만 wardSystem.hitWard()로 체력 1씩(원작)
   // 요청 문서 20절(챔피언↔미니언/구조물 상호작용) - 미니언/포탑/억제기/
@@ -7750,6 +7759,11 @@ function srGeoMatrix() {
 const SR_INFO_SIZE_LOL = 14850;
 // 256차: 원작 map11.bin FogOfWarProperties FadeStart·FadeFinish(높이, LoL). 덮개 그림 평균색(5,5,23)은 맵 바깥 빈 하늘(지우기 색)로 쓴다.
 const SR_FOW_FADE = { start: -100, finish: -15000, voidColor: 0x050517 };
+// 283차: 안개 덮인 곳의 밝기 - 원작 화면(PC 위키 Ward 문서의 "Ward revealing the Fog of War"와 같은 자리의 "Fog of War" 스크린숏)을 픽셀로 맞춰
+//   보면 안개 속은 시야 안 밝기의 약 22%(빨강 25%·초록 19%·파랑 19% + 남색 조금)만 남는다. 예전엔 덮개 그림의 투명도(평균 0.34)만큼만 섞어
+//   66%가 남아 원작보다 훨씬 밝았다. 원작 셰이더 식은 공개되지 않아, 덮개 그림 투명도의 지역 차이(진한 곳은 더 어둡게)는 살리고
+//   평균이 22%가 되게 맞춘다: 남는 비율 = 0.22 × (1 − 투명도) / (1 − 0.344), 나머지는 덮개 색.
+const SR_FOW_SHADE = { visibleKeep: 0.22, overlayMeanAlpha: 0.344 };
 const SR_BRUSH_PARAMS = { waveFrequency: 1, waveAmplitude: 8, minDistance: 150, distControl: 200, seeThroughMin: 0.25, seeThroughMax: 1, alphaTest: 0.3 };
 const srGeoShared = { overlay: null, grassTint: null, time: { value: 0 }, player: { value: null }, seeThrough: { value: 0 },
   overlayU: { value: null }, grassTintU: { value: null }, riftNoise: { value: null } };
@@ -7780,12 +7794,67 @@ function srGeoFogShader(fogU, brush, rift) {
         + `if (diffuseColor.a < ${f(P.alphaTest)}) discard;\n`
         + `diffuseColor.a = mix(1.0, mix(${f(P.seeThroughMin)}, ${f(P.seeThroughMax)}, smoothstep(${f(P.minDistance)}, ${f(P.minDistance + P.distControl)}, distance(vSrLol, uPlayerLol))), uSeeThrough);`);
     }
-    fs = fs.replace('#include <dithering_fragment>', `#include <dithering_fragment>\nif (uFogOn > 0.5) { vec2 fuv = vec2((vSrFogXZ.x + uFogHalf) / (2.0 * uFogHalf), 1.0 - (vSrFogXZ.y + uFogHalf) / (2.0 * uFogHalf)); float fog = clamp(texture2D(uFogMap, fuv).a / ${f(typeof VISION_CONFIG !== 'undefined' ? VISION_CONFIG.fogOverlay.darkness : 0.75)}, 0.0, 1.0); vec4 ov = texture2D(uFowOverlay, ${infoUv}); gl_FragColor.rgb = mix(gl_FragColor.rgb, ov.rgb, ov.a * fog); }`);
+    fs = fs.replace('#include <dithering_fragment>', `#include <dithering_fragment>\nif (uFogOn > 0.5) { vec2 fuv = vec2((vSrFogXZ.x + uFogHalf) / (2.0 * uFogHalf), 1.0 - (vSrFogXZ.y + uFogHalf) / (2.0 * uFogHalf)); float fog = clamp(texture2D(uFogMap, fuv).a / ${f(typeof VISION_CONFIG !== 'undefined' ? VISION_CONFIG.fogOverlay.darkness : 0.75)}, 0.0, 1.0); vec4 ov = texture2D(uFowOverlay, ${infoUv}); float tr = clamp(${f(SR_FOW_SHADE.visibleKeep)} * (1.0 - ov.a) / ${f(1 - SR_FOW_SHADE.overlayMeanAlpha)}, 0.0, 1.0); gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * tr + ov.rgb * (1.0 - tr), fog); }`);
     // 256차: 원작 FogOfWarProperties FadeStart -100 → FadeFinish -15000 - 바닥보다 아래로 내려간 맵 바깥(절벽 아래·먼 배경)은
     // 깊을수록 안개 덮개 색으로 덮인다(낭떠러지 아래가 남색 심연으로 사라지는 원작 모습).
     if (!brush) fs = fs.replace('#include <dithering_fragment>', `#include <dithering_fragment>\n{ float dk = clamp((vSrY - (${f(SR_FOW_FADE.start)})) / (${f(SR_FOW_FADE.finish - SR_FOW_FADE.start)}), 0.0, 1.0); if (dk > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, texture2D(uFowOverlay, clamp(${infoUv}, 0.0, 1.0)).rgb, dk); }`);
     sh.fragmentShader = fs;
   };
+}
+// 283차: 안개 속 모델(포탑·억제기·넥서스·상점 주인·맵 소품 등)도 지형과 같은 식으로 어둡게 - 원작은 안개 속의 모든 것이 함께 어둡다.
+//   예전엔 지형만 안개를 받아 안개 속 구조물·소품이 밝게 떠 보였다. 재질의 onBeforeCompile을 이어 붙여(원래 셰이더 변경은 그대로)
+//   세계 좌표 → 원작 좌표로 덮개 그림을 읽는다. 유닛은 시야 밖이면 숨겨지므로(vision_system) 시야 안에서는 안개 값이 0이라 그대로다.
+const SR_FOW_PATCH_TYPES = new Set(['MeshStandardMaterial', 'MeshPhysicalMaterial', 'MeshLambertMaterial', 'MeshPhongMaterial', 'MeshToonMaterial', 'MeshBasicMaterial']);
+function srFowPatchMaterial(mat, fogU) {
+  if (!mat || mat.userData.srFow || !SR_FOW_PATCH_TYPES.has(mat.type)) return false;
+  if (mat.blending === THREE.AdditiveBlending || (mat.transparent && mat.depthWrite === false && mat.type === 'MeshBasicMaterial')) return false; // 빛·이펙트 판
+  mat.userData.srFow = true;
+  const prev = mat.onBeforeCompile, prevSrc = prev ? String(prev) : '';
+  const ownKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;
+  mat.onBeforeCompile = function (sh, r) {
+    if (prev) prev.call(this, sh, r);
+    Object.assign(sh.uniforms, { uFowMap: fogU.uFogMap, uFowHalf: fogU.uFogHalf, uFowOn: fogU.uFogOn, uFowOv: srGeoShared.overlayU, uFowInfo: { value: SR_INFO_SIZE_LOL },
+      uFowLolS: { value: 1 / lolRangeToWorld(1) }, uFowCenter: { value: new THREE.Vector2(SR_CENTER_LOL[0], SR_CENTER_LOL[1]) } });
+    if (!/#include <worldpos_vertex>/.test(sh.vertexShader) || !/#include <dithering_fragment>/.test(sh.fragmentShader)) return;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFowXZ;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvFowXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    const P = SR_FOW_SHADE, f = (v) => v.toFixed(3);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vFowXZ; uniform sampler2D uFowMap; uniform float uFowHalf; uniform float uFowOn; uniform sampler2D uFowOv; uniform float uFowInfo; uniform float uFowLolS; uniform vec2 uFowCenter;')
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+if (uFowOn > 0.5) {
+  vec2 fuv = vec2((vFowXZ.x + uFowHalf) / (2.0 * uFowHalf), 1.0 - (vFowXZ.y + uFowHalf) / (2.0 * uFowHalf));
+  float fog = clamp(texture2D(uFowMap, fuv).a / ${f(typeof VISION_CONFIG !== 'undefined' ? VISION_CONFIG.fogOverlay.darkness : 0.75)}, 0.0, 1.0);
+  float a = vFowXZ.x * uFowLolS, b = vFowXZ.y * uFowLolS;
+  vec2 lol = uFowCenter + vec2(b - a, a + b) * 0.70710678;
+  vec4 ov = texture2D(uFowOv, clamp(vec2(lol.x / uFowInfo, 1.0 - lol.y / uFowInfo), 0.0, 1.0));
+  float tr = clamp(${f(P.visibleKeep)} * (1.0 - ov.a) / ${f(1 - P.overlayMeanAlpha)}, 0.0, 1.0);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * tr + ov.rgb * (1.0 - tr), fog);
+}`);
+  };
+  mat.customProgramCacheKey = function () { return (ownKey ? ownKey.call(this) : prevSrc) + '|srFow'; };
+  mat.needsUpdate = true;
+  return true;
+}
+// 장면을 훑어 아직 안 고친 재질을 고친다(1초마다 - 새로 생긴 구조물·소품). 지형(자기 안개 셰이더)·유닛·와드·안개 판은 건너뛴다.
+function srFowPatchScene(root, fogU) {
+  if (!root || !fogU || !srGeoShared.overlayU.value) return 0;
+  let n = 0;
+  const skip = (o) => o.userData && (o.userData.srGeoTerrain || o.userData.noFow);
+  root.traverse((o) => {
+    if (!o.isMesh || skip(o) || o.isSprite || o.isPoints) return;
+    for (let p = o.parent; p; p = p.parent) if (p.userData && (p.userData.isUnitRoot || p.userData.noFow)) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) if (srFowPatchMaterial(m, fogU)) n++;
+  });
+  return n;
+}
+let _srFowAcc = 1;
+function srFowTick(dt) {
+  _srFowAcc += dt || 0; if (_srFowAcc < 1) return; _srFowAcc = 0;
+  const fogU = srGeoShared.fogU; if (!fogU) return;
+  srFowPatchScene(srGeoShared.group, fogU);
+  for (const list of [typeof turrets !== 'undefined' ? turrets : [], typeof inhibitorBuildings !== 'undefined' ? inhibitorBuildings : [], typeof nexusBuildings !== 'undefined' ? nexusBuildings : []])
+    for (const t of list) if (t && t.mesh) srFowPatchScene(t.mesh, fogU);
 }
 function parseSrGeo(buf) {
   const dv = new DataView(buf);
@@ -7837,7 +7906,7 @@ function loadSrOriginalGeometry(mapGroup, fogU, fogHook, onLoaded, onBrushLoaded
       if (typeof renderer !== 'undefined' && renderer && renderer.capabilities) tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       mat.map = tex;
       const mesh = new THREE.Mesh(geo, mat); mesh.name = 'srGeo:' + g.tex; mesh.userData.srGeoGround = !!g.ground;
-      mesh.renderOrder = g.ground ? -1 : (g.brush ? 2 : 0); mesh.onBeforeRender = fogHook; mesh.userData.srGeoBrush = !!g.brush;
+      mesh.renderOrder = g.ground ? -1 : (g.brush ? 2 : 0); mesh.onBeforeRender = fogHook; mesh.userData.srGeoBrush = !!g.brush; mesh.userData.srGeoTerrain = true;
       // 257차: 원작 레이어 비트(base.mapgeo) - (layers & 지금 마스크)가 0이면 안 보인다
       mesh.userData.srLayers = g.layers == null ? 255 : g.layers; mesh.userData.srRift = rift;
       mesh.visible = (mesh.userData.srLayers & srRiftShift.mask) !== 0;
@@ -8031,7 +8100,7 @@ if (uCliffOn > 0.5) {
     fogU.uFogMap.value = vs._fogTexture; fogU.uFogHalf.value = vs._worldHalf;
     fogU.uFogOn.value = fm.visible ? 1 : 0;
   };
-  ground.onBeforeRender = srFogHook;
+  ground.onBeforeRender = srFogHook; ground.userData.srGeoTerrain = true;
   group.add(ground);
   // 251차: 원작 지형 메시(base.mapgeo의 바닥·벽·절벽·맵 바깥 배경)를 받으면 근사 지형 대신 그린다.
   loadSrOriginalGeometry(group, fogU, srFogHook, () => {
@@ -8044,7 +8113,8 @@ if (uCliffOn > 0.5) {
     () => { if (typeof brushSystem !== 'undefined' && brushSystem) for (const b of brushSystem.brushes) if (b.group && b.cellComp != null) b.group.visible = false; });
   // 격자 밖(맵 바깥) 어두운 바닥
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(lolRangeToWorld(60000), lolRangeToWorld(60000)), new THREE.MeshStandardMaterial({ color: 0x1d2a17, roughness: 1 }));
-  outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; group.add(outer);
+  outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; outer.userData.srGeoTerrain = true; group.add(outer);
+  srGeoShared.fogU = fogU; srGeoShared.group = group; // 283차: 안개 속 모델 어둡게(srFowPatchScene)
   // 250차: 강물 반투명 판(강 칸 50 LoL 네모)을 뺐다 - 원작 바닥 그림에 강이 이미 그려져 있고, 칸 모양 가장자리가 계단처럼 보였다.
   // 252차: 분수 자리에 그리던 팀 색 원(지어낸 표시)을 뺐다 - 원작 우물 단상 메시가 그대로 나온다.
   scene.add(group);
@@ -8098,7 +8168,7 @@ if (uCliffOn > 0.5) {
     blueNexus: null, redNexus: null, blueTurret: null, redTurret: null,
     pathBlueToRed: SR_MINION_PATHS_LOL.C.map((q) => srLolToWorld(q)), pathRedToBlue: SR_MINION_PATHS_LOL.C.slice().reverse().map((q) => srLolToWorld(q)),
     clampPosition, isInsidePlayableArea, lineWalkable, findPath, grassComponentAt, minimap, cameraYaw: Math.PI * 1.25,
-    updateSnow(dt, focus) { srRiftShiftTick(dt); if (typeof srMapVfxUpdate === 'function') srMapVfxUpdate(dt, focus); if (typeof sr26FaeHgUpdate === 'function') sr26FaeHgUpdate(dt, focus); }, // 258차: 페이라이트·귀환 신속 // 252차: 맵 배치 원작 이펙트
+    updateSnow(dt, focus) { srRiftShiftTick(dt); if (typeof srMapVfxUpdate === 'function') srMapVfxUpdate(dt, focus); if (typeof sr26FaeHgUpdate === 'function') sr26FaeHgUpdate(dt, focus); srFowTick(dt); }, // 283차: 안개 속 모델 // 258차: 페이라이트·귀환 신속 // 252차: 맵 배치 원작 이펙트
     applyRiftShift, riftShiftElement: null,
   };
   return map;
@@ -14042,10 +14112,12 @@ const VISION_CONFIG = {
   fogOverlay: {
     enabled: true,
     textureSize: 256,
+    srTextureSize: 1024, // 283차
     darkness: 0.75,
     edgeSoftness: 0.4,
   },
 };
+const VISION_ATTACK_REVEAL = { radiusLol: 300, sec: 2 }; // 283차: PC 위키 Sight(예전 400·4.5초에서 줄어든 지금 값)
 const VISION_TEAM_BLUE = (typeof PLAYER_TEAM !== 'undefined') ? PLAYER_TEAM : 'BLUE';
 const VISION_TEAM_RED = (typeof ENEMY_TEAM !== 'undefined') ? ENEMY_TEAM : 'RED';
 
@@ -14089,7 +14161,9 @@ class VisionSystem {
   }
 
   _buildFogOverlay() {
-    const size = VISION_CONFIG.fogOverlay.textureSize;
+    // 283차: 협곡은 맵이 넓어 256칸이면 한 칸이 원작 거리 약 126(와드 시야 반지름 900이 7칸)이라 시야 경계·벽 그림자가 뭉개져
+    //   원작 화면과 모양이 달랐다. 협곡에서는 1024칸(한 칸 약 32)으로 그린다.
+    const size = (typeof GAME_MAP_ID !== 'undefined' && GAME_MAP_ID === 'sr') ? VISION_CONFIG.fogOverlay.srTextureSize : VISION_CONFIG.fogOverlay.textureSize;
     const canvas = document.createElement('canvas');
     canvas.width = size; canvas.height = size;
     this._fogCanvas = canvas;
@@ -14119,6 +14193,28 @@ class VisionSystem {
       position: position.clone(), lolRadius, team, revealsBrush: !!(opts && opts.revealsBrush),
       expiresAt: performance.now() + durationSec * 1000,
     });
+  }
+
+  // 283차: 공격자 드러내기(PC 위키 Sight - Standard sight): 안개 속에서 상대 유닛에게 기본 공격(대상 지정 스킬 포함)을 하면
+  //   공격자 둘레 300이 상대 팀에게 공격이 끝난 뒤 2초 동안 보인다. 공격자를 따라다니고, 다시 때리면 2초가 새로 시작된다.
+  //   (범위: 기본 공격과 targeted 표시가 있는 피해만 - 스킬마다 "대상 지정"인지 표시가 없어 다른 스킬은 넣지 않았다.)
+  revealAttacker(source, target, result) {
+    if (!this.enabled || !source || !target || !result || !(result.isBasicAttack || result.targeted)) return false;
+    const st = source.team, tt = target.team;
+    if ((st !== VISION_TEAM_BLUE && st !== VISION_TEAM_RED) || (tt !== VISION_TEAM_BLUE && tt !== VISION_TEAM_RED) || st === tt) return false;
+    if (source.isStructure) return false;
+    const pos = source.root && source.root.isObject3D ? source.root.position : source.mesh ? source.mesh.position : null;
+    if (!pos) return false;
+    this._attackReveal = this._attackReveal || new Map();
+    if (this._attackReveal.size > 64) { const t = performance.now(); for (const [k, v] of this._attackReveal) if (v.expiresAt <= t) this._attackReveal.delete(k); }
+    const key = source, now = performance.now();
+    let s = this._attackReveal.get(key);
+    if (s && s.team === tt && s.expiresAt > now) { s.expiresAt = now + VISION_ATTACK_REVEAL.sec * 1000; return true; }
+    if (this.isVisibleTo(tt, source)) return false; // 이미 보이는 공격자(안개 밖)는 드러낼 것이 없다
+    s = { position: pos, lolRadius: VISION_ATTACK_REVEAL.radiusLol, team: tt, revealsBrush: false, expiresAt: now + VISION_ATTACK_REVEAL.sec * 1000, attackReveal: true };
+    this._attackReveal.set(key, s);
+    this.temporarySources.push(s);
+    return true;
   }
 
   // 부쉬 규칙(PC 위키 Brush): 부쉬 안의 대상은 같은 부쉬 안의 공급원이나 부쉬를 드러내는 시야로만 보인다.
@@ -21693,7 +21789,7 @@ CharacterController.prototype.startRecall = function() {
       if (this.state !== STATE.RECALL) return; // 그 사이 cancelRecall()로 취소된 경우
       this._teleportToTeamSpawn();
       this._returnToLocomotion();
-    }, RECALL_DURATION * 1000);
+    }, (typeof recallTotalSec === 'function' ? recallTotalSec(this) : RECALL_DURATION) * 1000); // 283차: 시전 0.5초 + 8초(남작 버프면 4초)
     this._recallTimer = t;
     this._pendingTimeouts.push(t);
 };
@@ -47395,6 +47491,7 @@ function updateMinionCombat(minion, dt) {
 // 사라지고 골드/경험치를 줘야 하므로(killMinion) 그 경로를 타면 안 된다.
 function applyDamageToMinion(minion, result, fromPlayer = false) {
   if (!minion || minion.isDead) return 0;
+  if (!fromPlayer && typeof visionSystem !== 'undefined' && visionSystem && visionSystem.revealAttacker && result) visionSystem.revealAttacker(result.source, minion, result); // 283차: 미니언·포탑끼리의 공격도
   // 90차(QA): 플레이어 피해가 아닌데 공격자가 비어 있으면(구조물·환경 피해) 플레이어로 대체되지 않게 한다 - 대체되면 플레이어의
   // 피해 증폭 아이템·탈진 같은 상태가 그 피해에 붙었다(예: 우물 고정 피해 1000 → 쇼진 1200, 탈진 650).
   if (!fromPlayer && result && !result.source) result = { ...result, source: { isStructure: true } };
